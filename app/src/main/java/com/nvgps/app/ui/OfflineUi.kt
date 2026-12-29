@@ -77,6 +77,7 @@ import com.nvgps.app.ui.theme.RetroWarning
 import com.nvgps.app.ui.theme.RetroWarningSoft
 import com.nvgps.app.ui.theme.RetroWarningSurface
 import com.nvgps.app.ui.theme.RetroWarningText
+import com.nvgps.app.ui.theme.pressSink
 import java.util.Locale
 import kotlin.math.floor
 
@@ -126,7 +127,7 @@ fun OfflineOutsideNotice(
     onGoToNearest: () -> Unit,
 ) {
     Surface(
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(0.dp),
         color = OfflineUiWarningSurface,
         shadowElevation = 10.dp,
         modifier = Modifier.fillMaxWidth(),
@@ -136,7 +137,7 @@ fun OfflineOutsideNotice(
                 Box(
                     modifier = Modifier
                         .size(38.dp)
-                        .clip(CircleShape)
+                        .clip(RoundedCornerShape(0.dp))
                         .background(OfflineUiWarningSoft),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -171,7 +172,7 @@ fun OfflineOutsideNotice(
             Spacer(Modifier.height(9.dp))
             Button(
                 onClick = onGoToNearest,
-                shape = RoundedCornerShape(13.dp),
+                shape = RoundedCornerShape(0.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = OfflineUiWarningSoft,
                     contentColor = OfflineUiWarningText,
@@ -180,7 +181,8 @@ fun OfflineOutsideNotice(
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(40.dp),
+                    .height(40.dp)
+                    .pressSink(),
             ) {
                 Icon(
                     painter = painterResource(R.drawable.ic_location_pin),
@@ -237,9 +239,9 @@ fun OfflinePanel(
     modifier: Modifier = Modifier,
 ) {
     Surface(
-        shape = RoundedCornerShape(26.dp),
+        shape = RoundedCornerShape(0.dp),
         color = RetroCream.copy(alpha = 0.98f),
-        shadowElevation = 14.dp,
+        shadowElevation = 12.dp,
         modifier = modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
@@ -247,7 +249,7 @@ fun OfflinePanel(
                 Box(
                     modifier = Modifier
                         .size(40.dp)
-                        .clip(CircleShape)
+                        .clip(RoundedCornerShape(0.dp))
                         .background(OfflineUiSoftBlue),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -279,7 +281,12 @@ fun OfflinePanel(
                         lineHeight = 15.sp,
                     )
                 }
-                IconButton(onClick = onClose, modifier = Modifier.size(36.dp)) {
+                IconButton(
+                    onClick = onClose,
+                    modifier = Modifier
+                        .size(36.dp)
+                        .pressSink(),
+                ) {
                     Icon(
                         painter = painterResource(R.drawable.ic_close),
                         contentDescription = stringResource(R.string.offline_close),
@@ -292,7 +299,7 @@ fun OfflinePanel(
             if (notice != null) {
                 Spacer(Modifier.height(10.dp))
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(0.dp),
                     color = if (noticeIsWarning) OfflineUiWarningSurface else RetroSuccessSurface,
                 ) {
                     Text(
@@ -309,7 +316,7 @@ fun OfflinePanel(
 
             Spacer(Modifier.height(12.dp))
             Surface(
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(0.dp),
                 color = OfflineUiSurfaceTint,
             ) {
                 Row(
@@ -343,7 +350,7 @@ fun OfflinePanel(
 
             Spacer(Modifier.height(8.dp))
             Surface(
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(0.dp),
                 color = OfflineUiSurfaceTint,
             ) {
                 Row(
@@ -378,7 +385,7 @@ fun OfflinePanel(
             Button(
                 onClick = onDownloadZone,
                 enabled = isOnline,
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(0.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = OfflineUiBlue,
                     contentColor = RetroOnAccent,
@@ -388,7 +395,8 @@ fun OfflinePanel(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(48.dp),
+                    .height(48.dp)
+                    .pressSink(),
             ) {
                 Icon(
                     painter = painterResource(R.drawable.ic_offline),
@@ -413,7 +421,7 @@ fun OfflinePanel(
             )
             Spacer(Modifier.height(10.dp))
             Surface(
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(0.dp),
                 color = OfflineUiSurfaceTint,
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -494,7 +502,7 @@ private fun OfflineZoneRow(
         Box(
             modifier = Modifier
                 .size(34.dp)
-                .clip(RoundedCornerShape(11.dp))
+                .clip(RoundedCornerShape(0.dp))
                 .background(OfflineUiSoftBlue),
             contentAlignment = Alignment.Center,
         ) {
@@ -542,7 +550,9 @@ private fun OfflineZoneRow(
         TextButton(
             onClick = onView,
             contentPadding = PaddingValues(horizontal = 8.dp),
-            modifier = Modifier.widthIn(min = 44.dp),
+            modifier = Modifier
+                .widthIn(min = 44.dp)
+                .pressSink(),
         ) {
             Text(
                 text = stringResource(R.string.offline_view),
@@ -554,7 +564,9 @@ private fun OfflineZoneRow(
         TextButton(
             onClick = onDelete,
             contentPadding = PaddingValues(horizontal = 8.dp),
-            modifier = Modifier.widthIn(min = 48.dp),
+            modifier = Modifier
+                .widthIn(min = 48.dp)
+                .pressSink(),
         ) {
             Text(
                 text = stringResource(R.string.offline_delete),
@@ -577,9 +589,9 @@ fun ZoneSelectionCard(
     modifier: Modifier = Modifier,
 ) {
     Surface(
-        shape = RoundedCornerShape(26.dp),
+        shape = RoundedCornerShape(0.dp),
         color = RetroCream.copy(alpha = 0.98f),
-        shadowElevation = 14.dp,
+        shadowElevation = 12.dp,
         modifier = modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
@@ -616,7 +628,7 @@ fun ZoneSelectionCard(
             }
             Spacer(Modifier.height(10.dp))
             Surface(
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(0.dp),
                 color = OfflineUiSurfaceTint,
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -664,7 +676,7 @@ fun ZoneSelectionCard(
             if (!spaceSufficient) {
                 Spacer(Modifier.height(10.dp))
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(0.dp),
                     color = OfflineUiWarningSurface,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -709,10 +721,12 @@ fun ZoneSelectionCard(
             ) {
                 OutlinedButton(
                     onClick = onCancel,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(0.dp),
                     border = BorderStroke(1.dp, OfflineUiBorder),
                     contentPadding = PaddingValues(horizontal = 14.dp),
-                    modifier = Modifier.height(46.dp),
+                    modifier = Modifier
+                        .height(46.dp)
+                        .pressSink(),
                 ) {
                     Text(
                         text = stringResource(R.string.offline_cancel),
@@ -724,7 +738,7 @@ fun ZoneSelectionCard(
                 Button(
                     onClick = onDownload,
                     enabled = spaceSufficient,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(0.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = OfflineUiBlue,
                         contentColor = RetroOnAccent,
@@ -773,9 +787,9 @@ fun PlacePickerCard(
 ) {
     val focusManager = LocalFocusManager.current
     Surface(
-        shape = RoundedCornerShape(26.dp),
+        shape = RoundedCornerShape(0.dp),
         color = RetroCream.copy(alpha = 0.98f),
-        shadowElevation = 14.dp,
+        shadowElevation = 12.dp,
         modifier = modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
@@ -783,7 +797,7 @@ fun PlacePickerCard(
                 Box(
                     modifier = Modifier
                         .size(40.dp)
-                        .clip(CircleShape)
+                        .clip(RoundedCornerShape(0.dp))
                         .background(OfflineUiSoftBlue),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -809,7 +823,12 @@ fun PlacePickerCard(
                         lineHeight = 15.sp,
                     )
                 }
-                IconButton(onClick = onClose, modifier = Modifier.size(36.dp)) {
+                IconButton(
+                    onClick = onClose,
+                    modifier = Modifier
+                        .size(36.dp)
+                        .pressSink(),
+                ) {
                     Icon(
                         painter = painterResource(R.drawable.ic_close),
                         contentDescription = stringResource(R.string.offline_close),
@@ -878,6 +897,7 @@ fun PlacePickerCard(
                                     focusManager.clearFocus()
                                     onSearch()
                                 },
+                                modifier = Modifier.pressSink(),
                                 enabled = isOnline && query.isNotBlank() &&
                                     state !is PlacePickerState.Searching,
                             ) {
@@ -900,7 +920,7 @@ fun PlacePickerCard(
                                 if (isOnline && query.isNotBlank()) onSearch()
                             },
                         ),
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(0.dp),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = OfflineUiBlue,
                             unfocusedBorderColor = OfflineUiBorder,
@@ -976,10 +996,12 @@ fun PlacePickerCard(
                             Spacer(Modifier.height(8.dp))
                             OutlinedButton(
                                 onClick = onSearch,
-                                shape = RoundedCornerShape(14.dp),
+                                shape = RoundedCornerShape(0.dp),
                                 border = BorderStroke(1.dp, OfflineUiBorder),
                                 contentPadding = PaddingValues(horizontal = 16.dp),
-                                modifier = Modifier.height(40.dp),
+                                modifier = Modifier
+                                .height(40.dp)
+                                .pressSink(),
                             ) {
                                 Text(
                                     text = stringResource(R.string.offline_download_retry),
@@ -1030,7 +1052,7 @@ fun PlacePickerCard(
                     )
                     Spacer(Modifier.height(8.dp))
                     Surface(
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(0.dp),
                         color = OfflineUiSurfaceTint,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
@@ -1085,7 +1107,7 @@ fun PlacePickerCard(
                     if (!spaceSufficient) {
                         Spacer(Modifier.height(10.dp))
                         Surface(
-                            shape = RoundedCornerShape(14.dp),
+                            shape = RoundedCornerShape(0.dp),
                             color = OfflineUiWarningSurface,
                             modifier = Modifier.fillMaxWidth(),
                         ) {
@@ -1130,10 +1152,12 @@ fun PlacePickerCard(
                     ) {
                         OutlinedButton(
                             onClick = onCancelPreparation,
-                            shape = RoundedCornerShape(14.dp),
+                            shape = RoundedCornerShape(0.dp),
                             border = BorderStroke(1.dp, OfflineUiBorder),
                             contentPadding = PaddingValues(horizontal = 14.dp),
-                            modifier = Modifier.height(46.dp),
+                            modifier = Modifier
+                        .height(46.dp)
+                        .pressSink(),
                         ) {
                             Text(
                                 text = stringResource(R.string.offline_cancel),
@@ -1145,7 +1169,7 @@ fun PlacePickerCard(
                         Button(
                             onClick = { onConfirm(state.place, state.area, state.plan) },
                             enabled = spaceSufficient,
-                            shape = RoundedCornerShape(14.dp),
+                            shape = RoundedCornerShape(0.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = OfflineUiBlue,
                                 contentColor = RetroOnAccent,
@@ -1155,7 +1179,8 @@ fun PlacePickerCard(
                             contentPadding = PaddingValues(horizontal = 16.dp),
                             modifier = Modifier
                                 .weight(1f)
-                                .height(46.dp),
+                                .height(46.dp)
+                                .pressSink(),
                         ) {
                             Icon(
                                 painter = painterResource(R.drawable.ic_offline),
@@ -1192,10 +1217,12 @@ fun PlacePickerCard(
                     ) {
                         OutlinedButton(
                             onClick = onCancelPreparation,
-                            shape = RoundedCornerShape(14.dp),
+                            shape = RoundedCornerShape(0.dp),
                             border = BorderStroke(1.dp, OfflineUiBorder),
                             contentPadding = PaddingValues(horizontal = 14.dp),
-                            modifier = Modifier.height(44.dp),
+                            modifier = Modifier
+                            .height(44.dp)
+                            .pressSink(),
                         ) {
                             Text(
                                 text = stringResource(R.string.offline_cancel),
@@ -1206,7 +1233,7 @@ fun PlacePickerCard(
                         }
                         Button(
                             onClick = { onRetryPrepare(state.place) },
-                            shape = RoundedCornerShape(14.dp),
+                            shape = RoundedCornerShape(0.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = OfflineUiBlue,
                                 contentColor = RetroOnAccent,
@@ -1214,7 +1241,8 @@ fun PlacePickerCard(
                             contentPadding = PaddingValues(horizontal = 16.dp),
                             modifier = Modifier
                                 .weight(1f)
-                                .height(44.dp),
+                                .height(44.dp)
+                                .pressSink(),
                         ) {
                             Text(
                                 text = stringResource(R.string.offline_download_retry),
@@ -1237,6 +1265,7 @@ private fun PlaceResultRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .pressSink()
             .clickable(onClick = onClick)
             .padding(vertical = 9.dp, horizontal = 2.dp),
     ) {
@@ -1266,10 +1295,12 @@ private fun RadiusChip(
 ) {
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(0.dp),
         color = if (selected) OfflineUiBlue else OfflineUiSurfaceTint,
         contentColor = if (selected) RetroOnAccent else OfflineUiTextPrimary,
-        modifier = modifier.height(40.dp),
+        modifier = modifier
+            .height(40.dp)
+            .pressSink(),
     ) {
         Box(contentAlignment = Alignment.Center) {
             Text(
@@ -1291,9 +1322,9 @@ fun OfflineDownloadCard(
     modifier: Modifier = Modifier,
 ) {
     Surface(
-        shape = RoundedCornerShape(26.dp),
+        shape = RoundedCornerShape(0.dp),
         color = RetroCream.copy(alpha = 0.98f),
-        shadowElevation = 14.dp,
+        shadowElevation = 12.dp,
         modifier = modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
@@ -1316,14 +1347,14 @@ fun OfflineDownloadCard(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(7.dp)
-                            .clip(RoundedCornerShape(50))
+                            .clip(RoundedCornerShape(0.dp))
                             .background(OfflineUiSoftBlue),
                     ) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth(fraction)
                                 .fillMaxHeight()
-                                .clip(RoundedCornerShape(50))
+                                .clip(RoundedCornerShape(0.dp))
                                 .background(OfflineUiBlue),
                         )
                     }
@@ -1350,10 +1381,12 @@ fun OfflineDownloadCard(
                         OutlinedButton(
                             onClick = onCancel,
                             enabled = !cancelling,
-                            shape = RoundedCornerShape(14.dp),
+                            shape = RoundedCornerShape(0.dp),
                             border = BorderStroke(1.dp, OfflineUiBorder),
                             contentPadding = PaddingValues(horizontal = 16.dp),
-                            modifier = Modifier.height(42.dp),
+                            modifier = Modifier
+                                .height(42.dp)
+                                .pressSink(),
                         ) {
                             Text(
                                 text = stringResource(
@@ -1375,7 +1408,7 @@ fun OfflineDownloadCard(
                     )
                     Spacer(Modifier.height(8.dp))
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(0.dp),
                         color = OfflineUiWarningSurface,
                     ) {
                         Text(
@@ -1396,10 +1429,12 @@ fun OfflineDownloadCard(
                         OutlinedButton(
                             onClick = onCancel,
                             enabled = !cancelling,
-                            shape = RoundedCornerShape(14.dp),
+                            shape = RoundedCornerShape(0.dp),
                             border = BorderStroke(1.dp, OfflineUiBorder),
                             contentPadding = PaddingValues(horizontal = 16.dp),
-                            modifier = Modifier.height(42.dp),
+                            modifier = Modifier
+                                .height(42.dp)
+                                .pressSink(),
                         ) {
                             Text(
                                 text = stringResource(
@@ -1433,10 +1468,12 @@ fun OfflineDownloadCard(
                     ) {
                         OutlinedButton(
                             onClick = onClose,
-                            shape = RoundedCornerShape(14.dp),
+                            shape = RoundedCornerShape(0.dp),
                             border = BorderStroke(1.dp, OfflineUiBorder),
                             contentPadding = PaddingValues(horizontal = 14.dp),
-                            modifier = Modifier.height(44.dp),
+                            modifier = Modifier
+                            .height(44.dp)
+                            .pressSink(),
                         ) {
                             Text(
                                 text = stringResource(R.string.offline_close),
@@ -1447,7 +1484,7 @@ fun OfflineDownloadCard(
                         }
                         Button(
                             onClick = onRetry,
-                            shape = RoundedCornerShape(14.dp),
+                            shape = RoundedCornerShape(0.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = OfflineUiBlue,
                                 contentColor = RetroOnAccent,
@@ -1455,7 +1492,8 @@ fun OfflineDownloadCard(
                             contentPadding = PaddingValues(horizontal = 16.dp),
                             modifier = Modifier
                                 .weight(1f)
-                                .height(44.dp),
+                                .height(44.dp)
+                                .pressSink(),
                         ) {
                             Text(
                                 text = stringResource(R.string.offline_download_retry),

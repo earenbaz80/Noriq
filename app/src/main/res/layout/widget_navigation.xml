@@ -15,7 +15,7 @@
         android:fontFamily="@font/orbitron"
         android:maxLines="1"
         android:text="@string/app_name"
-        android:textColor="#1E2235"
+        android:textColor="#1F1E1E"
         android:textSize="14sp"
         android:textStyle="bold" />
 
@@ -28,6 +28,6 @@
         android:fontFamily="@font/exo2"
         android:maxLines="2"
         android:text="@string/widget_nav_idle"
-        android:textColor="#6A5B52"
+        android:textColor="#6B6B6A"
         android:textSize="12sp" />
 </LinearLayout>

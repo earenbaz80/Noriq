@@ -13,30 +13,30 @@ import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import com.nvgps.app.R
 
-// Paleta retro del icono: azul marino, crema, mostaza, coral, verde azulado y ciruela.
-val RetroNavy = Color(0xFF1E2235)
-val RetroInk = Color(0xFF1E2235)
-val RetroTeal = Color(0xFF19736D)
-val RetroCoral = Color(0xFFC9563A)
-val RetroMustard = Color(0xFFD99A2B)
-val RetroPlum = Color(0xFF7A3E65)
-val RetroCream = Color(0xFFFBF1DE)
-val RetroPaper = Color(0xFFF3E6CE)
-val RetroSand = Color(0xFFEDDDBF)
-val RetroSoft = Color(0xFFF2DCB0)
-val RetroBorder = Color(0xFFD3B98F)
-val RetroHairline = Color(0xFFE3D2B5)
-val RetroMuted = Color(0xFF6A5B52)
-val RetroError = Color(0xFFB23A2B)
-val RetroOnAccent = Color(0xFFFFF7E8)
-val RetroMapBackground = Color(0xFFEFE2C8)
-val RetroDisabled = Color(0xFFC7B594)
-val RetroSuccess = Color(0xFF1B5A4F)
-val RetroSuccessSurface = Color(0xFFDCEDE4)
-val RetroWarning = Color(0xFFA8660F)
-val RetroWarningSurface = Color(0xFFFBEFCF)
-val RetroWarningSoft = Color(0xFFEBCB82)
-val RetroWarningText = Color(0xFF5B3B08)
+// Paleta monocroma de la plantilla: fondo gris claro, tarjetas blancas, tinta gris oscura e iconos gris medio.
+val RetroNavy = Color(0xFF2B2B2A)
+val RetroInk = Color(0xFF1F1E1E)
+val RetroTeal = Color(0xFF2B2B2A)
+val RetroCoral = Color(0xFF636463)
+val RetroMustard = Color(0xFFC4C4C3)
+val RetroPlum = Color(0xFF4F4F4E)
+val RetroCream = Color(0xFFFFFFFF)
+val RetroPaper = Color(0xFFE4E4E3)
+val RetroSand = Color(0xFFF0F0EF)
+val RetroSoft = Color(0xFFEFEFEE)
+val RetroBorder = Color(0xFFC9C9C8)
+val RetroHairline = Color(0xFFE0E0DF)
+val RetroMuted = Color(0xFF6B6B6A)
+val RetroError = Color(0xFF3A3A39)
+val RetroOnAccent = Color(0xFFFFFFFF)
+val RetroMapBackground = Color(0xFFE4E4E3)
+val RetroDisabled = Color(0xFFBDBDBC)
+val RetroSuccess = Color(0xFF1F1E1E)
+val RetroSuccessSurface = Color(0xFFF0F0EF)
+val RetroWarning = Color(0xFF3A3A39)
+val RetroWarningSurface = Color(0xFFEBEBEA)
+val RetroWarningSoft = Color(0xFFD6D6D5)
+val RetroWarningText = Color(0xFF1F1E1E)
 
 private val NvGpsColors = lightColorScheme(
     primary = RetroTeal,
@@ -45,7 +45,7 @@ private val NvGpsColors = lightColorScheme(
     onPrimaryContainer = RetroInk,
     secondary = RetroCoral,
     onSecondary = RetroOnAccent,
-    secondaryContainer = Color(0xFFF7D9CB),
+    secondaryContainer = Color(0xFFEAEAE9),
     onSecondaryContainer = RetroInk,
     tertiary = RetroMustard,
     onTertiary = RetroInk,
@@ -55,11 +55,22 @@ private val NvGpsColors = lightColorScheme(
     onSurface = RetroInk,
     surfaceVariant = RetroSand,
     onSurfaceVariant = RetroMuted,
+    surfaceTint = RetroTeal,
+    inverseSurface = RetroInk,
+    inverseOnSurface = RetroCream,
+    inversePrimary = Color(0xFFB8B8B7),
+    surfaceBright = Color(0xFFFFFFFF),
+    surfaceDim = Color(0xFFDADAD9),
+    surfaceContainerLowest = Color(0xFFFFFFFF),
+    surfaceContainerLow = Color(0xFFF7F7F6),
+    surfaceContainer = Color(0xFFF2F2F1),
+    surfaceContainerHigh = Color(0xFFEDEDEC),
+    surfaceContainerHighest = Color(0xFFE7E7E6),
     outline = RetroBorder,
     outlineVariant = RetroHairline,
     error = RetroError,
     onError = RetroOnAccent,
-    errorContainer = Color(0xFFF7D9CB),
+    errorContainer = Color(0xFFEFEFEE),
     onErrorContainer = RetroInk,
 )
 

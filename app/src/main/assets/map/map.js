@@ -72,6 +72,26 @@
     var routeData = null;
     var zoneSelection = null;
     var zoneCircleFrameId = null;
+    var bearingFrameId = null;
+    var lastBearingSent = null;
+
+    function notifyBearing() {
+        if (!map) return;
+        var raw = map.getBearing();
+        if (!isValidCoordinate(raw)) return;
+        var bearing = ((raw % 360) + 360) % 360;
+        if (lastBearingSent !== null && Math.abs(bearing - lastBearingSent) < 0.4) return;
+        lastBearingSent = bearing;
+        callHost('onMapBearing', bearing);
+    }
+
+    function scheduleBearingNotify() {
+        if (bearingFrameId !== null) return;
+        bearingFrameId = window.requestAnimationFrame(function () {
+            bearingFrameId = null;
+            notifyBearing();
+        });
+    }
 
     function callHost(method) {
         var args = Array.prototype.slice.call(arguments, 1);
@@ -517,9 +537,9 @@
                     source: HILLSHADE_SOURCE,
                     paint: {
                         'hillshade-exaggeration': 0.32,
-                        'hillshade-shadow-color': '#42556b',
+                        'hillshade-shadow-color': '#5E5E5D',
                         'hillshade-highlight-color': '#ffffff',
-                        'hillshade-accent-color': '#8ea2b8',
+                        'hillshade-accent-color': '#A8A8A7',
                         'hillshade-illumination-direction': 315
                     }
                 },
@@ -540,9 +560,9 @@
         try {
             if (typeof map.setSky === 'function') {
                 map.setSky({
-                    'sky-color': '#8fc8ff',
-                    'horizon-color': '#e9f4ff',
-                    'fog-color': '#f2f7fc',
+                    'sky-color': '#D9D9D8',
+                    'horizon-color': '#EFEFEE',
+                    'fog-color': '#F5F5F4',
                     'sky-horizon-blend': 0.55,
                     'horizon-fog-blend': 0.6,
                     'fog-ground-blend': 0.85
@@ -591,6 +611,7 @@
         }
         callHost('onMapReady');
         notifyMapCenter();
+        notifyBearing();
         scheduleElevationSync(ELEVATION_SYNC_ATTEMPTS);
         console.log('NvGps map ready');
     }
@@ -666,7 +687,7 @@
                     source: ROUTE_SOURCE,
                     layout: { 'line-cap': 'round', 'line-join': 'round' },
                     paint: {
-                        'line-color': '#fbf1de',
+                        'line-color': '#ffffff',
                         'line-opacity': 0.92,
                         'line-width': [
                             'interpolate',
@@ -692,7 +713,7 @@
                     source: ROUTE_SOURCE,
                     layout: { 'line-cap': 'round', 'line-join': 'round' },
                     paint: {
-                        'line-color': '#19736d',
+                        'line-color': '#2B2B2A',
                         'line-opacity': 0.95,
                         'line-width': [
                             'interpolate',
@@ -936,7 +957,7 @@
                 id: ZONE_FILL_LAYER,
                 type: 'fill',
                 source: ZONE_SOURCE,
-                paint: { 'fill-color': '#19736d', 'fill-opacity': 0.14 }
+                paint: { 'fill-color': '#636463', 'fill-opacity': 0.14 }
             });
         }
         if (!map.getLayer(ZONE_LINE_LAYER)) {
@@ -944,7 +965,7 @@
                 id: ZONE_LINE_LAYER,
                 type: 'line',
                 source: ZONE_SOURCE,
-                paint: { 'line-color': '#19736d', 'line-width': 2.5 }
+                paint: { 'line-color': '#2B2B2A', 'line-width': 2.5 }
             });
         }
     }
@@ -1188,7 +1209,7 @@
                         type: 'line',
                         source: WORLD_SOURCE,
                         paint: {
-                            'line-color': '#9c855f',
+                            'line-color': '#9A9A99',
                             'line-width': [
                                 'interpolate',
                                 ['linear'],
@@ -1212,7 +1233,7 @@
                         type: 'fill',
                         source: WORLD_SOURCE,
                         paint: {
-                            'fill-color': '#e3d2b2',
+                            'fill-color': '#E9E9E8',
                             'fill-opacity': 0.98
                         }
                     },
@@ -1241,7 +1262,7 @@
                         {
                             id: 'background',
                             type: 'background',
-                            paint: { 'background-color': '#efe2c8' }
+                            paint: { 'background-color': '#E4E4E3' }
                         }
                     ]
                 },
@@ -1434,6 +1455,7 @@
                 if (lastLocation) updateUserMarker();
                 callHost('onMapReady');
                 notifyMapCenter();
+                notifyBearing();
                 console.log('NvGps mapa mundial sin conexión listo');
             }
             return;
@@ -1472,6 +1494,7 @@
     });
 
     map.on('move', scheduleZoneCircleUpdate);
+    map.on('rotate', scheduleBearingNotify);
 
     map.on('zoom', function () {
         updateGlobeCentering();

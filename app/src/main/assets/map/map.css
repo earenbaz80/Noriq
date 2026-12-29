@@ -5,7 +5,7 @@ body {
     margin: 0;
     padding: 0;
     overflow: hidden;
-    background: #efe2c8;
+    background: #e4e4e3;
     -webkit-tap-highlight-color: transparent;
     -webkit-touch-callout: none;
     user-select: none;
@@ -34,7 +34,7 @@ body {
     position: absolute;
     inset: 0;
     border-radius: 50%;
-    background: rgba(25, 115, 109, 0.24);
+    background: rgba(43, 43, 42, 0.22);
     animation: nv-pulse 2.2s ease-out infinite;
 }
 
@@ -47,9 +47,9 @@ body {
     margin: -9px 0 0 -9px;
     box-sizing: border-box;
     border-radius: 50%;
-    border: 3px solid #fbf1de;
-    background: #19736d;
-    box-shadow: 0 2px 8px rgba(9, 30, 66, 0.38);
+    border: 3px solid #ffffff;
+    background: #2b2b2a;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
 }
 
 .nv-dest-marker {
@@ -67,9 +67,9 @@ body {
     height: 26px;
     box-sizing: border-box;
     border-radius: 50% 50% 50% 0;
-    border: 2.5px solid #fbf1de;
-    background: #c9563a;
-    box-shadow: 0 3px 10px rgba(9, 30, 66, 0.42);
+    border: 2.5px solid #ffffff;
+    background: #636463;
+    box-shadow: 0 3px 10px rgba(0, 0, 0, 0.3);
     transform: rotate(-45deg);
     transform-origin: center;
 }
@@ -83,18 +83,18 @@ body {
     height: 8px;
     margin: -4px 0 0 -4px;
     border-radius: 50%;
-    background: #fbf1de;
+    background: #ffffff;
 }
 
 .nv-world-label {
-    color: #1e2235;
+    color: #1f1e1e;
     font-family: sans-serif;
     font-size: 11px;
     font-weight: 600;
     letter-spacing: 0.02em;
     white-space: nowrap;
     pointer-events: none;
-    text-shadow: 0 0 3px #fbf1de, 0 0 3px #fbf1de, 0 0 4px #fbf1de;
+    text-shadow: 0 0 3px #ffffff, 0 0 3px #ffffff, 0 0 4px #ffffff;
 }
 
 @keyframes nv-pulse {

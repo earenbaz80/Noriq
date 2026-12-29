@@ -84,7 +84,7 @@
     <string name="offline_delete">Borrar</string>
     <string name="offline_close">Cerrar</string>
     <string name="offline_selection_title">Elige la zona a descargar</string>
-    <string name="offline_selection_body">Desplaza el mapa para centrar el círculo azul en la zona que quieras guardar.</string>
+    <string name="offline_selection_body">Desplaza el mapa para centrar el círculo de selección en la zona que quieras guardar.</string>
     <string name="offline_radius_option">%1$s km</string>
     <string name="offline_plan_summary">≈ %1$s · %2$d teselas</string>
     <string name="offline_selection_note">Incluye mapa, edificios 3D, relieve Copernicus y un índice de lugares para buscar sin conexión. Las rutas siguen necesitando conexión.</string>
@@ -145,6 +145,12 @@
     <string name="route_import_gpx">Importar GPX</string>
     <string name="route_export_gpx">Exportar GPX</string>
     <string name="route_country_info">%1$s · Límites %2$s · Emergencias %3$s</string>
+    <string name="route_country_alcohol">Alcoholemia %1$s</string>
+    <string name="route_country_timezone">Huso %1$s</string>
+    <string name="route_country_timezone_dst">Huso %1$s (horario de verano)</string>
+    <string name="route_country_timezone_many">Huso %1$s (capital) y %2$d más</string>
+    <string name="route_country_timezone_many_dst">Huso %1$s (capital, horario de verano) y %2$d más</string>
+    <string name="route_country_prefix">Prefijo %1$s</string>
     <string name="gpx_import_error">No se pudo leer la ruta GPX.</string>
     <string name="gpx_export_error">No se pudo guardar la ruta GPX.</string>
     <string name="gpx_export_done">Ruta guardada en GPX.</string>
@@ -158,9 +164,9 @@
     <string name="nav_radar">Radar a %1$s · Límite %2$s</string>
     <string name="nav_radar_no_limit">Radar a %1$s</string>
     <string name="nav_signpost">Señal: %1$s</string>
-    <string name="nav_trip_stats">Máx %1$d %2$s · Altitud %3$s</string>
+    <string name="nav_trip_stats">Máx %1$d %2$s · Altitud %3$s · Pendiente %4$s</string>
     <string name="hud_exit">Salir</string>
-    <string name="hud_stats_line">Máx %1$d %2$s · Altitud %3$s</string>
+    <string name="hud_stats_line">Máx %1$d %2$s · Alt %3$s · Pend %4$s</string>
     <string name="widget_search_label">Noriq: buscar destino</string>
     <string name="widget_search_description">Buscador de destinos de Noriq.</string>
     <string name="widget_search_text">¿A dónde quieres ir?</string>
@@ -169,4 +175,27 @@
     <string name="widget_nav_idle">Sin navegación activa</string>
     <string name="widget_nav_active">Navegación activa</string>
     <string name="widget_nav_remaining_eta">Quedan %1$s · Llegada %2$s</string>
+
+    <string name="cd_favorites">Favoritos</string>
+    <string name="cd_settings">Ajustes</string>
+    <string name="cd_language">Idioma</string>
+    <string name="close_panel">Cerrar</string>
+    <string name="favorites_title">Favoritos</string>
+    <string name="favorites_empty">Aún no tienes favoritos. Busca un lugar y pulsa la estrella para guardarlo aquí.</string>
+    <string name="favorites_remove">Quitar de favoritos</string>
+    <string name="favorites_add">Añadir a favoritos</string>
+    <string name="settings_title">Ajustes</string>
+    <string name="settings_voice_title">Avisos de voz</string>
+    <string name="settings_voice_body">La voz anuncia maniobras, radares y límites de velocidad.</string>
+    <string name="settings_dashcam_title">Grabar vídeo al navegar</string>
+    <string name="settings_dashcam_body">Guarda un vídeo de la cámara trasera en Movies/Noriq durante la navegación.</string>
+    <string name="dashcam_rec">REC</string>
+    <string name="dashcam_permission_denied">Sin permiso de cámara no se puede grabar.</string>
+    <string name="settings_offline_body">Descarga zonas para usar el mapa sin Internet.</string>
+    <string name="settings_attribution_title">Atribución</string>
+    <string name="settings_language_title">Idioma</string>
+    <string name="settings_language_body">Elige el idioma de la interfaz.</string>
+    <string name="language_title">Idioma</string>
+    <string name="language_spanish">Español</string>
+    <string name="language_english">English</string>
 </resources>

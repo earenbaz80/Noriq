@@ -79,11 +79,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -96,7 +97,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.webkit.WebViewAssetLoader
+import com.nvgps.app.AppSettings
 import com.nvgps.app.R
+import com.nvgps.app.dashcam.DashcamRecorder
 import com.nvgps.app.location.LocationTracker
 import com.nvgps.app.location.UserLocation
 import com.nvgps.app.navigation.CountryRules
@@ -110,6 +113,7 @@ import com.nvgps.app.navigation.PlaceResult
 import com.nvgps.app.navigation.RouteResult
 import com.nvgps.app.navigation.TripStats
 import com.nvgps.app.navigation.VoiceGuidance
+import com.nvgps.app.navigation.haversineMeters
 import com.nvgps.app.offline.OfflineArea
 import com.nvgps.app.offline.OfflineAreaKind
 import com.nvgps.app.offline.OfflineDownloadManager
@@ -135,7 +139,11 @@ import com.nvgps.app.ui.theme.RetroMuted
 import com.nvgps.app.ui.theme.RetroNavy
 import com.nvgps.app.ui.theme.RetroOnAccent
 import com.nvgps.app.ui.theme.RetroSoft
+import com.nvgps.app.ui.theme.OverlayTextShadow
 import com.nvgps.app.ui.theme.RetroTeal
+import com.nvgps.app.ui.theme.ShadowedIcon
+import com.nvgps.app.ui.theme.plainClickable
+import com.nvgps.app.ui.theme.pressSink
 import com.nvgps.app.widget.NoriqWidgets
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -161,12 +169,24 @@ private val TextSecondary = RetroMuted
 private val Navy = RetroNavy
 
 @Composable
-fun NvGpsApp(openSearchRequest: Int = 0) {
+fun NvGpsApp(
+    openSearchRequest: Int = 0,
+    language: String = AppSettings.LANGUAGE_SPANISH,
+    onLanguageChange: (String) -> Unit = {},
+) {
     val context = LocalContext.current
     val activity = remember(context) { context.findActivity() }
     val lifecycleOwner = LocalLifecycleOwner.current
 
     val offlineStore = remember(context) { OfflineStore(context.applicationContext) }
+    val settingsStore = remember { AppSettings(context.applicationContext) }
+    var favorites by remember { mutableStateOf(settingsStore.loadFavorites()) }
+    var favoritesOpen by remember { mutableStateOf(false) }
+    var settingsOpen by remember { mutableStateOf(false) }
+    var languageOpen by remember { mutableStateOf(false) }
+    var voiceEnabled by remember { mutableStateOf(settingsStore.voiceEnabled) }
+    var dashcamEnabled by remember { mutableStateOf(settingsStore.dashcamEnabled) }
+    var dashcamRecording by remember { mutableStateOf(false) }
     val isOnline = rememberIsOnline()
     var offlineZones by remember { mutableStateOf(offlineStore.loadZones()) }
     var forceOffline by remember {
@@ -202,6 +222,7 @@ fun NvGpsApp(openSearchRequest: Int = 0) {
     var is3D by remember { mutableStateOf(true) }
     var isFollowing by remember { mutableStateOf(true) }
     var mapCenter by remember { mutableStateOf<LatLng?>(null) }
+    var mapBearing by remember { mutableStateOf(0f) }
 
     var searchOpen by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
@@ -220,6 +241,7 @@ fun NvGpsApp(openSearchRequest: Int = 0) {
     var countryRules by remember { mutableStateOf<CountryRules?>(null) }
     var hudMode by remember { mutableStateOf(false) }
     var tripStats by remember { mutableStateOf(TripStats()) }
+    var lastStatsPosition by remember { mutableStateOf<LatLng?>(null) }
     var pendingGpxExport by remember { mutableStateOf<String?>(null) }
 
     val isNavigating = navigationSession != null
@@ -228,10 +250,11 @@ fun NvGpsApp(openSearchRequest: Int = 0) {
         downloadState is OfflineDownloadUiState.WaitingForWifi ||
         downloadState is OfflineDownloadUiState.Running ||
         downloadState is OfflineDownloadUiState.Failed
+    val panelOverlayActive = offlineOverlayActive || favoritesOpen || settingsOpen || languageOpen
     val destinationName = destination?.name.orEmpty()
     val latestLocation = rememberUpdatedState(userLocation)
     val offlineOutside = if (
-        offlineActive && mapReady && mapError == null && !offlineOverlayActive && !searchOpen
+        offlineActive && mapReady && mapError == null && !panelOverlayActive && !searchOpen
     ) {
         mapCenter?.let { nearestOfflineZoneOutside(it.latitude, it.longitude, offlineZones) }
     } else {
@@ -259,6 +282,11 @@ fun NvGpsApp(openSearchRequest: Int = 0) {
         onDispose { voice.shutdown() }
     }
 
+    val dashcam = remember { DashcamRecorder(context.applicationContext) }
+    DisposableEffect(dashcam) {
+        onDispose { dashcam.release() }
+    }
+
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -274,6 +302,28 @@ fun NvGpsApp(openSearchRequest: Int = 0) {
     ) {
         permissionRequested = true
         hasLocationPermission = hasLocationPermission(context)
+    }
+
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            dashcamEnabled = true
+            settingsStore.dashcamEnabled = true
+        } else {
+            dashcamEnabled = false
+            settingsStore.dashcamEnabled = false
+            Toast.makeText(context, R.string.dashcam_permission_denied, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    LaunchedEffect(isNavigating, dashcamEnabled) {
+        if (isNavigating && dashcamEnabled) {
+            dashcam.start { recording -> dashcamRecording = recording }
+        } else {
+            dashcam.stop()
+            dashcamRecording = false
+        }
     }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
@@ -514,7 +564,7 @@ fun NvGpsApp(openSearchRequest: Int = 0) {
         val now = SystemClock.elapsedRealtime()
         if (!force && now - lastRerouteAt < REROUTE_COOLDOWN_MS) return
         lastRerouteAt = now
-        voice.speak("Recalculando ruta.", flush = true)
+        if (voiceEnabled) voice.speak("Recalculando ruta.", flush = true)
         requestRoute(
             fromLatitude = location.latitude,
             fromLongitude = location.longitude,
@@ -635,6 +685,7 @@ fun NvGpsApp(openSearchRequest: Int = 0) {
         countryRules = null
         hudMode = false
         tripStats = TripStats()
+        lastStatsPosition = null
         if (mapReady && mapError == null) {
             webView?.evaluateJavascript(
                 "window.NvGps && window.NvGps.clearRoute(); window.NvGps && window.NvGps.followUser();",
@@ -652,6 +703,7 @@ fun NvGpsApp(openSearchRequest: Int = 0) {
         lastRerouteAt = 0L
         guidance = null
         tripStats = TripStats()
+        lastStatsPosition = null
         hudMode = false
         navigationSession = NavigationSession(activeRoute)
         if (mapReady && mapError == null) {
@@ -675,6 +727,7 @@ fun NvGpsApp(openSearchRequest: Int = 0) {
         countryRules = null
         hudMode = false
         tripStats = TripStats()
+        lastStatsPosition = null
         voice.stop()
         if (mapReady && mapError == null) {
             webView?.evaluateJavascript(
@@ -716,6 +769,41 @@ fun NvGpsApp(openSearchRequest: Int = 0) {
             searchRequestId += 1
             searchState = SearchUiState.Idle
         }
+    }
+
+    fun toggleFavorite(place: PlaceResult) {
+        val key = AppSettings.favoriteKey(place)
+        val updated = if (favorites.any { AppSettings.favoriteKey(it) == key }) {
+            favorites.filterNot { AppSettings.favoriteKey(it) == key }
+        } else {
+            favorites + place
+        }
+        favorites = updated
+        settingsStore.saveFavorites(updated)
+    }
+
+    val showFavorites: () -> Unit = {
+        searchOpen = false
+        searchState = SearchUiState.Idle
+        settingsOpen = false
+        languageOpen = false
+        favoritesOpen = true
+    }
+
+    val showSettings: () -> Unit = {
+        searchOpen = false
+        searchState = SearchUiState.Idle
+        favoritesOpen = false
+        languageOpen = false
+        settingsOpen = true
+    }
+
+    val showLanguage: () -> Unit = {
+        searchOpen = false
+        searchState = SearchUiState.Idle
+        favoritesOpen = false
+        settingsOpen = false
+        languageOpen = true
     }
 
     fun startZoneDownload(area: OfflineArea, plan: OfflinePlan? = null): Boolean {
@@ -1110,12 +1198,18 @@ fun NvGpsApp(openSearchRequest: Int = 0) {
             session.update(location.latitude, location.longitude, location.accuracy)
         }
         guidance = update.guidance
+        val previousFix = lastStatsPosition
+        val distanceSinceFix = previousFix?.let { fix ->
+            haversineMeters(fix, LatLng(location.latitude, location.longitude))
+        }
         tripStats = tripStats.update(
             location.speed,
             location.altitude.takeIf { it != 0.0 },
+            distanceSinceFix,
         )
+        lastStatsPosition = LatLng(location.latitude, location.longitude)
         update.announcements.forEach { announcement ->
-            voice.speak(announcement.text, flush = announcement.flush)
+            if (voiceEnabled) voice.speak(announcement.text, flush = announcement.flush)
         }
         val script = "window.NvGps && window.NvGps.setLocation(" +
             "${location.latitude}," +
@@ -1210,6 +1304,9 @@ fun NvGpsApp(openSearchRequest: Int = 0) {
         }
     }
 
+    BackHandler(enabled = favoritesOpen) { favoritesOpen = false }
+    BackHandler(enabled = settingsOpen) { settingsOpen = false }
+    BackHandler(enabled = languageOpen) { languageOpen = false }
     BackHandler(enabled = searchOpen) { closeSearch() }
     BackHandler(enabled = !searchOpen && previewActive) { cancelRoute() }
     BackHandler(
@@ -1243,13 +1340,14 @@ fun NvGpsApp(openSearchRequest: Int = 0) {
                     mapError = message
                 },
                 onFollowChanged = { following -> isFollowing = following },
+                onMapBearing = { bearing -> mapBearing = bearing },
                 onMapCenterChanged = { latitude, longitude ->
                     mapCenter = LatLng(latitude, longitude)
                 },
             )
         }
 
-        val showTopHeader = isNavigating || (!previewActive && !offlineOverlayActive)
+        val showTopHeader = isNavigating || (!previewActive && !panelOverlayActive)
         if (showTopHeader || offlineOutside != null) {
             Column(
                 modifier = Modifier
@@ -1269,7 +1367,6 @@ fun NvGpsApp(openSearchRequest: Int = 0) {
                         onBackToRoute = recenter,
                         country = countryRules,
                         tripStats = tripStats,
-                        onToggleHud = { hudMode = true },
                     )
                 } else if (showTopHeader) {
                     Row(
@@ -1279,22 +1376,12 @@ fun NvGpsApp(openSearchRequest: Int = 0) {
                     ) {
                         BrandCard(is3D = is3D, offline = offlineActive)
                         Spacer(Modifier.width(10.dp))
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            MapControlButton(
-                                icon = painterResource(R.drawable.ic_offline),
-                                contentDescription = stringResource(R.string.cd_offline),
-                                onClick = openOfflinePanel,
-                                filled = offlineActive,
-                            )
-                            MapControlButton(
-                                icon = painterResource(R.drawable.ic_compass),
-                                contentDescription = stringResource(R.string.cd_compass),
-                                onClick = resetNorth,
-                            )
-                        }
+                        MapControlButton(
+                            icon = painterResource(R.drawable.ic_compass),
+                            contentDescription = stringResource(R.string.cd_compass),
+                            onClick = resetNorth,
+                            iconRotation = -mapBearing,
+                        )
                     }
 
                     AnimatedVisibility(
@@ -1323,9 +1410,38 @@ fun NvGpsApp(openSearchRequest: Int = 0) {
                             onPlaceSelected = { place -> selectPlace(place) },
                             onRetry = { submitSearch() },
                             onImportGpx = { gpxImportLauncher.launch(arrayOf("*/*")) },
+                            favoriteKeys = favorites
+                                .map { AppSettings.favoriteKey(it) }
+                                .toSet(),
+                            onToggleFavorite = { place -> toggleFavorite(place) },
                         )
                     } else {
-                        SearchPill(onClick = openSearch)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            MapControlButton(
+                                icon = painterResource(R.drawable.ic_search),
+                                contentDescription = stringResource(R.string.cd_search),
+                                onClick = openSearch,
+                            )
+                            MapControlButton(
+                                icon = painterResource(R.drawable.ic_favorite),
+                                contentDescription = stringResource(R.string.cd_favorites),
+                                onClick = showFavorites,
+                            )
+                            MapControlButton(
+                                icon = painterResource(R.drawable.ic_settings),
+                                contentDescription = stringResource(R.string.cd_settings),
+                                onClick = showSettings,
+                            )
+                            MapControlButton(
+                                icon = painterResource(R.drawable.ic_language),
+                                contentDescription = stringResource(R.string.cd_language),
+                                onClick = showLanguage,
+                            )
+                        }
                     }
                 }
                 if (offlineOutside != null) {
@@ -1364,8 +1480,6 @@ fun NvGpsApp(openSearchRequest: Int = 0) {
                     onCancel = cancelZoneSelection,
                     onDownload = confirmZoneDownload,
                 )
-                Spacer(Modifier.height(8.dp))
-                AttributionPill()
             }
         } else if (downloadState is OfflineDownloadUiState.Running ||
             downloadState is OfflineDownloadUiState.WaitingForWifi ||
@@ -1401,8 +1515,6 @@ fun NvGpsApp(openSearchRequest: Int = 0) {
                     },
                     onClose = closeDownloadError,
                 )
-                Spacer(Modifier.height(8.dp))
-                AttributionPill()
             }
         } else if (placePickerOpen) {
             Column(
@@ -1443,8 +1555,6 @@ fun NvGpsApp(openSearchRequest: Int = 0) {
                     onRetryPrepare = preparePlaceArea,
                     onClose = closePlacePicker,
                 )
-                Spacer(Modifier.height(8.dp))
-                AttributionPill()
             }
         } else if (offlinePanelOpen) {
             Column(
@@ -1472,8 +1582,82 @@ fun NvGpsApp(openSearchRequest: Int = 0) {
                     onDeleteZone = deleteOfflineZone,
                     onClose = closeOfflinePanel,
                 )
-                Spacer(Modifier.height(8.dp))
-                AttributionPill()
+            }
+        } else if (favoritesOpen) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 14.dp)
+                    .padding(bottom = 10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                FavoritesPanel(
+                    favorites = favorites,
+                    onSelect = { place ->
+                        favoritesOpen = false
+                        selectPlace(place)
+                    },
+                    onRemove = { place -> toggleFavorite(place) },
+                    onClose = { favoritesOpen = false },
+                )
+            }
+        } else if (settingsOpen) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 14.dp)
+                    .padding(bottom = 10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                SettingsPanel(
+                    language = language,
+                    voiceEnabled = voiceEnabled,
+                    onVoiceChange = { enabled ->
+                        voiceEnabled = enabled
+                        settingsStore.voiceEnabled = enabled
+                        if (!enabled) voice.stop()
+                    },
+                    dashcamEnabled = dashcamEnabled,
+                    onDashcamChange = { enabled ->
+                        when {
+                            !enabled -> {
+                                dashcamEnabled = false
+                                settingsStore.dashcamEnabled = false
+                            }
+                            DashcamRecorder.hasPermission(context) -> {
+                                dashcamEnabled = true
+                                settingsStore.dashcamEnabled = true
+                            }
+                            else -> cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                        }
+                    },
+                    onLanguageSelect = { selected -> onLanguageChange(selected) },
+                    onOpenOfflineMaps = {
+                        settingsOpen = false
+                        openOfflinePanel()
+                    },
+                    onClose = { settingsOpen = false },
+                )
+            }
+        } else if (languageOpen) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 14.dp)
+                    .padding(bottom = 10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                LanguagePanel(
+                    language = language,
+                    onLanguageSelect = { selected -> onLanguageChange(selected) },
+                    onClose = { languageOpen = false },
+                )
             }
         } else if (previewActive) {
             val currentRoute = route
@@ -1510,39 +1694,43 @@ fun NvGpsApp(openSearchRequest: Int = 0) {
                         },
                     )
                 }
-                Spacer(Modifier.height(8.dp))
-                AttributionPill()
             }
         } else {
-            Row(
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .navigationBarsPadding()
-                    .padding(
-                        start = 14.dp,
-                        end = if (isNavigating) 112.dp else 80.dp,
-                        bottom = 14.dp,
-                    ),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                AttributionPill()
-            }
-
             if (isNavigating) {
                 Column(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .navigationBarsPadding()
-                        .padding(end = 14.dp, bottom = 14.dp),
+                        .padding(end = 10.dp, bottom = 12.dp),
                     horizontalAlignment = Alignment.End,
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    MapControlButton(
+                    if (dashcamRecording) {
+                        Text(
+                            text = stringResource(R.string.dashcam_rec),
+                            color = RetroCoral,
+                            style = TextStyle(
+                                shadow = OverlayTextShadow,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp,
+                            ),
+                        )
+                    }
+                    OverlayControlButton(
+                        icon = painterResource(R.drawable.ic_compass),
+                        contentDescription = stringResource(R.string.cd_compass),
+                        onClick = resetNorth,
+                        rotation = -mapBearing,
+                    )
+                    OverlayControlButton(
                         icon = painterResource(R.drawable.ic_my_location),
                         contentDescription = stringResource(R.string.cd_recenter),
                         onClick = recenter,
                         size = 56.dp,
-                        filled = isFollowing,
+                    )
+                    OverlayTextButton(
+                        label = stringResource(R.string.nav_hud),
+                        onClick = { hudMode = true },
                     )
                     EndNavigationButton(onClick = { finishNavigation() })
                 }
@@ -1601,52 +1789,43 @@ private fun suggestedGpxFileName(destinationName: String): String {
 
 @Composable
 private fun BrandCard(is3D: Boolean, offline: Boolean = false) {
-    Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = RetroCream.copy(alpha = 0.96f),
-        shadowElevation = 8.dp,
+    Row(
+        modifier = Modifier.padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            modifier = Modifier.padding(start = 10.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(BrandAccent),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_navigation),
-                    contentDescription = stringResource(R.string.brand_icon_description),
-                    tint = RetroOnAccent,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-            Spacer(Modifier.width(10.dp))
-            Column {
-                Text(
-                    text = stringResource(R.string.app_name),
-                    style = MaterialTheme.typography.titleMedium,
+        ShadowedIcon(
+            painter = painterResource(R.drawable.ic_navigation),
+            contentDescription = stringResource(R.string.brand_icon_description),
+            tint = BrandAccent,
+            modifier = Modifier.size(30.dp),
+        )
+        Spacer(Modifier.width(8.dp))
+        Column {
+            Text(
+                text = stringResource(R.string.app_name),
+                color = TextPrimary,
+                style = TextStyle(
+                    shadow = OverlayTextShadow,
                     fontWeight = FontWeight.Bold,
-                    color = TextPrimary,
-                    lineHeight = 18.sp,
-                )
-                Text(
-                    text = stringResource(
-                        when {
-                            offline -> R.string.tagline_offline
-                            is3D -> R.string.tagline_3d
-                            else -> R.string.tagline_2d
-                        },
-                    ),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = TextSecondary,
+                    fontSize = 18.sp,
+                    lineHeight = 20.sp,
+                ),
+            )
+            Text(
+                text = stringResource(
+                    when {
+                        offline -> R.string.tagline_offline
+                        is3D -> R.string.tagline_3d
+                        else -> R.string.tagline_2d
+                    },
+                ),
+                color = TextSecondary,
+                style = TextStyle(
+                    shadow = OverlayTextShadow,
                     fontSize = 11.sp,
                     lineHeight = 14.sp,
-                )
-            }
+                ),
+            )
         }
     }
 }
@@ -1657,9 +1836,9 @@ private fun LocationPermissionCard(
     onRequest: () -> Unit,
 ) {
     Surface(
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(0.dp),
         color = RetroCream.copy(alpha = 0.97f),
-        shadowElevation = 10.dp,
+        shadowElevation = 12.dp,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
@@ -1669,7 +1848,7 @@ private fun LocationPermissionCard(
             Box(
                 modifier = Modifier
                     .size(42.dp)
-                    .clip(CircleShape)
+                    .clip(RoundedCornerShape(0.dp))
                     .background(SoftBlue),
                 contentAlignment = Alignment.Center,
             ) {
@@ -1699,9 +1878,11 @@ private fun LocationPermissionCard(
             Spacer(Modifier.width(10.dp))
             FilledTonalButton(
                 onClick = onRequest,
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(0.dp),
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
-                modifier = Modifier.height(40.dp),
+                modifier = Modifier
+                    .height(40.dp)
+                    .pressSink(),
                 colors = ButtonDefaults.filledTonalButtonColors(
                     containerColor = SoftBlue,
                     contentColor = BrandBlue,
@@ -1727,24 +1908,48 @@ private fun MapControlButton(
     modifier: Modifier = Modifier,
     size: Dp = 48.dp,
     filled: Boolean = false,
+    iconRotation: Float = 0f,
 ) {
-    Surface(
-        shape = CircleShape,
-        color = if (filled) BrandBlue else RetroCream.copy(alpha = 0.96f),
-        shadowElevation = 8.dp,
-        modifier = modifier.size(size),
+    Box(
+        modifier = modifier
+            .size(size)
+            .pressSink()
+            .plainClickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
     ) {
-        IconButton(
-            onClick = onClick,
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            Icon(
-                painter = icon,
-                contentDescription = contentDescription,
-                tint = if (filled) RetroOnAccent else TextPrimary,
-                modifier = Modifier.size(if (size > 50.dp) 25.dp else 22.dp),
-            )
-        }
+        ShadowedIcon(
+            painter = icon,
+            contentDescription = contentDescription,
+            tint = if (filled) BrandBlue else TextPrimary,
+            rotationZ = iconRotation,
+            modifier = Modifier.size(if (size > 50.dp) 28.dp else 25.dp),
+        )
+    }
+}
+
+@Composable
+private fun OverlayControlButton(
+    icon: Painter,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    size: Dp = 52.dp,
+    rotation: Float = 0f,
+) {
+    Box(
+        modifier = modifier
+            .size(size)
+            .pressSink()
+            .plainClickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        ShadowedIcon(
+            painter = icon,
+            contentDescription = contentDescription,
+            tint = TextPrimary,
+            rotationZ = rotation,
+            modifier = Modifier.size(if (size > 54.dp) 30.dp else 28.dp),
+        )
     }
 }
 
@@ -1753,139 +1958,32 @@ private fun ModeButton(
     is3D: Boolean,
     onClick: () -> Unit,
 ) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(16.dp),
-        color = if (is3D) Navy else RetroCream.copy(alpha = 0.96f),
-        contentColor = if (is3D) RetroOnAccent else TextPrimary,
-        shadowElevation = 8.dp,
-        modifier = Modifier.height(46.dp),
+    Row(
+        modifier = Modifier
+            .height(46.dp)
+            .pressSink()
+            .plainClickable(onClick = onClick)
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                painter = painterResource(if (is3D) R.drawable.ic_terrain else R.drawable.ic_map),
-                contentDescription = stringResource(
-                    if (is3D) R.string.cd_toggle_3d else R.string.cd_toggle_2d,
-                ),
-                tint = if (is3D) RetroOnAccent else TextPrimary,
-                modifier = Modifier.size(20.dp),
-            )
-            Spacer(Modifier.width(7.dp))
-            Text(
-                text = stringResource(if (is3D) R.string.mode_3d else R.string.mode_2d),
+        ShadowedIcon(
+            painter = painterResource(if (is3D) R.drawable.ic_terrain else R.drawable.ic_map),
+            contentDescription = stringResource(
+                if (is3D) R.string.cd_toggle_3d else R.string.cd_toggle_2d,
+            ),
+            tint = TextPrimary,
+            modifier = Modifier.size(24.dp),
+        )
+        Spacer(Modifier.width(7.dp))
+        Text(
+            text = stringResource(if (is3D) R.string.mode_3d else R.string.mode_2d),
+            color = TextPrimary,
+            style = TextStyle(
+                shadow = OverlayTextShadow,
                 fontWeight = FontWeight.Bold,
-                fontSize = 14.sp,
-            )
-        }
-    }
-}
-
-@Composable
-private fun AttributionPill() {
-    val uriHandler = LocalUriHandler.current
-    val primaryLinks = listOf(
-        stringResource(R.string.attribution_osm) to "https://www.openstreetmap.org/copyright",
-        stringResource(R.string.attribution_openmaptiles) to "https://www.openmaptiles.org/",
-        stringResource(R.string.attribution_openfreemap) to "https://openfreemap.org/",
-    )
-    val openLink: (String) -> Unit = { url ->
-        try {
-            uriHandler.openUri(url)
-        } catch (error: RuntimeException) {
-            Log.w(TAG, "No se pudo abrir el enlace: $url", error)
-        }
-    }
-    val linkStyleSize = 9.5.sp
-
-    Surface(
-        shape = RoundedCornerShape(50),
-        color = RetroCream.copy(alpha = 0.92f),
-        shadowElevation = 2.dp,
-    ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = stringResource(R.string.attribution_copyright),
-                    color = TextSecondary,
-                    fontSize = linkStyleSize,
-                    fontWeight = FontWeight.Medium,
-                )
-                Spacer(Modifier.width(3.dp))
-                primaryLinks.forEachIndexed { index, (label, url) ->
-                    Text(
-                        text = label,
-                        color = TextSecondary,
-                        fontSize = linkStyleSize,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier.clickable { openLink(url) },
-                    )
-                    if (index < primaryLinks.lastIndex) {
-                        Text(
-                            text = " · ",
-                            color = TextSecondary.copy(alpha = 0.7f),
-                            fontSize = linkStyleSize,
-                        )
-                    }
-                }
-            }
-            Spacer(Modifier.height(1.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = stringResource(R.string.attribution_relief),
-                    color = TextSecondary,
-                    fontSize = linkStyleSize,
-                    fontWeight = FontWeight.Medium,
-                )
-                Spacer(Modifier.width(3.dp))
-                Text(
-                    text = stringResource(R.string.attribution_mapterhorn),
-                    color = TextSecondary,
-                    fontSize = linkStyleSize,
-                    fontWeight = FontWeight.Medium,
-                    modifier = Modifier.clickable {
-                        openLink("https://mapterhorn.com/attribution")
-                    },
-                )
-            }
-            Spacer(Modifier.height(1.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = stringResource(R.string.attribution_route),
-                    color = TextSecondary,
-                    fontSize = linkStyleSize,
-                    fontWeight = FontWeight.Medium,
-                )
-                Spacer(Modifier.width(3.dp))
-                Text(
-                    text = stringResource(R.string.attribution_valhalla),
-                    color = TextSecondary,
-                    fontSize = linkStyleSize,
-                    fontWeight = FontWeight.Medium,
-                    modifier = Modifier.clickable {
-                        openLink("https://valhalla.github.io/valhalla/")
-                    },
-                )
-                Text(
-                    text = " · ",
-                    color = TextSecondary.copy(alpha = 0.7f),
-                    fontSize = linkStyleSize,
-                )
-                Text(
-                    text = stringResource(R.string.attribution_fossgis),
-                    color = TextSecondary,
-                    fontSize = linkStyleSize,
-                    fontWeight = FontWeight.Medium,
-                    modifier = Modifier.clickable {
-                        openLink("https://www.fossgis.de/")
-                    },
-                )
-            }
-        }
+                fontSize = 15.sp,
+            ),
+        )
     }
 }
 
@@ -1898,7 +1996,7 @@ private fun LoadingOverlay() {
         contentAlignment = Alignment.Center,
     ) {
         Surface(
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(0.dp),
             color = RetroCream,
             shadowElevation = 12.dp,
         ) {
@@ -1932,9 +2030,9 @@ private fun ErrorOverlay(onRetry: () -> Unit) {
         contentAlignment = Alignment.Center,
     ) {
         Surface(
-            shape = RoundedCornerShape(28.dp),
+            shape = RoundedCornerShape(0.dp),
             color = RetroCream,
-            shadowElevation = 16.dp,
+            shadowElevation = 14.dp,
             modifier = Modifier
                 .padding(24.dp)
                 .widthIn(max = 360.dp),
@@ -1946,7 +2044,7 @@ private fun ErrorOverlay(onRetry: () -> Unit) {
                 Box(
                     modifier = Modifier
                         .size(52.dp)
-                        .clip(CircleShape)
+                        .clip(RoundedCornerShape(0.dp))
                         .background(SoftBlue),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -1975,7 +2073,8 @@ private fun ErrorOverlay(onRetry: () -> Unit) {
                 Spacer(Modifier.height(20.dp))
                 Button(
                     onClick = onRetry,
-                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.pressSink(),
+                    shape = RoundedCornerShape(0.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = BrandBlue,
                         contentColor = RetroOnAccent,
@@ -2002,6 +2101,7 @@ private fun MapWebView(
     onMapError: (String) -> Unit,
     onFollowChanged: (Boolean) -> Unit,
     onMapCenterChanged: (Double, Double) -> Unit,
+    onMapBearing: (Float) -> Unit,
 ) {
     val context = LocalContext.current
     val assetLoader = remember(offlineStore) {
@@ -2018,6 +2118,7 @@ private fun MapWebView(
     val onMapErrorState = rememberUpdatedState(onMapError)
     val onFollowChangedState = rememberUpdatedState(onFollowChanged)
     val onMapCenterChangedState = rememberUpdatedState(onMapCenterChanged)
+    val onMapBearingState = rememberUpdatedState(onMapBearing)
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
     val jsHost = remember {
         MapJsHost(
@@ -2025,6 +2126,7 @@ private fun MapWebView(
             onReady = { onMapReadyState.value() },
             onError = { message -> onMapErrorState.value(message) },
             followChanged = { following -> onFollowChangedState.value(following) },
+            bearingChanged = { bearing -> onMapBearingState.value(bearing) },
             centerChanged = { latitude, longitude ->
                 onMapCenterChangedState.value(latitude, longitude)
             },
@@ -2039,7 +2141,7 @@ private fun MapWebView(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT,
                 )
-                setBackgroundColor(android.graphics.Color.rgb(239, 226, 200))
+                setBackgroundColor(android.graphics.Color.rgb(228, 228, 227))
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
                 settings.allowFileAccess = false
@@ -2101,6 +2203,7 @@ private class MapJsHost(
     private val onError: (String) -> Unit,
     private val followChanged: (Boolean) -> Unit,
     private val centerChanged: (Double, Double) -> Unit,
+    private val bearingChanged: (Float) -> Unit,
 ) {
     @JavascriptInterface
     fun onMapReady() {
@@ -2116,6 +2219,13 @@ private class MapJsHost(
     @JavascriptInterface
     fun onFollowChanged(following: Boolean) {
         mainHandler.post { followChanged(following) }
+    }
+
+    @JavascriptInterface
+    fun onMapBearing(bearing: Double) {
+        if (!bearing.isFinite()) return
+        val normalized = (((bearing % 360.0) + 360.0) % 360.0).toFloat()
+        mainHandler.post { bearingChanged(normalized) }
     }
 
     @JavascriptInterface

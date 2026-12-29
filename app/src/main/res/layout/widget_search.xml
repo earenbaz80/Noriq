@@ -23,7 +23,7 @@
         android:fontFamily="@font/orbitron"
         android:maxLines="1"
         android:text="@string/widget_search_text"
-        android:textColor="#1E2235"
+        android:textColor="#1F1E1E"
         android:textSize="14sp"
         android:textStyle="bold" />
 </LinearLayout>

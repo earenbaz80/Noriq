@@ -27,10 +27,12 @@ import androidx.compose.ui.unit.sp
 import com.nvgps.app.R
 import com.nvgps.app.navigation.NavigationGuidance
 import com.nvgps.app.navigation.TripStats
-import com.nvgps.app.ui.theme.RetroCoral
 import com.nvgps.app.ui.theme.RetroCream
 import com.nvgps.app.ui.theme.RetroInk
+import com.nvgps.app.ui.theme.OverlayTextShadow
 import com.nvgps.app.ui.theme.RetroMustard
+import com.nvgps.app.ui.theme.plainClickable
+import com.nvgps.app.ui.theme.pressSink
 import kotlin.math.roundToInt
 
 /**
@@ -96,7 +98,7 @@ fun HudOverlay(
                         if (speedLimitKmh != null) {
                             Spacer(Modifier.height(8.dp))
                             Surface(
-                                shape = RoundedCornerShape(12.dp),
+                                shape = RoundedCornerShape(0.dp),
                                 color = RetroMustard,
                             ) {
                                 Text(
@@ -159,7 +161,7 @@ fun HudOverlay(
                             } else {
                                 stringResource(R.string.nav_radar_no_limit, formatDistanceMeters(distance))
                             },
-                            color = RetroCoral,
+                            color = Color(0xFFD6D6D5),
                             fontSize = 24.sp,
                             fontWeight = FontWeight.Bold,
                             textAlign = TextAlign.Center,
@@ -192,8 +194,9 @@ fun HudOverlay(
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 val maxSpeed = stats.speedFor(metric)
                 val altitude = stats.maxAltitudeMeters?.let { "${it.roundToInt()} m" } ?: "—"
+                val slope = stats.slopePercent()?.let { "$it %" } ?: "—"
                 Text(
-                    text = stringResource(R.string.hud_stats_line, maxSpeed, speedUnit, altitude),
+                    text = stringResource(R.string.hud_stats_line, maxSpeed, speedUnit, altitude, slope),
                     color = RetroCream,
                     fontSize = 20.sp,
                     fontWeight = FontWeight.Medium,
@@ -208,21 +211,25 @@ fun HudOverlay(
             }
         }
 
-        Surface(
-            onClick = onExit,
-            shape = RoundedCornerShape(14.dp),
-            color = Color(0xFF2A2A2A),
+        Row(
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .safeDrawingPadding()
-                .padding(12.dp),
+                .padding(12.dp)
+                .height(44.dp)
+                .pressSink()
+                .plainClickable(onClick = onExit)
+                .padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 text = stringResource(R.string.hud_exit),
                 color = RetroCream,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                style = androidx.compose.ui.text.TextStyle(
+                    shadow = OverlayTextShadow,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp,
+                ),
             )
         }
     }

@@ -28,6 +28,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -57,6 +58,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.nvgps.app.AppSettings
 import com.nvgps.app.R
 import com.nvgps.app.navigation.CountryRules
 import com.nvgps.app.navigation.NavigationGuidance
@@ -75,6 +77,9 @@ import com.nvgps.app.ui.theme.RetroOnAccent
 import com.nvgps.app.ui.theme.RetroSand
 import com.nvgps.app.ui.theme.RetroSoft
 import com.nvgps.app.ui.theme.RetroTeal
+import com.nvgps.app.ui.theme.OverlayTextShadow
+import com.nvgps.app.ui.theme.plainClickable
+import com.nvgps.app.ui.theme.pressSink
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -111,9 +116,9 @@ fun SearchPill(
 ) {
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(0.dp),
         color = RetroCream.copy(alpha = 0.96f),
-        shadowElevation = 8.dp,
+        shadowElevation = 10.dp,
         modifier = modifier
             .fillMaxWidth()
             .height(48.dp),
@@ -150,6 +155,8 @@ fun SearchPanel(
     onPlaceSelected: (PlaceResult) -> Unit,
     onRetry: () -> Unit,
     onImportGpx: (() -> Unit)? = null,
+    favoriteKeys: Set<String> = emptySet(),
+    onToggleFavorite: ((PlaceResult) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val focusManager = LocalFocusManager.current
@@ -163,9 +170,9 @@ fun SearchPanel(
     }
 
     Surface(
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(0.dp),
         color = RetroCream.copy(alpha = 0.98f),
-        shadowElevation = 12.dp,
+        shadowElevation = 10.dp,
         modifier = modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
@@ -192,7 +199,7 @@ fun SearchPanel(
                 },
                 trailingIcon = {
                     if (query.isNotEmpty()) {
-                        IconButton(onClick = onClear) {
+                        IconButton(onClick = onClear, modifier = Modifier.pressSink()) {
                             Icon(
                                 painter = painterResource(R.drawable.ic_close),
                                 contentDescription = stringResource(R.string.cd_clear_search),
@@ -209,7 +216,7 @@ fun SearchPanel(
                         onSearch()
                     },
                 ),
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(0.dp),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = UiBlue,
                     unfocusedBorderColor = UiBorder,
@@ -229,6 +236,7 @@ fun SearchPanel(
                             focusManager.clearFocus()
                             importGpx()
                         },
+                        modifier = Modifier.pressSink(),
                         contentPadding = PaddingValues(horizontal = 8.dp),
                     ) {
                         Text(
@@ -259,9 +267,11 @@ fun SearchPanel(
                         onSearch()
                     },
                     enabled = query.isNotBlank() && state !is SearchUiState.Loading,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(0.dp),
                     contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
-                    modifier = Modifier.height(42.dp),
+                    modifier = Modifier
+                        .height(42.dp)
+                        .pressSink(),
                 ) {
                     Text(
                         text = stringResource(R.string.search_action),
@@ -312,7 +322,7 @@ fun SearchPanel(
                         color = UiError,
                         fontSize = 13.sp,
                     )
-                    TextButton(onClick = onRetry) {
+                    TextButton(onClick = onRetry, modifier = Modifier.pressSink()) {
                         Text(
                             text = stringResource(R.string.retry),
                             color = UiBlue,
@@ -338,6 +348,10 @@ fun SearchPanel(
                         state.places.forEachIndexed { index, place ->
                             PlaceRow(
                                 place = place,
+                                isFavorite = favoriteKeys.contains(AppSettings.favoriteKey(place)),
+                                onToggleFavorite = onToggleFavorite?.let { toggle ->
+                                    { toggle(place) }
+                                },
                                 onClick = {
                                     focusManager.clearFocus()
                                     onPlaceSelected(place)
@@ -357,11 +371,14 @@ fun SearchPanel(
 @Composable
 private fun PlaceRow(
     place: PlaceResult,
+    isFavorite: Boolean = false,
+    onToggleFavorite: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .pressSink()
             .clickable(onClick = onClick)
             .padding(horizontal = 4.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -369,7 +386,7 @@ private fun PlaceRow(
         Box(
             modifier = Modifier
                 .size(36.dp)
-                .clip(CircleShape)
+                .clip(RoundedCornerShape(0.dp))
                 .background(UiSoftBlue),
             contentAlignment = Alignment.Center,
         ) {
@@ -400,6 +417,25 @@ private fun PlaceRow(
                 overflow = TextOverflow.Ellipsis,
             )
         }
+        onToggleFavorite?.let { toggle ->
+            IconButton(
+                onClick = toggle,
+                modifier = Modifier
+                    .size(40.dp)
+                    .pressSink(),
+            ) {
+                Icon(
+                    painter = painterResource(
+                        if (isFavorite) R.drawable.ic_favorite else R.drawable.ic_favorite_border,
+                    ),
+                    contentDescription = stringResource(
+                        if (isFavorite) R.string.favorites_remove else R.string.favorites_add,
+                    ),
+                    tint = if (isFavorite) UiBlue else UiTextSecondary,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
     }
 }
 
@@ -410,9 +446,9 @@ fun RouteLoadingCard(
     modifier: Modifier = Modifier,
 ) {
     Surface(
-        shape = RoundedCornerShape(26.dp),
+        shape = RoundedCornerShape(0.dp),
         color = RetroCream.copy(alpha = 0.97f),
-        shadowElevation = 12.dp,
+        shadowElevation = 10.dp,
         modifier = modifier.fillMaxWidth(),
     ) {
         Row(
@@ -441,7 +477,7 @@ fun RouteLoadingCard(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            IconButton(onClick = onCancel) {
+            IconButton(onClick = onCancel, modifier = Modifier.pressSink()) {
                 Icon(
                     painter = painterResource(R.drawable.ic_close),
                     contentDescription = stringResource(R.string.cd_close_route),
@@ -462,9 +498,9 @@ fun RouteErrorCard(
     modifier: Modifier = Modifier,
 ) {
     Surface(
-        shape = RoundedCornerShape(26.dp),
+        shape = RoundedCornerShape(0.dp),
         color = RetroCream.copy(alpha = 0.97f),
-        shadowElevation = 12.dp,
+        shadowElevation = 10.dp,
         modifier = modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
@@ -472,7 +508,7 @@ fun RouteErrorCard(
                 Box(
                     modifier = Modifier
                         .size(42.dp)
-                        .clip(CircleShape)
+                        .clip(RoundedCornerShape(0.dp))
                         .background(UiSoftBlue),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -513,7 +549,7 @@ fun RouteErrorCard(
                 horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TextButton(onClick = onCancel) {
+                TextButton(onClick = onCancel, modifier = Modifier.pressSink()) {
                     Text(
                         text = stringResource(R.string.search_close),
                         color = UiTextSecondary,
@@ -523,9 +559,11 @@ fun RouteErrorCard(
                 Spacer(Modifier.width(4.dp))
                 Button(
                     onClick = onRetry,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(0.dp),
                     contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
-                    modifier = Modifier.height(42.dp),
+                    modifier = Modifier
+                        .height(42.dp)
+                        .pressSink(),
                 ) {
                     Text(
                         text = stringResource(R.string.retry),
@@ -549,9 +587,9 @@ fun RouteSummaryCard(
 ) {
     val eta = remember(route) { formatEta(route.durationSeconds) }
     Surface(
-        shape = RoundedCornerShape(26.dp),
+        shape = RoundedCornerShape(0.dp),
         color = RetroCream.copy(alpha = 0.97f),
-        shadowElevation = 12.dp,
+        shadowElevation = 10.dp,
         modifier = modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
@@ -559,7 +597,7 @@ fun RouteSummaryCard(
                 Box(
                     modifier = Modifier
                         .size(42.dp)
-                        .clip(CircleShape)
+                        .clip(RoundedCornerShape(0.dp))
                         .background(UiSoftBlue),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -588,7 +626,7 @@ fun RouteSummaryCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                IconButton(onClick = onCancel) {
+                IconButton(onClick = onCancel, modifier = Modifier.pressSink()) {
                     Icon(
                         painter = painterResource(R.drawable.ic_close),
                         contentDescription = stringResource(R.string.cd_close_route),
@@ -619,25 +657,65 @@ fun RouteSummaryCard(
                 Spacer(Modifier.height(6.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (country != null) {
-                        Text(
-                            text = stringResource(
-                                R.string.route_country_info,
-                                country.name,
-                                country.limitsSummary(),
-                                country.emergency,
-                            ),
-                            color = UiTextSecondary,
-                            fontSize = 11.5.sp,
-                            lineHeight = 15.sp,
-                            modifier = Modifier.weight(1f),
-                        )
+                        val extraParts = buildList {
+                            country.alcoholLabel()?.let { value ->
+                                add(stringResource(R.string.route_country_alcohol, value))
+                            }
+                            country.timeZone?.let { zone ->
+                                val extraZones = country.extraTimeZoneCount
+                                add(
+                                    when {
+                                        extraZones > 0 && country.daylightSaving -> stringResource(
+                                            R.string.route_country_timezone_many_dst,
+                                            zone,
+                                            extraZones,
+                                        )
+                                        extraZones > 0 -> stringResource(
+                                            R.string.route_country_timezone_many,
+                                            zone,
+                                            extraZones,
+                                        )
+                                        country.daylightSaving -> stringResource(
+                                            R.string.route_country_timezone_dst,
+                                            zone,
+                                        )
+                                        else -> stringResource(R.string.route_country_timezone, zone)
+                                    },
+                                )
+                            }
+                            country.phonePrefix?.let { prefix ->
+                                add(stringResource(R.string.route_country_prefix, prefix))
+                            }
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(
+                                    R.string.route_country_info,
+                                    country.name,
+                                    country.limitsSummary(),
+                                    country.emergency,
+                                ),
+                                color = UiTextSecondary,
+                                fontSize = 11.5.sp,
+                                lineHeight = 15.sp,
+                            )
+                            if (extraParts.isNotEmpty()) {
+                                Text(
+                                    text = extraParts.joinToString(" · "),
+                                    color = UiTextSecondary,
+                                    fontSize = 11.5.sp,
+                                    lineHeight = 15.sp,
+                                )
+                            }
+                        }
                     } else {
                         Spacer(Modifier.weight(1f))
                     }
                     onExportGpx?.let { export ->
                         TextButton(
                             onClick = export,
-                            contentPadding = PaddingValues(horizontal = 8.dp),
+                            modifier = Modifier.pressSink(),
+                        contentPadding = PaddingValues(horizontal = 8.dp),
                         ) {
                             Text(
                                 text = stringResource(R.string.route_export_gpx),
@@ -655,8 +733,9 @@ fun RouteSummaryCard(
                     onClick = onStart,
                     modifier = Modifier
                         .weight(1f)
-                        .height(50.dp),
-                    shape = RoundedCornerShape(16.dp),
+                        .height(50.dp)
+                        .pressSink(),
+                    shape = RoundedCornerShape(0.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = UiBlue,
                         contentColor = RetroOnAccent,
@@ -678,8 +757,10 @@ fun RouteSummaryCard(
                 Spacer(Modifier.width(10.dp))
                 OutlinedButton(
                     onClick = onCancel,
-                    modifier = Modifier.height(50.dp),
-                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .height(50.dp)
+                        .pressSink(),
+                    shape = RoundedCornerShape(0.dp),
                     border = BorderStroke(1.dp, UiBorder),
                     contentPadding = PaddingValues(horizontal = 16.dp),
                 ) {
@@ -698,8 +779,9 @@ fun RouteSummaryCard(
 @Composable
 private fun InfoChip(text: String) {
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(0.dp),
         color = UiSurfaceTint,
+        shadowElevation = 6.dp,
     ) {
         Text(
             text = text,
@@ -722,13 +804,12 @@ fun NavigationHud(
     onBackToRoute: () -> Unit,
     country: CountryRules? = null,
     tripStats: TripStats? = null,
-    onToggleHud: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     Surface(
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(0.dp),
         color = RetroCream.copy(alpha = 0.97f),
-        shadowElevation = 12.dp,
+        shadowElevation = 10.dp,
         modifier = modifier.fillMaxWidth(),
     ) {
         Column {
@@ -757,7 +838,7 @@ fun NavigationHud(
                 Box(
                     modifier = Modifier
                         .size(58.dp)
-                        .clip(RoundedCornerShape(18.dp))
+                        .clip(RoundedCornerShape(0.dp))
                         .background(UiBlue),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -787,6 +868,7 @@ fun NavigationHud(
                     tripStats?.let { stats ->
                         val metric = country?.metric ?: true
                         val altitude = stats.maxAltitudeMeters?.let { "${it.roundToInt()} m" } ?: "—"
+                        val slope = stats.slopePercent()?.let { "$it %" } ?: "—"
                         Spacer(Modifier.height(2.dp))
                         Text(
                             text = stringResource(
@@ -794,6 +876,7 @@ fun NavigationHud(
                                 stats.speedFor(metric),
                                 if (metric) "km/h" else "mph",
                                 altitude,
+                                slope,
                             ),
                             color = UiTextSecondary,
                             fontSize = 11.5.sp,
@@ -806,7 +889,7 @@ fun NavigationHud(
                     Box(
                         modifier = Modifier
                             .size(62.dp)
-                            .clip(RoundedCornerShape(18.dp))
+                            .clip(RoundedCornerShape(0.dp))
                             .background(UiBlue),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -831,7 +914,7 @@ fun NavigationHud(
                             if (limit != null && limit > 0) {
                                 Spacer(Modifier.width(8.dp))
                                 Surface(
-                                    shape = RoundedCornerShape(8.dp),
+                                    shape = RoundedCornerShape(0.dp),
                                     color = UiSoftBlue,
                                 ) {
                                     Text(
@@ -856,26 +939,14 @@ fun NavigationHud(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    onToggleHud?.let { toggle ->
-                        TextButton(
-                            onClick = toggle,
-                            contentPadding = PaddingValues(horizontal = 6.dp),
-                        ) {
-                            Text(
-                                text = stringResource(R.string.nav_hud),
-                                color = UiBlue,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 12.sp,
-                            )
-                        }
-                    }
                 }
                 guidance.radarDistanceMeters?.let { distance ->
                     val radarLimit = guidance.radarSpeedLimitKmh
                     Spacer(Modifier.height(6.dp))
                     Surface(
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(0.dp),
                         color = RetroCoral,
+                        shadowElevation = 6.dp,
                     ) {
                         Text(
                             text = if (radarLimit != null && radarLimit > 0) {
@@ -971,33 +1042,30 @@ fun NavigationHud(
             }
         }
             if (!following) {
-                Surface(
-                    onClick = onBackToRoute,
-                    shape = RoundedCornerShape(13.dp),
-                    color = UiSoftBlue,
-                    contentColor = UiBlue,
+                Row(
                     modifier = Modifier
                         .padding(start = 14.dp, end = 14.dp, bottom = 14.dp)
                         .fillMaxWidth()
-                        .height(42.dp),
+                        .height(42.dp)
+                        .pressSink()
+                        .plainClickable(onClick = onBackToRoute)
+                        .padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center,
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_navigation),
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(Modifier.width(7.dp))
-                        Text(
-                            text = stringResource(R.string.nav_back_to_route),
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp,
-                        )
-                    }
+                    Icon(
+                        painter = painterResource(R.drawable.ic_navigation),
+                        contentDescription = null,
+                        tint = UiBlue,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(7.dp))
+                    Text(
+                        text = stringResource(R.string.nav_back_to_route),
+                        color = UiBlue,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                    )
                 }
             }
         }
@@ -1011,29 +1079,41 @@ private fun maneuverDistanceLabel(guidance: NavigationGuidance): String {
 }
 
 @Composable
+fun OverlayTextButton(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .height(44.dp)
+            .pressSink()
+            .plainClickable(onClick = onClick)
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            color = UiTextPrimary,
+            style = MaterialTheme.typography.labelLarge.copy(
+                shadow = OverlayTextShadow,
+                fontWeight = FontWeight.Bold,
+                fontSize = 15.sp,
+            ),
+        )
+    }
+}
+
+@Composable
 fun EndNavigationButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Surface(
+    OverlayTextButton(
+        label = stringResource(R.string.nav_finish),
         onClick = onClick,
-        shape = RoundedCornerShape(16.dp),
-        color = UiNavy,
-        contentColor = RetroOnAccent,
-        shadowElevation = 8.dp,
         modifier = modifier.height(48.dp),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = stringResource(R.string.nav_finish),
-                fontWeight = FontWeight.Bold,
-                fontSize = 14.sp,
-            )
-        }
-    }
+    )
 }
 
 internal fun formatSpeedLimit(kmh: Int, metric: Boolean): String {
