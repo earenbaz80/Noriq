@@ -1,0 +1,2231 @@
+package com.nvgps.app.ui
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.Uri
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.provider.Settings
+import android.util.Log
+import android.view.ViewGroup
+import android.webkit.ConsoleMessage
+import android.webkit.JavascriptInterface
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.webkit.WebViewAssetLoader
+import com.nvgps.app.R
+import com.nvgps.app.location.LocationTracker
+import com.nvgps.app.location.UserLocation
+import com.nvgps.app.navigation.CountryRules
+import com.nvgps.app.navigation.GpxCodec
+import com.nvgps.app.navigation.GpxTrack
+import com.nvgps.app.navigation.LatLng
+import com.nvgps.app.navigation.NavigationApi
+import com.nvgps.app.navigation.NavigationGuidance
+import com.nvgps.app.navigation.NavigationSession
+import com.nvgps.app.navigation.PlaceResult
+import com.nvgps.app.navigation.RouteResult
+import com.nvgps.app.navigation.TripStats
+import com.nvgps.app.navigation.VoiceGuidance
+import com.nvgps.app.offline.OfflineArea
+import com.nvgps.app.offline.OfflineAreaKind
+import com.nvgps.app.offline.OfflineDownloadManager
+import com.nvgps.app.offline.OfflineDownloadOutcome
+import com.nvgps.app.offline.OfflineDownloadUiState
+import com.nvgps.app.offline.OfflinePathHandler
+import com.nvgps.app.offline.OfflinePlaceApi
+import com.nvgps.app.offline.OfflinePlaceResult
+import com.nvgps.app.offline.OfflinePlan
+import com.nvgps.app.offline.OfflinePlanner
+import com.nvgps.app.offline.OfflineStore
+import com.nvgps.app.offline.OfflineZone
+import com.nvgps.app.offline.formatOfflineMegabytes
+import com.nvgps.app.offline.formatOfflineStorage
+import com.nvgps.app.offline.hasEnoughOfflineSpace
+import com.nvgps.app.offline.interiorPointFor
+import com.nvgps.app.offline.nearestOfflineZoneOutside
+import com.nvgps.app.ui.theme.RetroCoral
+import com.nvgps.app.ui.theme.RetroCream
+import com.nvgps.app.ui.theme.RetroInk
+import com.nvgps.app.ui.theme.RetroMapBackground
+import com.nvgps.app.ui.theme.RetroMuted
+import com.nvgps.app.ui.theme.RetroNavy
+import com.nvgps.app.ui.theme.RetroOnAccent
+import com.nvgps.app.ui.theme.RetroSoft
+import com.nvgps.app.ui.theme.RetroTeal
+import com.nvgps.app.widget.NoriqWidgets
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import kotlin.math.roundToInt
+
+private const val TAG = "NvGps"
+private const val MAP_URL = "https://appassets.androidplatform.net/assets/map/index.html"
+private const val MAP_HOST = "appassets.androidplatform.net"
+private val MAP_BACKGROUND = RetroMapBackground
+private const val REROUTE_COOLDOWN_MS = 10_000L
+private const val REROUTE_RETRY_DELAY_MS = 8_000L
+private const val MAX_ROUTE_POINTS = 2500
+
+private val BrandBlue = RetroTeal
+private val BrandAccent = RetroCoral
+private val SoftBlue = RetroSoft
+private val TextPrimary = RetroInk
+private val TextSecondary = RetroMuted
+private val Navy = RetroNavy
+
+@Composable
+fun NvGpsApp(openSearchRequest: Int = 0) {
+    val context = LocalContext.current
+    val activity = remember(context) { context.findActivity() }
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    val offlineStore = remember(context) { OfflineStore(context.applicationContext) }
+    val isOnline = rememberIsOnline()
+    var offlineZones by remember { mutableStateOf(offlineStore.loadZones()) }
+    var forceOffline by remember {
+        mutableStateOf(offlineStore.isForceOffline() && offlineZones.isNotEmpty())
+    }
+    var offlinePanelOpen by remember { mutableStateOf(false) }
+    var zoneSelecting by remember { mutableStateOf(false) }
+    var zoneRadiusKm by remember { mutableStateOf(5.0) }
+    var offlineNotice by remember { mutableStateOf<String?>(null) }
+    var offlineNoticeIsWarning by remember { mutableStateOf(false) }
+    var freeSpaceBytes by remember { mutableStateOf(offlineStore.freeSpaceBytes()) }
+    var wifiOnly by remember { mutableStateOf(offlineStore.isWifiOnly()) }
+    var placePickerOpen by remember { mutableStateOf(false) }
+    var placeKind by remember { mutableStateOf(OfflineAreaKind.COUNTRY) }
+    var placeQuery by remember { mutableStateOf("") }
+    var placeResults by remember { mutableStateOf<List<OfflinePlaceResult>>(emptyList()) }
+    var placeState by remember { mutableStateOf<PlacePickerState>(PlacePickerState.Idle) }
+    var placeRequestId by remember { mutableIntStateOf(0) }
+    val scope = rememberCoroutineScope()
+    val downloadSnapshot = OfflineDownloadManager.snapshot
+    val downloadState = downloadSnapshot.state
+    val downloadCancelling = downloadSnapshot.cancelling
+    val offlineActive = offlineZones.isNotEmpty() && (forceOffline || !isOnline)
+
+    var hasLocationPermission by remember { mutableStateOf(hasLocationPermission(context)) }
+    var permissionRequested by rememberSaveable { mutableStateOf(false) }
+    var userLocation by remember { mutableStateOf<UserLocation?>(null) }
+
+    var webView by remember { mutableStateOf<WebView?>(null) }
+    var mapReady by remember { mutableStateOf(false) }
+    var mapError by remember { mutableStateOf<String?>(null) }
+    var reloadKey by remember { mutableIntStateOf(0) }
+    var is3D by remember { mutableStateOf(true) }
+    var isFollowing by remember { mutableStateOf(true) }
+    var mapCenter by remember { mutableStateOf<LatLng?>(null) }
+
+    var searchOpen by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    var searchState by remember { mutableStateOf<SearchUiState>(SearchUiState.Idle) }
+    var searchRequestId by remember { mutableIntStateOf(0) }
+    var destination by remember { mutableStateOf<PlaceResult?>(null) }
+    var route by remember { mutableStateOf<RouteResult?>(null) }
+    var routeLoading by remember { mutableStateOf(false) }
+    var routeError by remember { mutableStateOf<String?>(null) }
+    var routeRequestId by remember { mutableIntStateOf(0) }
+    var navigationSession by remember { mutableStateOf<NavigationSession?>(null) }
+    var guidance by remember { mutableStateOf<NavigationGuidance?>(null) }
+    var isRerouting by remember { mutableStateOf(false) }
+    var rerouteMessage by remember { mutableStateOf<String?>(null) }
+    var lastRerouteAt by remember { mutableLongStateOf(0L) }
+    var countryRules by remember { mutableStateOf<CountryRules?>(null) }
+    var hudMode by remember { mutableStateOf(false) }
+    var tripStats by remember { mutableStateOf(TripStats()) }
+    var pendingGpxExport by remember { mutableStateOf<String?>(null) }
+
+    val isNavigating = navigationSession != null
+    val previewActive = destination != null && !isNavigating
+    val offlineOverlayActive = offlinePanelOpen || zoneSelecting || placePickerOpen ||
+        downloadState is OfflineDownloadUiState.WaitingForWifi ||
+        downloadState is OfflineDownloadUiState.Running ||
+        downloadState is OfflineDownloadUiState.Failed
+    val destinationName = destination?.name.orEmpty()
+    val latestLocation = rememberUpdatedState(userLocation)
+    val offlineOutside = if (
+        offlineActive && mapReady && mapError == null && !offlineOverlayActive && !searchOpen
+    ) {
+        mapCenter?.let { nearestOfflineZoneOutside(it.latitude, it.longitude, offlineZones) }
+    } else {
+        null
+    }
+    val offlineZoomLimit: Pair<Int, Int>? = if (offlineActive && mapCenter != null) {
+        val center = mapCenter!!
+        var vectorLimit = 0
+        var demLimit = 0
+        var insideAny = false
+        for (zone in offlineZones) {
+            if (!zone.contains(center.latitude, center.longitude)) continue
+            insideAny = true
+            val vector = if (zone.detailMaxVectorZoom < 14) zone.detailMaxVectorZoom else 19
+            if (vector > vectorLimit) vectorLimit = vector
+            if (zone.detailMaxDemZoom > demLimit) demLimit = zone.detailMaxDemZoom
+        }
+        if (insideAny) vectorLimit to demLimit.coerceAtMost(12) else null
+    } else {
+        null
+    }
+
+    val voice = remember { VoiceGuidance(context.applicationContext) }
+    DisposableEffect(voice) {
+        onDispose { voice.shutdown() }
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                hasLocationPermission = hasLocationPermission(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions(),
+    ) {
+        permissionRequested = true
+        hasLocationPermission = hasLocationPermission(context)
+    }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) {
+        // Si se deniega, la descarga sigue en segundo plano sin notificación visible.
+    }
+
+    fun importGpxTrack(track: GpxTrack) {
+        val importedRoute = GpxCodec.toRoute(track)
+        val last = importedRoute.geometry.lastOrNull() ?: return
+        val name = track.name?.takeIf { it.isNotBlank() }
+            ?: context.getString(R.string.gpx_default_name)
+        val place = PlaceResult(
+            name = name,
+            displayName = context.getString(R.string.gpx_imported_subtitle),
+            latitude = last.latitude,
+            longitude = last.longitude,
+        )
+        routeRequestId += 1
+        routeLoading = false
+        routeError = null
+        navigationSession = null
+        guidance = null
+        hudMode = false
+        isRerouting = false
+        rerouteMessage = null
+        voice.stop()
+        searchOpen = false
+        searchRequestId += 1
+        searchState = SearchUiState.Idle
+        route = importedRoute
+        destination = place
+        if (mapReady && mapError == null) {
+            webView?.evaluateJavascript(
+                "window.NvGps && window.NvGps.showRoute(${buildRouteJson(importedRoute, place)}, true);",
+                null,
+            )
+        }
+        NavigationApi.reverseCountry(last.latitude, last.longitude) { rules ->
+            countryRules = rules
+        }
+        Toast.makeText(context, R.string.gpx_imported_toast, Toast.LENGTH_SHORT).show()
+    }
+
+    val gpxExportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/gpx+xml"),
+    ) { uri ->
+        val content = pendingGpxExport
+        pendingGpxExport = null
+        if (uri != null && content != null) {
+            val ok = runCatching {
+                val stream = context.contentResolver.openOutputStream(uri)
+                    ?: error("No hay salida para el archivo")
+                stream.use { it.write(content.toByteArray(Charsets.UTF_8)) }
+            }.isSuccess
+            Toast.makeText(
+                context,
+                if (ok) R.string.gpx_export_done else R.string.gpx_export_error,
+                Toast.LENGTH_SHORT,
+            ).show()
+        }
+    }
+
+    val gpxImportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            val text = runCatching {
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    val reader = input.bufferedReader(Charsets.UTF_8)
+                    val builder = StringBuilder()
+                    val buffer = CharArray(8192)
+                    while (true) {
+                        val read = reader.read(buffer)
+                        if (read <= 0) break
+                        builder.append(buffer, 0, read)
+                        if (builder.length > 5_000_000) break
+                    }
+                    builder.toString()
+                }
+            }.getOrNull()
+            val track = text?.takeIf { it.length <= 5_000_000 }?.let { GpxCodec.parse(it) }
+            if (track == null) {
+                Toast.makeText(context, R.string.gpx_import_error, Toast.LENGTH_SHORT).show()
+            } else {
+                importGpxTrack(track)
+            }
+        }
+    }
+
+    val openSettings = permissionRequested && activity != null &&
+        !ActivityCompat.shouldShowRequestPermissionRationale(
+            activity,
+            Manifest.permission.ACCESS_FINE_LOCATION,
+        ) &&
+        !ActivityCompat.shouldShowRequestPermissionRationale(
+            activity,
+            Manifest.permission.ACCESS_COARSE_LOCATION,
+        )
+
+    val requestLocation: () -> Unit = {
+        if (!hasLocationPermission(context)) {
+            if (openSettings) {
+                val intent = Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.fromParts("package", context.packageName, null),
+                )
+                context.startActivity(intent)
+            } else {
+                permissionLauncher.launch(
+                    arrayOf(
+                        Manifest.permission.ACCESS_FINE_LOCATION,
+                        Manifest.permission.ACCESS_COARSE_LOCATION,
+                    ),
+                )
+            }
+        }
+    }
+
+    DisposableEffect(hasLocationPermission) {
+        if (!hasLocationPermission) {
+            userLocation = null
+            onDispose { }
+        } else {
+            val tracker = LocationTracker(context.applicationContext) { location ->
+                userLocation = location
+            }
+            tracker.start()
+            onDispose { tracker.stop() }
+        }
+    }
+
+    val toggle3D: () -> Unit = {
+        val next = !is3D
+        is3D = next
+        if (mapReady && mapError == null) {
+            webView?.evaluateJavascript(
+                "window.NvGps && window.NvGps.set3D($next);",
+                null,
+            )
+        }
+    }
+
+    val recenter: () -> Unit = {
+        isFollowing = true
+        if (mapReady && mapError == null) {
+            webView?.evaluateJavascript(
+                "window.NvGps && window.NvGps.followUser();",
+                null,
+            )
+        }
+    }
+
+    val resetNorth: () -> Unit = {
+        if (mapReady && mapError == null) {
+            webView?.evaluateJavascript(
+                "window.NvGps && window.NvGps.resetNorth();",
+                null,
+            )
+        }
+    }
+
+    fun requestRoute(
+        fromLatitude: Double,
+        fromLongitude: Double,
+        target: PlaceResult,
+        fit: Boolean,
+        isReroute: Boolean,
+    ) {
+        routeRequestId += 1
+        val requestId = routeRequestId
+        if (isReroute) {
+            isRerouting = true
+            rerouteMessage = null
+        } else {
+            routeLoading = true
+            routeError = null
+        }
+        NavigationApi.route(
+            fromLatitude = fromLatitude,
+            fromLongitude = fromLongitude,
+            toLatitude = target.latitude,
+            toLongitude = target.longitude,
+        ) { result ->
+            if (requestId == routeRequestId) {
+                result.onSuccess { computed ->
+                    NavigationApi.reverseCountry(fromLatitude, fromLongitude) { rules ->
+                        countryRules = rules
+                    }
+                    if (isReroute) {
+                        isRerouting = false
+                        rerouteMessage = null
+                        route = computed
+                        destination = target
+                        guidance = null
+                        navigationSession = NavigationSession(
+                            route = computed,
+                            openingMessage = "Ruta recalculada.",
+                        )
+                        if (mapReady && mapError == null) {
+                            webView?.evaluateJavascript(
+                                "window.NvGps && window.NvGps.showRoute(${buildRouteJson(computed, target)}, false);",
+                                null,
+                            )
+                        }
+                    } else {
+                        routeLoading = false
+                        routeError = null
+                        route = computed
+                        destination = target
+                        if (mapReady && mapError == null) {
+                            webView?.evaluateJavascript(
+                                "window.NvGps && window.NvGps.showRoute(${buildRouteJson(computed, target)}, $fit);",
+                                null,
+                            )
+                        }
+                    }
+                }.onFailure { error ->
+                    if (isReroute) {
+                        Log.w(TAG, "No se pudo recalcular la ruta", error)
+                        isRerouting = false
+                        lastRerouteAt = SystemClock.elapsedRealtime()
+                        rerouteMessage = context.getString(R.string.route_reroute_failed)
+                    } else {
+                        routeLoading = false
+                        routeError = error.message
+                            ?: context.getString(R.string.route_error_generic)
+                    }
+                }
+            }
+        }
+    }
+
+    fun maybeReroute(session: NavigationSession, location: UserLocation, force: Boolean = false) {
+        if (navigationSession !== session || isRerouting) return
+        val target = destination ?: return
+        val now = SystemClock.elapsedRealtime()
+        if (!force && now - lastRerouteAt < REROUTE_COOLDOWN_MS) return
+        lastRerouteAt = now
+        voice.speak("Recalculando ruta.", flush = true)
+        requestRoute(
+            fromLatitude = location.latitude,
+            fromLongitude = location.longitude,
+            target = target,
+            fit = false,
+            isReroute = true,
+        )
+    }
+
+    fun submitSearch() {
+        val query = searchQuery.trim()
+        if (query.isEmpty()) return
+        searchRequestId += 1
+        val requestId = searchRequestId
+        searchState = SearchUiState.Loading
+        val localZones = offlineZones
+        val hasOfflineIndex = localZones.any { it.placeCount > 0 }
+
+        if (offlineActive || !isOnline) {
+            scope.launch {
+                val places = withContext(Dispatchers.IO) {
+                    offlineStore.searchPlaces(query, localZones)
+                }
+                if (requestId != searchRequestId) return@launch
+                searchState = if (places.isNotEmpty()) {
+                    SearchUiState.Results(places, offline = true)
+                } else {
+                    SearchUiState.Empty(offline = true, hasIndex = hasOfflineIndex)
+                }
+            }
+            return
+        }
+        NavigationApi.search(query) { result ->
+            if (requestId != searchRequestId) return@search
+            result.onSuccess { places ->
+                searchState = if (places.isEmpty()) {
+                    SearchUiState.Empty()
+                } else {
+                    SearchUiState.Results(places)
+                }
+            }.onFailure { error ->
+                // Si falla Internet, se intenta responder con las zonas descargadas.
+                scope.launch {
+                    val places = withContext(Dispatchers.IO) {
+                        offlineStore.searchPlaces(query, localZones)
+                    }
+                    if (requestId != searchRequestId) return@launch
+                    searchState = if (places.isNotEmpty()) {
+                        SearchUiState.Results(places, offline = true)
+                    } else {
+                        SearchUiState.Error(
+                            error.message ?: context.getString(R.string.search_error_generic),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun selectPlace(place: PlaceResult) {
+        searchOpen = false
+        searchRequestId += 1
+        searchState = SearchUiState.Idle
+        destination = place
+        route = null
+        routeError = null
+        routeLoading = false
+        if (offlineActive || !isOnline) {
+            routeError = context.getString(R.string.route_need_internet_offline)
+            if (mapReady && mapError == null) {
+                webView?.evaluateJavascript("window.NvGps && window.NvGps.clearRoute();", null)
+            }
+            return
+        }
+        val location = userLocation
+        if (location == null) {
+            routeError = context.getString(R.string.route_need_location)
+            if (mapReady && mapError == null) {
+                webView?.evaluateJavascript("window.NvGps && window.NvGps.clearRoute();", null)
+            }
+            return
+        }
+        requestRoute(
+            fromLatitude = location.latitude,
+            fromLongitude = location.longitude,
+            target = place,
+            fit = true,
+            isReroute = false,
+        )
+    }
+
+    fun retryRoute() {
+        val target = destination ?: return
+        if (offlineActive || !isOnline) {
+            routeError = context.getString(R.string.route_need_internet_offline)
+            return
+        }
+        val location = userLocation
+        if (location == null) {
+            routeError = context.getString(R.string.route_need_location)
+            return
+        }
+        requestRoute(
+            fromLatitude = location.latitude,
+            fromLongitude = location.longitude,
+            target = target,
+            fit = route == null,
+            isReroute = false,
+        )
+    }
+
+    fun cancelRoute() {
+        routeRequestId += 1
+        routeLoading = false
+        routeError = null
+        route = null
+        destination = null
+        countryRules = null
+        hudMode = false
+        tripStats = TripStats()
+        if (mapReady && mapError == null) {
+            webView?.evaluateJavascript(
+                "window.NvGps && window.NvGps.clearRoute(); window.NvGps && window.NvGps.followUser();",
+                null,
+            )
+        }
+    }
+
+    fun startNavigation() {
+        val activeRoute = route ?: return
+        if (destination == null) return
+        routeError = null
+        isRerouting = false
+        rerouteMessage = null
+        lastRerouteAt = 0L
+        guidance = null
+        tripStats = TripStats()
+        hudMode = false
+        navigationSession = NavigationSession(activeRoute)
+        if (mapReady && mapError == null) {
+            webView?.evaluateJavascript(
+                "window.NvGps && window.NvGps.startNavigation();",
+                null,
+            )
+        }
+    }
+
+    fun finishNavigation() {
+        routeRequestId += 1
+        navigationSession = null
+        guidance = null
+        isRerouting = false
+        rerouteMessage = null
+        routeLoading = false
+        routeError = null
+        route = null
+        destination = null
+        countryRules = null
+        hudMode = false
+        tripStats = TripStats()
+        voice.stop()
+        if (mapReady && mapError == null) {
+            webView?.evaluateJavascript(
+                "window.NvGps && window.NvGps.stopNavigation(); window.NvGps && window.NvGps.clearRoute();",
+                null,
+            )
+        }
+    }
+
+    val openSearch: () -> Unit = {
+        searchQuery = ""
+        searchState = SearchUiState.Idle
+        searchOpen = true
+    }
+
+    LaunchedEffect(openSearchRequest, mapReady) {
+        if (openSearchRequest > 0 && mapReady) {
+            offlinePanelOpen = false
+            offlineNotice = null
+            openSearch()
+        }
+    }
+
+    val closeSearch: () -> Unit = {
+        searchRequestId += 1
+        searchState = SearchUiState.Idle
+        searchOpen = false
+    }
+
+    val clearSearch: () -> Unit = {
+        searchRequestId += 1
+        searchQuery = ""
+        searchState = SearchUiState.Idle
+    }
+
+    val updateSearchQuery: (String) -> Unit = { value ->
+        searchQuery = value
+        if (searchState != SearchUiState.Idle) {
+            searchRequestId += 1
+            searchState = SearchUiState.Idle
+        }
+    }
+
+    fun startZoneDownload(area: OfflineArea, plan: OfflinePlan? = null): Boolean {
+        offlineNotice = null
+        offlineNoticeIsWarning = false
+        val resolvedPlan = plan ?: OfflinePlanner.plan(area)
+        val freeBytes = offlineStore.freeSpaceBytes()
+        freeSpaceBytes = freeBytes
+        if (!hasEnoughOfflineSpace(resolvedPlan.estimatedBytes, freeBytes)) {
+            offlineNoticeIsWarning = true
+            offlineNotice = context.getString(
+                R.string.offline_error_no_space,
+                formatOfflineStorage(resolvedPlan.estimatedBytes),
+                formatOfflineStorage(freeBytes),
+            )
+            return false
+        }
+        val started = OfflineDownloadManager.start(
+            context.applicationContext,
+            area,
+            wifiOnly = wifiOnly,
+        )
+        if (started && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        return started
+    }
+
+    val openOfflinePanel: () -> Unit = {
+        searchOpen = false
+        searchState = SearchUiState.Idle
+        offlineNotice = null
+        offlineNoticeIsWarning = false
+        freeSpaceBytes = offlineStore.freeSpaceBytes()
+        offlinePanelOpen = true
+    }
+
+    val closeOfflinePanel: () -> Unit = {
+        offlinePanelOpen = false
+    }
+
+    val closePlacePicker: () -> Unit = {
+        placeRequestId += 1
+        placePickerOpen = false
+        placeState = PlacePickerState.Idle
+        freeSpaceBytes = offlineStore.freeSpaceBytes()
+        offlinePanelOpen = true
+    }
+
+    val openPlacePicker: () -> Unit = {
+        offlinePanelOpen = false
+        offlineNotice = null
+        offlineNoticeIsWarning = false
+        searchOpen = false
+        searchState = SearchUiState.Idle
+        placeKind = OfflineAreaKind.COUNTRY
+        placeQuery = ""
+        placeResults = emptyList()
+        placeRequestId += 1
+        placeState = PlacePickerState.Idle
+        freeSpaceBytes = offlineStore.freeSpaceBytes()
+        placePickerOpen = true
+    }
+
+    val selectPlaceKind: (OfflineAreaKind) -> Unit = { kind ->
+        placeKind = kind
+        placeRequestId += 1
+        placeQuery = ""
+        placeResults = emptyList()
+        placeState = PlacePickerState.Idle
+    }
+
+    val searchPlaceAreas: () -> Unit = {
+        val query = placeQuery.trim()
+        if (query.isNotEmpty() && isOnline) {
+            placeRequestId += 1
+            val requestId = placeRequestId
+            placeState = PlacePickerState.Searching
+            OfflinePlaceApi.search(query, placeKind) { result ->
+                if (requestId != placeRequestId) return@search
+                placeState = result.fold(
+                    onSuccess = { places ->
+                        placeResults = places
+                        PlacePickerState.Results(places)
+                    },
+                    onFailure = { error ->
+                        PlacePickerState.SearchError(
+                            error.message ?: context.getString(R.string.search_error_generic),
+                        )
+                    },
+                )
+            }
+        }
+    }
+
+    val preparePlaceArea: (OfflinePlaceResult) -> Unit = { place ->
+        placeRequestId += 1
+        val requestId = placeRequestId
+        val kind = placeKind
+        placeState = PlacePickerState.Preparing(place)
+        OfflinePlaceApi.fetchArea(place, kind) { result ->
+            if (requestId != placeRequestId) return@fetchArea
+            result.onSuccess { area ->
+                scope.launch {
+                    val prepared = runCatching {
+                        withContext(Dispatchers.Default) {
+                            val plan = OfflinePlanner.plan(area)
+                            val freeBytes = offlineStore.freeSpaceBytes()
+                            plan to freeBytes
+                        }
+                    }
+                    if (requestId != placeRequestId) return@launch
+                    prepared.onSuccess { (plan, freeBytes) ->
+                        freeSpaceBytes = freeBytes
+                        placeState = PlacePickerState.Ready(place, area, plan)
+                    }.onFailure { error ->
+                        placeState = PlacePickerState.PrepareError(
+                            place,
+                            error.message ?: context.getString(R.string.offline_place_prepare_error),
+                        )
+                    }
+                }
+            }.onFailure { error ->
+                placeState = PlacePickerState.PrepareError(
+                    place,
+                    error.message ?: context.getString(R.string.offline_place_prepare_error),
+                )
+            }
+        }
+    }
+
+    val confirmPlaceArea: (OfflinePlaceResult, OfflineArea, OfflinePlan) -> Unit = { _, area, plan ->
+        val started = startZoneDownload(area, plan)
+        if (started) {
+            placeRequestId += 1
+            placePickerOpen = false
+            placeState = PlacePickerState.Idle
+        } else if (offlineNoticeIsWarning) {
+            placeRequestId += 1
+            placePickerOpen = false
+            offlinePanelOpen = true
+        }
+    }
+
+    val beginZoneSelection: () -> Unit = {
+        offlinePanelOpen = false
+        offlineNotice = null
+        offlineNoticeIsWarning = false
+        freeSpaceBytes = offlineStore.freeSpaceBytes()
+        searchOpen = false
+        zoneSelecting = true
+        if (mapReady && mapError == null) {
+            webView?.evaluateJavascript(
+                "window.NvGps && window.NvGps.showZoneSelection($zoneRadiusKm);",
+                null,
+            )
+        }
+    }
+
+    val cancelZoneSelection: () -> Unit = {
+        zoneSelecting = false
+        if (mapReady && mapError == null) {
+            webView?.evaluateJavascript(
+                "window.NvGps && window.NvGps.clearZoneSelection();",
+                null,
+            )
+        }
+        freeSpaceBytes = offlineStore.freeSpaceBytes()
+        offlinePanelOpen = true
+    }
+
+    val selectZoneRadius: (Double) -> Unit = { radius ->
+        zoneRadiusKm = radius
+        if (zoneSelecting && mapReady && mapError == null) {
+            webView?.evaluateJavascript(
+                "window.NvGps && window.NvGps.setZoneSelectionRadius($radius);",
+                null,
+            )
+        }
+    }
+
+    val confirmZoneDownload: () -> Unit = {
+        if (mapReady && mapError == null) {
+            webView?.evaluateJavascript("window.NvGps && window.NvGps.getCenter()") { raw ->
+                val center = runCatching { JSONObject(raw ?: "") }.getOrNull()
+                val latitude = center?.optDouble("latitude", Double.NaN) ?: Double.NaN
+                val longitude = center?.optDouble("longitude", Double.NaN) ?: Double.NaN
+                if (!latitude.isFinite() || !longitude.isFinite()) {
+                    zoneSelecting = false
+                    offlinePanelOpen = true
+                    offlineNoticeIsWarning = true
+                    offlineNotice = context.getString(R.string.offline_error_center)
+                    webView?.evaluateJavascript(
+                        "window.NvGps && window.NvGps.clearZoneSelection();",
+                        null,
+                    )
+                } else {
+                    zoneSelecting = false
+                    val started = startZoneDownload(
+                        OfflineArea(
+                            kind = OfflineAreaKind.CIRCLE,
+                            centerLat = latitude,
+                            centerLon = longitude,
+                            radiusKm = zoneRadiusKm,
+                        ),
+                    )
+                    if (!started && offlineNoticeIsWarning) {
+                        offlinePanelOpen = true
+                        webView?.evaluateJavascript(
+                            "window.NvGps && window.NvGps.clearZoneSelection();",
+                            null,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    val cancelDownload: () -> Unit = {
+        OfflineDownloadManager.cancel()
+    }
+
+    val closeDownloadError: () -> Unit = {
+        OfflineDownloadManager.dismissFailure()
+        offlineNotice = null
+        offlineNoticeIsWarning = false
+        freeSpaceBytes = offlineStore.freeSpaceBytes()
+        offlinePanelOpen = true
+        if (mapReady && mapError == null) {
+            webView?.evaluateJavascript(
+                "window.NvGps && window.NvGps.clearZoneSelection();",
+                null,
+            )
+        }
+    }
+
+    val viewOfflineZone: (OfflineZone) -> Unit = { zone ->
+        offlinePanelOpen = false
+        offlineNotice = null
+        if (mapReady && mapError == null) {
+            val box = zone.bounds
+            val script = if (zone.kind != OfflineAreaKind.CIRCLE && box != null) {
+                val center = if (zone.contains(zone.centerLat, zone.centerLon)) {
+                    zone.centerLat to zone.centerLon
+                } else {
+                    val interior = interiorPointFor(zone.rings, box)
+                    interior.latitude to interior.longitude
+                }
+                "window.NvGps && window.NvGps.goToBounds(${box.south},${box.west},${box.north},${box.east},${center.first},${center.second});"
+            } else {
+                "window.NvGps && window.NvGps.goToZone(${zone.centerLat},${zone.centerLon},${zone.radiusKm});"
+            }
+            webView?.evaluateJavascript(script, null)
+        }
+    }
+
+    val deleteOfflineZone: (OfflineZone) -> Unit = { zone ->
+        offlineZones = offlineStore.deleteZone(zone.id)
+        offlineNotice = null
+        offlineNoticeIsWarning = false
+        freeSpaceBytes = offlineStore.freeSpaceBytes()
+        if (offlineZones.isEmpty() && forceOffline) {
+            forceOffline = false
+            offlineStore.setForceOffline(false)
+        }
+    }
+
+    val toggleForceOffline: (Boolean) -> Unit = { enabled ->
+        forceOffline = enabled
+        offlineStore.setForceOffline(enabled)
+        offlineNotice = null
+    }
+
+    val toggleWifiOnly: (Boolean) -> Unit = { enabled ->
+        offlineStore.setWifiOnly(enabled)
+        wifiOnly = offlineStore.isWifiOnly()
+    }
+
+    val retry: () -> Unit = {
+        searchRequestId += 1
+        routeRequestId += 1
+        mapError = null
+        mapReady = false
+        webView = null
+        is3D = true
+        isFollowing = true
+        searchOpen = false
+        searchQuery = ""
+        searchState = SearchUiState.Idle
+        destination = null
+        route = null
+        routeLoading = false
+        routeError = null
+        navigationSession = null
+        guidance = null
+        isRerouting = false
+        rerouteMessage = null
+        offlinePanelOpen = false
+        zoneSelecting = false
+        offlineNotice = null
+        mapCenter = null
+        voice.stop()
+        reloadKey += 1
+    }
+
+    LaunchedEffect(isOnline) {
+        if (!isOnline) return@LaunchedEffect
+        val pending = offlineStore.loadPendingDownload() ?: return@LaunchedEffect
+        if (OfflineDownloadManager.snapshot.state !is OfflineDownloadUiState.Idle) {
+            return@LaunchedEffect
+        }
+        val pendingPlan = withContext(Dispatchers.Default) { OfflinePlanner.plan(pending) }
+        var freeBytes = offlineStore.freeSpaceBytes()
+        if (!hasEnoughOfflineSpace(pendingPlan.estimatedBytes, freeBytes)) {
+            // No alcanza el espacio: se descarta la descarga pendiente y sus restos
+            // para liberar espacio antes de volver a comprobarlo.
+            offlineStore.clearPendingDownload()
+            withContext(Dispatchers.IO) {
+                offlineStore.cleanupFailedDownload(pendingPlan.tiles.map { it.relativePath })
+                offlineStore.cleanupTempFiles()
+                offlineStore.cleanupIfNoZones()
+            }
+            offlineZones = offlineStore.loadZones()
+            freeBytes = offlineStore.freeSpaceBytes()
+        }
+        zoneSelecting = false
+        offlinePanelOpen = false
+        offlineNotice = null
+        offlineNoticeIsWarning = false
+        if (!hasEnoughOfflineSpace(pendingPlan.estimatedBytes, freeBytes)) {
+            freeSpaceBytes = freeBytes
+            offlineNoticeIsWarning = true
+            offlineNotice = context.getString(
+                R.string.offline_error_resume_no_space,
+                formatOfflineStorage(pendingPlan.estimatedBytes),
+                formatOfflineStorage(freeBytes),
+            )
+            offlinePanelOpen = true
+            if (mapReady && mapError == null) {
+                webView?.evaluateJavascript(
+                    "window.NvGps && window.NvGps.clearZoneSelection();",
+                    null,
+                )
+            }
+            return@LaunchedEffect
+        }
+        freeSpaceBytes = freeBytes
+        if (mapReady && mapError == null) {
+            webView?.evaluateJavascript(
+                "window.NvGps && window.NvGps.clearZoneSelection();",
+                null,
+            )
+        }
+        OfflineDownloadManager.start(
+            context.applicationContext,
+            pending,
+            wifiOnly = offlineStore.isWifiOnly(),
+        )
+    }
+
+    LaunchedEffect(offlineStore) {
+        // Va después de la reanudación: si ya hay una descarga activa, no toca sus temporales.
+        val state = OfflineDownloadManager.snapshot.state
+        if (state !is OfflineDownloadUiState.Running &&
+            state !is OfflineDownloadUiState.WaitingForWifi
+        ) {
+            withContext(Dispatchers.IO) { offlineStore.cleanupTempFiles() }
+        }
+    }
+
+    LaunchedEffect(userLocation, mapReady, webView, navigationSession) {
+        val location = userLocation
+        if (!mapReady || location == null) return@LaunchedEffect
+        val session = navigationSession
+        if (session == null) {
+            val script = "window.NvGps && window.NvGps.setLocation(" +
+                "${location.latitude}," +
+                "${location.longitude}," +
+                "${location.accuracy}," +
+                "${location.speed}," +
+                "${location.bearing}," +
+                "null);"
+            webView?.evaluateJavascript(script, null)
+            return@LaunchedEffect
+        }
+        val update = if (!session.hasStarted) {
+            session.begin(location.latitude, location.longitude, location.accuracy)
+        } else {
+            session.update(location.latitude, location.longitude, location.accuracy)
+        }
+        guidance = update.guidance
+        tripStats = tripStats.update(
+            location.speed,
+            location.altitude.takeIf { it != 0.0 },
+        )
+        update.announcements.forEach { announcement ->
+            voice.speak(announcement.text, flush = announcement.flush)
+        }
+        val script = "window.NvGps && window.NvGps.setLocation(" +
+            "${location.latitude}," +
+            "${location.longitude}," +
+            "${location.accuracy}," +
+            "${location.speed}," +
+            "${location.bearing}," +
+            "${update.guidance.routeBearing});"
+        webView?.evaluateJavascript(script, null)
+        if (update.guidance.offRoute && !update.guidance.arrived) {
+            maybeReroute(session, location)
+        }
+    }
+
+    LaunchedEffect(rerouteMessage, navigationSession) {
+        if (rerouteMessage != null) {
+            delay(REROUTE_RETRY_DELAY_MS)
+            val session = navigationSession
+            val location = latestLocation.value
+            if (session != null && location != null && rerouteMessage != null && !isRerouting) {
+                maybeReroute(session, location, force = true)
+            }
+        }
+    }
+
+    LaunchedEffect(offlineActive, mapReady, webView) {
+        if (mapReady && mapError == null) {
+            webView?.evaluateJavascript(
+                "window.NvGps && window.NvGps.setOfflineMode($offlineActive);",
+                null,
+            )
+        }
+    }
+
+    LaunchedEffect(offlineActive, mapReady, webView, offlineZoomLimit) {
+        if (mapReady && mapError == null) {
+            val vectorZoom = offlineZoomLimit?.first ?: 19
+            val demZoom = offlineZoomLimit?.second ?: 12
+            webView?.evaluateJavascript(
+                "window.NvGps && window.NvGps.setOfflineZoomLimit($vectorZoom,$demZoom);",
+                null,
+            )
+        }
+    }
+
+    val downloadOutcome = OfflineDownloadManager.outcome
+    LaunchedEffect(downloadOutcome?.id) {
+        val outcome = downloadOutcome ?: return@LaunchedEffect
+        offlinePanelOpen = true
+        zoneSelecting = false
+        when (outcome) {
+            is OfflineDownloadOutcome.Completed -> {
+                offlineZones = offlineStore.loadZones()
+                offlineNoticeIsWarning = false
+                freeSpaceBytes = offlineStore.freeSpaceBytes()
+                offlineNotice = context.getString(
+                    R.string.offline_download_done,
+                    formatOfflineMegabytes(outcome.zone.sizeBytes),
+                )
+            }
+            is OfflineDownloadOutcome.Cancelled -> Unit
+        }
+        if (mapReady && mapError == null) {
+            webView?.evaluateJavascript(
+                "window.NvGps && window.NvGps.clearZoneSelection();",
+                null,
+            )
+        }
+        OfflineDownloadManager.consumeOutcome(outcome.id)
+    }
+
+    LaunchedEffect(navigationSession, guidance, destinationName) {
+        val session = navigationSession
+        val current = guidance
+        if (session == null || current == null) {
+            NoriqWidgets.updateNavigation(context, null, null, null)
+        } else if (current.arrived) {
+            NoriqWidgets.updateNavigation(
+                context,
+                destinationName,
+                context.getString(R.string.nav_arrived_title),
+                "",
+            )
+        } else {
+            NoriqWidgets.updateNavigation(
+                context,
+                destinationName,
+                "${formatDistanceMeters(current.remainingDistanceMeters)} · " +
+                    formatDuration(current.remainingDurationSeconds),
+                formatEta(current.remainingDurationSeconds),
+            )
+        }
+    }
+
+    BackHandler(enabled = searchOpen) { closeSearch() }
+    BackHandler(enabled = !searchOpen && previewActive) { cancelRoute() }
+    BackHandler(
+        enabled = downloadState is OfflineDownloadUiState.Running ||
+            downloadState is OfflineDownloadUiState.WaitingForWifi,
+    ) { cancelDownload() }
+    BackHandler(enabled = downloadState is OfflineDownloadUiState.Failed) { closeDownloadError() }
+    BackHandler(enabled = zoneSelecting) { cancelZoneSelection() }
+    BackHandler(enabled = placePickerOpen && !zoneSelecting) { closePlacePicker() }
+    BackHandler(enabled = offlinePanelOpen && !zoneSelecting && !placePickerOpen) { closeOfflinePanel() }
+    BackHandler(enabled = hudMode && isNavigating) { hudMode = false }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MAP_BACKGROUND),
+    ) {
+        key(reloadKey) {
+            MapWebView(
+                modifier = Modifier.fillMaxSize(),
+                offlineStore = offlineStore,
+                offlineMode = offlineActive,
+                onWebViewCreated = { view -> webView = view },
+                onMapReady = {
+                    mapReady = true
+                    mapError = null
+                },
+                onMapError = { message ->
+                    Log.w(TAG, "Map error: $message")
+                    mapReady = false
+                    mapError = message
+                },
+                onFollowChanged = { following -> isFollowing = following },
+                onMapCenterChanged = { latitude, longitude ->
+                    mapCenter = LatLng(latitude, longitude)
+                },
+            )
+        }
+
+        val showTopHeader = isNavigating || (!previewActive && !offlineOverlayActive)
+        if (showTopHeader || offlineOutside != null) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = 14.dp)
+                    .padding(top = 10.dp),
+            ) {
+                if (isNavigating) {
+                    NavigationHud(
+                        guidance = guidance,
+                        destinationName = destinationName,
+                        isRerouting = isRerouting,
+                        rerouteMessage = rerouteMessage,
+                        following = isFollowing,
+                        onBackToRoute = recenter,
+                        country = countryRules,
+                        tripStats = tripStats,
+                        onToggleHud = { hudMode = true },
+                    )
+                } else if (showTopHeader) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        BrandCard(is3D = is3D, offline = offlineActive)
+                        Spacer(Modifier.width(10.dp))
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            MapControlButton(
+                                icon = painterResource(R.drawable.ic_offline),
+                                contentDescription = stringResource(R.string.cd_offline),
+                                onClick = openOfflinePanel,
+                                filled = offlineActive,
+                            )
+                            MapControlButton(
+                                icon = painterResource(R.drawable.ic_compass),
+                                contentDescription = stringResource(R.string.cd_compass),
+                                onClick = resetNorth,
+                            )
+                        }
+                    }
+
+                    AnimatedVisibility(
+                        visible = !hasLocationPermission && mapError == null && !searchOpen,
+                        enter = fadeIn(),
+                        exit = fadeOut(),
+                    ) {
+                        Column {
+                            Spacer(Modifier.height(10.dp))
+                            LocationPermissionCard(
+                                openSettings = openSettings,
+                                onRequest = requestLocation,
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(10.dp))
+                    if (searchOpen) {
+                        SearchPanel(
+                            query = searchQuery,
+                            onQueryChange = updateSearchQuery,
+                            state = searchState,
+                            onSearch = { submitSearch() },
+                            onClose = closeSearch,
+                            onClear = clearSearch,
+                            onPlaceSelected = { place -> selectPlace(place) },
+                            onRetry = { submitSearch() },
+                            onImportGpx = { gpxImportLauncher.launch(arrayOf("*/*")) },
+                        )
+                    } else {
+                        SearchPill(onClick = openSearch)
+                    }
+                }
+                if (offlineOutside != null) {
+                    if (showTopHeader) Spacer(Modifier.height(10.dp))
+                    OfflineOutsideNotice(
+                        zoneName = offlineOutside.zone.name,
+                        distanceKm = offlineOutside.distanceKm,
+                        onGoToNearest = { viewOfflineZone(offlineOutside.zone) },
+                    )
+                }
+            }
+        }
+
+        if (zoneSelecting) {
+            val plan = remember(zoneRadiusKm, userLocation?.latitude, userLocation?.longitude) {
+                OfflinePlanner.plan(
+                    centerLat = userLocation?.latitude ?: 40.4168,
+                    centerLon = userLocation?.longitude ?: -3.7038,
+                    radiusKm = zoneRadiusKm,
+                )
+            }
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 14.dp)
+                    .padding(bottom = 10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                ZoneSelectionCard(
+                    radiusKm = zoneRadiusKm,
+                    plan = plan,
+                    freeSpaceBytes = freeSpaceBytes,
+                    onRadiusSelected = selectZoneRadius,
+                    onCancel = cancelZoneSelection,
+                    onDownload = confirmZoneDownload,
+                )
+                Spacer(Modifier.height(8.dp))
+                AttributionPill()
+            }
+        } else if (downloadState is OfflineDownloadUiState.Running ||
+            downloadState is OfflineDownloadUiState.WaitingForWifi ||
+            downloadState is OfflineDownloadUiState.Failed
+        ) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 14.dp)
+                    .padding(bottom = 10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                OfflineDownloadCard(
+                    state = downloadState,
+                    cancelling = downloadCancelling,
+                    onCancel = cancelDownload,
+                    onRetry = {
+                        OfflineDownloadManager.snapshot.request?.let { request ->
+                            val started = startZoneDownload(request)
+                            if (!started && offlineNoticeIsWarning) {
+                                OfflineDownloadManager.dismissFailure()
+                                offlinePanelOpen = true
+                                if (mapReady && mapError == null) {
+                                    webView?.evaluateJavascript(
+                                        "window.NvGps && window.NvGps.clearZoneSelection();",
+                                        null,
+                                    )
+                                }
+                            }
+                        }
+                    },
+                    onClose = closeDownloadError,
+                )
+                Spacer(Modifier.height(8.dp))
+                AttributionPill()
+            }
+        } else if (placePickerOpen) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 14.dp)
+                    .padding(bottom = 10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                PlacePickerCard(
+                    kind = placeKind,
+                    query = placeQuery,
+                    state = placeState,
+                    isOnline = isOnline,
+                    freeSpaceBytes = freeSpaceBytes,
+                    onKindSelected = selectPlaceKind,
+                    onCircleSelected = {
+                        placeRequestId += 1
+                        placePickerOpen = false
+                        placeState = PlacePickerState.Idle
+                        beginZoneSelection()
+                    },
+                    onQueryChange = { value -> placeQuery = value },
+                    onSearch = searchPlaceAreas,
+                    onPlaceSelected = preparePlaceArea,
+                    onConfirm = confirmPlaceArea,
+                    onCancelPreparation = {
+                        placeRequestId += 1
+                        placeState = if (placeResults.isNotEmpty()) {
+                            PlacePickerState.Results(placeResults)
+                        } else {
+                            PlacePickerState.Idle
+                        }
+                        freeSpaceBytes = offlineStore.freeSpaceBytes()
+                    },
+                    onRetryPrepare = preparePlaceArea,
+                    onClose = closePlacePicker,
+                )
+                Spacer(Modifier.height(8.dp))
+                AttributionPill()
+            }
+        } else if (offlinePanelOpen) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 14.dp)
+                    .padding(bottom = 10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                OfflinePanel(
+                    zones = offlineZones,
+                    forceOffline = forceOffline,
+                    offlineActive = offlineActive,
+                    isOnline = isOnline,
+                    notice = offlineNotice,
+                    noticeIsWarning = offlineNoticeIsWarning,
+                    freeSpaceBytes = freeSpaceBytes,
+                    wifiOnly = wifiOnly,
+                    onToggleForceOffline = toggleForceOffline,
+                    onToggleWifiOnly = toggleWifiOnly,
+                    onDownloadZone = openPlacePicker,
+                    onViewZone = viewOfflineZone,
+                    onDeleteZone = deleteOfflineZone,
+                    onClose = closeOfflinePanel,
+                )
+                Spacer(Modifier.height(8.dp))
+                AttributionPill()
+            }
+        } else if (previewActive) {
+            val currentRoute = route
+            val currentError = routeError
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 14.dp)
+                    .padding(bottom = 10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                when {
+                    routeLoading -> RouteLoadingCard(
+                        destinationName = destinationName,
+                        onCancel = { cancelRoute() },
+                    )
+                    currentError != null -> RouteErrorCard(
+                        destinationName = destinationName,
+                        message = currentError,
+                        onRetry = { retryRoute() },
+                        onCancel = { cancelRoute() },
+                    )
+                    currentRoute != null -> RouteSummaryCard(
+                        destinationName = destinationName,
+                        route = currentRoute,
+                        onStart = { startNavigation() },
+                        onCancel = { cancelRoute() },
+                        country = countryRules,
+                        onExportGpx = {
+                            pendingGpxExport = GpxCodec.exportGpx(currentRoute, destinationName)
+                            gpxExportLauncher.launch(suggestedGpxFileName(destinationName))
+                        },
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                AttributionPill()
+            }
+        } else {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .navigationBarsPadding()
+                    .padding(
+                        start = 14.dp,
+                        end = if (isNavigating) 112.dp else 80.dp,
+                        bottom = 14.dp,
+                    ),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                AttributionPill()
+            }
+
+            if (isNavigating) {
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .navigationBarsPadding()
+                        .padding(end = 14.dp, bottom = 14.dp),
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    MapControlButton(
+                        icon = painterResource(R.drawable.ic_my_location),
+                        contentDescription = stringResource(R.string.cd_recenter),
+                        onClick = recenter,
+                        size = 56.dp,
+                        filled = isFollowing,
+                    )
+                    EndNavigationButton(onClick = { finishNavigation() })
+                }
+            } else {
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .navigationBarsPadding()
+                        .padding(end = 14.dp, bottom = 14.dp),
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    ModeButton(is3D = is3D, onClick = toggle3D)
+                    MapControlButton(
+                        icon = painterResource(R.drawable.ic_my_location),
+                        contentDescription = stringResource(R.string.cd_recenter),
+                        onClick = recenter,
+                        size = 56.dp,
+                        filled = isFollowing,
+                    )
+                }
+            }
+        }
+
+        if (!mapReady && mapError == null) {
+            LoadingOverlay()
+        }
+
+        mapError?.let {
+            ErrorOverlay(onRetry = retry)
+        }
+
+        if (hudMode && isNavigating) {
+            HudOverlay(
+                speedKmh = ((userLocation?.speed ?: 0f).coerceAtLeast(0f)) * 3.6f,
+                speedLimitKmh = guidance?.speedLimitKmh,
+                metric = countryRules?.metric ?: true,
+                guidance = guidance,
+                destinationName = destinationName,
+                stats = tripStats,
+                onExit = { hudMode = false },
+            )
+        }
+    }
+}
+
+private fun suggestedGpxFileName(destinationName: String): String {
+    val base = destinationName
+        .trim()
+        .replace(Regex("[^\\p{L}\\p{N}_-]+"), "_")
+        .trim('_')
+        .take(40)
+        .ifEmpty { "noriq_ruta" }
+    return "$base.gpx"
+}
+
+@Composable
+private fun BrandCard(is3D: Boolean, offline: Boolean = false) {
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = RetroCream.copy(alpha = 0.96f),
+        shadowElevation = 8.dp,
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 10.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(BrandAccent),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_navigation),
+                    contentDescription = stringResource(R.string.brand_icon_description),
+                    tint = RetroOnAccent,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            Column {
+                Text(
+                    text = stringResource(R.string.app_name),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = TextPrimary,
+                    lineHeight = 18.sp,
+                )
+                Text(
+                    text = stringResource(
+                        when {
+                            offline -> R.string.tagline_offline
+                            is3D -> R.string.tagline_3d
+                            else -> R.string.tagline_2d
+                        },
+                    ),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextSecondary,
+                    fontSize = 11.sp,
+                    lineHeight = 14.sp,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LocationPermissionCard(
+    openSettings: Boolean,
+    onRequest: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = RetroCream.copy(alpha = 0.97f),
+        shadowElevation = 10.dp,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier.padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(CircleShape)
+                    .background(SoftBlue),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_location_pin),
+                    contentDescription = null,
+                    tint = BrandBlue,
+                    modifier = Modifier.size(23.dp),
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.location_card_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = TextPrimary,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = stringResource(R.string.location_card_body),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary,
+                    lineHeight = 16.sp,
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            FilledTonalButton(
+                onClick = onRequest,
+                shape = RoundedCornerShape(14.dp),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                modifier = Modifier.height(40.dp),
+                colors = ButtonDefaults.filledTonalButtonColors(
+                    containerColor = SoftBlue,
+                    contentColor = BrandBlue,
+                ),
+            ) {
+                Text(
+                    text = stringResource(
+                        if (openSettings) R.string.open_location_settings else R.string.allow_location,
+                    ),
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 13.sp,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MapControlButton(
+    icon: Painter,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    size: Dp = 48.dp,
+    filled: Boolean = false,
+) {
+    Surface(
+        shape = CircleShape,
+        color = if (filled) BrandBlue else RetroCream.copy(alpha = 0.96f),
+        shadowElevation = 8.dp,
+        modifier = modifier.size(size),
+    ) {
+        IconButton(
+            onClick = onClick,
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            Icon(
+                painter = icon,
+                contentDescription = contentDescription,
+                tint = if (filled) RetroOnAccent else TextPrimary,
+                modifier = Modifier.size(if (size > 50.dp) 25.dp else 22.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ModeButton(
+    is3D: Boolean,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(16.dp),
+        color = if (is3D) Navy else RetroCream.copy(alpha = 0.96f),
+        contentColor = if (is3D) RetroOnAccent else TextPrimary,
+        shadowElevation = 8.dp,
+        modifier = Modifier.height(46.dp),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                painter = painterResource(if (is3D) R.drawable.ic_terrain else R.drawable.ic_map),
+                contentDescription = stringResource(
+                    if (is3D) R.string.cd_toggle_3d else R.string.cd_toggle_2d,
+                ),
+                tint = if (is3D) RetroOnAccent else TextPrimary,
+                modifier = Modifier.size(20.dp),
+            )
+            Spacer(Modifier.width(7.dp))
+            Text(
+                text = stringResource(if (is3D) R.string.mode_3d else R.string.mode_2d),
+                fontWeight = FontWeight.Bold,
+                fontSize = 14.sp,
+            )
+        }
+    }
+}
+
+@Composable
+private fun AttributionPill() {
+    val uriHandler = LocalUriHandler.current
+    val primaryLinks = listOf(
+        stringResource(R.string.attribution_osm) to "https://www.openstreetmap.org/copyright",
+        stringResource(R.string.attribution_openmaptiles) to "https://www.openmaptiles.org/",
+        stringResource(R.string.attribution_openfreemap) to "https://openfreemap.org/",
+    )
+    val openLink: (String) -> Unit = { url ->
+        try {
+            uriHandler.openUri(url)
+        } catch (error: RuntimeException) {
+            Log.w(TAG, "No se pudo abrir el enlace: $url", error)
+        }
+    }
+    val linkStyleSize = 9.5.sp
+
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = RetroCream.copy(alpha = 0.92f),
+        shadowElevation = 2.dp,
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = stringResource(R.string.attribution_copyright),
+                    color = TextSecondary,
+                    fontSize = linkStyleSize,
+                    fontWeight = FontWeight.Medium,
+                )
+                Spacer(Modifier.width(3.dp))
+                primaryLinks.forEachIndexed { index, (label, url) ->
+                    Text(
+                        text = label,
+                        color = TextSecondary,
+                        fontSize = linkStyleSize,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.clickable { openLink(url) },
+                    )
+                    if (index < primaryLinks.lastIndex) {
+                        Text(
+                            text = " · ",
+                            color = TextSecondary.copy(alpha = 0.7f),
+                            fontSize = linkStyleSize,
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(1.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = stringResource(R.string.attribution_relief),
+                    color = TextSecondary,
+                    fontSize = linkStyleSize,
+                    fontWeight = FontWeight.Medium,
+                )
+                Spacer(Modifier.width(3.dp))
+                Text(
+                    text = stringResource(R.string.attribution_mapterhorn),
+                    color = TextSecondary,
+                    fontSize = linkStyleSize,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.clickable {
+                        openLink("https://mapterhorn.com/attribution")
+                    },
+                )
+            }
+            Spacer(Modifier.height(1.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = stringResource(R.string.attribution_route),
+                    color = TextSecondary,
+                    fontSize = linkStyleSize,
+                    fontWeight = FontWeight.Medium,
+                )
+                Spacer(Modifier.width(3.dp))
+                Text(
+                    text = stringResource(R.string.attribution_valhalla),
+                    color = TextSecondary,
+                    fontSize = linkStyleSize,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.clickable {
+                        openLink("https://valhalla.github.io/valhalla/")
+                    },
+                )
+                Text(
+                    text = " · ",
+                    color = TextSecondary.copy(alpha = 0.7f),
+                    fontSize = linkStyleSize,
+                )
+                Text(
+                    text = stringResource(R.string.attribution_fossgis),
+                    color = TextSecondary,
+                    fontSize = linkStyleSize,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.clickable {
+                        openLink("https://www.fossgis.de/")
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LoadingOverlay() {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(RetroMapBackground.copy(alpha = 0.65f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = RetroCream,
+            shadowElevation = 12.dp,
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 28.dp, vertical = 24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(36.dp),
+                    color = BrandBlue,
+                    strokeWidth = 3.dp,
+                )
+                Spacer(Modifier.height(14.dp))
+                Text(
+                    text = stringResource(R.string.loading_map),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TextPrimary,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ErrorOverlay(onRetry: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(RetroMapBackground.copy(alpha = 0.88f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Surface(
+            shape = RoundedCornerShape(28.dp),
+            color = RetroCream,
+            shadowElevation = 16.dp,
+            modifier = Modifier
+                .padding(24.dp)
+                .widthIn(max = 360.dp),
+        ) {
+            Column(
+                modifier = Modifier.padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(52.dp)
+                        .clip(CircleShape)
+                        .background(SoftBlue),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_refresh),
+                        contentDescription = null,
+                        tint = BrandBlue,
+                        modifier = Modifier.size(26.dp),
+                    )
+                }
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    text = stringResource(R.string.map_error_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = TextPrimary,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = stringResource(R.string.map_error_body),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TextSecondary,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(20.dp))
+                Button(
+                    onClick = onRetry,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = BrandBlue,
+                        contentColor = RetroOnAccent,
+                    ),
+                ) {
+                    Text(
+                        text = stringResource(R.string.retry),
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun MapWebView(
+    modifier: Modifier,
+    offlineStore: OfflineStore,
+    offlineMode: Boolean,
+    onWebViewCreated: (WebView) -> Unit,
+    onMapReady: () -> Unit,
+    onMapError: (String) -> Unit,
+    onFollowChanged: (Boolean) -> Unit,
+    onMapCenterChanged: (Double, Double) -> Unit,
+) {
+    val context = LocalContext.current
+    val assetLoader = remember(offlineStore) {
+        WebViewAssetLoader.Builder()
+            .addPathHandler(
+                "/assets/",
+                WebViewAssetLoader.AssetsPathHandler(context.applicationContext),
+            )
+            .addPathHandler("/offline/", OfflinePathHandler(offlineStore))
+            .build()
+    }
+    val onWebViewCreatedState = rememberUpdatedState(onWebViewCreated)
+    val onMapReadyState = rememberUpdatedState(onMapReady)
+    val onMapErrorState = rememberUpdatedState(onMapError)
+    val onFollowChangedState = rememberUpdatedState(onFollowChanged)
+    val onMapCenterChangedState = rememberUpdatedState(onMapCenterChanged)
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
+    val jsHost = remember {
+        MapJsHost(
+            mainHandler = mainHandler,
+            onReady = { onMapReadyState.value() },
+            onError = { message -> onMapErrorState.value(message) },
+            followChanged = { following -> onFollowChangedState.value(following) },
+            centerChanged = { latitude, longitude ->
+                onMapCenterChangedState.value(latitude, longitude)
+            },
+        )
+    }
+
+    AndroidView(
+        modifier = modifier,
+        factory = { viewContext ->
+            WebView(viewContext).apply {
+                layoutParams = ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                )
+                setBackgroundColor(android.graphics.Color.rgb(239, 226, 200))
+                settings.javaScriptEnabled = true
+                settings.domStorageEnabled = true
+                settings.allowFileAccess = false
+                settings.allowContentAccess = false
+                settings.builtInZoomControls = false
+                settings.displayZoomControls = false
+                settings.setSupportZoom(false)
+                settings.mediaPlaybackRequiresUserGesture = true
+                settings.cacheMode = WebSettings.LOAD_DEFAULT
+                if ((viewContext.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+                    WebView.setWebContentsDebuggingEnabled(true)
+                }
+                webViewClient = object : WebViewClient() {
+                    override fun shouldInterceptRequest(
+                        view: WebView,
+                        request: WebResourceRequest,
+                    ): WebResourceResponse? {
+                        return assetLoader.shouldInterceptRequest(request.url)
+                    }
+
+                    override fun shouldOverrideUrlLoading(
+                        view: WebView,
+                        request: WebResourceRequest,
+                    ): Boolean {
+                        val uri = request.url
+                        if (uri.host == MAP_HOST) return false
+                        return runCatching {
+                            viewContext.startActivity(Intent(Intent.ACTION_VIEW, uri))
+                            true
+                        }.getOrDefault(true)
+                    }
+                }
+                webChromeClient = object : WebChromeClient() {
+                    override fun onConsoleMessage(consoleMessage: ConsoleMessage): Boolean {
+                        Log.d(
+                            "NvGpsWeb",
+                            "${consoleMessage.message()} " +
+                                "(${consoleMessage.sourceId()}:${consoleMessage.lineNumber()})",
+                        )
+                        return true
+                    }
+                }
+                addJavascriptInterface(jsHost, "AndroidHost")
+                post { onWebViewCreatedState.value(this) }
+                loadUrl(if (offlineMode) "$MAP_URL?offline=1" else MAP_URL)
+            }
+        },
+        onRelease = { view ->
+            view.removeJavascriptInterface("AndroidHost")
+            view.stopLoading()
+            view.destroy()
+        },
+    )
+}
+
+private class MapJsHost(
+    private val mainHandler: Handler,
+    private val onReady: () -> Unit,
+    private val onError: (String) -> Unit,
+    private val followChanged: (Boolean) -> Unit,
+    private val centerChanged: (Double, Double) -> Unit,
+) {
+    @JavascriptInterface
+    fun onMapReady() {
+        mainHandler.post { onReady() }
+    }
+
+    @JavascriptInterface
+    fun onMapError(message: String?) {
+        val safeMessage = message ?: "Error desconocido"
+        mainHandler.post { onError(safeMessage) }
+    }
+
+    @JavascriptInterface
+    fun onFollowChanged(following: Boolean) {
+        mainHandler.post { followChanged(following) }
+    }
+
+    @JavascriptInterface
+    fun onMapCenterChanged(latitude: Double, longitude: Double) {
+        if (!latitude.isFinite() || !longitude.isFinite()) return
+        mainHandler.post { centerChanged(latitude, longitude) }
+    }
+}
+
+@Composable
+private fun rememberIsOnline(): Boolean {
+    val context = LocalContext.current
+    val online = remember { mutableStateOf(isNetworkOnline(context)) }
+    DisposableEffect(context) {
+        val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        if (manager == null) {
+            onDispose { }
+        } else {
+            val mainHandler = Handler(Looper.getMainLooper())
+            val refresh = { online.value = isNetworkOnline(context) }
+            val callback = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    refresh()
+                }
+
+                override fun onLost(network: Network) {
+                    refresh()
+                }
+
+                override fun onCapabilitiesChanged(
+                    network: Network,
+                    networkCapabilities: NetworkCapabilities,
+                ) {
+                    refresh()
+                }
+
+                override fun onUnavailable() {
+                    refresh()
+                }
+            }
+            val registered = runCatching {
+                // Sigue los cambios de la red predeterminada (WiFi, datos móviles, sin red).
+                manager.registerDefaultNetworkCallback(callback, mainHandler)
+            }.isSuccess
+            refresh()
+            onDispose {
+                if (registered) {
+                    try {
+                        manager.unregisterNetworkCallback(callback)
+                    } catch (_: Exception) {
+                        // El callback ya no estaba registrado.
+                    }
+                }
+            }
+        }
+    }
+    return online.value
+}
+
+private fun isNetworkOnline(context: Context): Boolean {
+    val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        ?: return false
+    val network = manager.activeNetwork ?: return false
+    val capabilities = manager.getNetworkCapabilities(network) ?: return false
+    return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+        capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+}
+
+private fun hasLocationPermission(context: Context): Boolean {
+    val fine = ContextCompat.checkSelfPermission(
+        context,
+        Manifest.permission.ACCESS_FINE_LOCATION,
+    ) == PackageManager.PERMISSION_GRANTED
+    val coarse = ContextCompat.checkSelfPermission(
+        context,
+        Manifest.permission.ACCESS_COARSE_LOCATION,
+    ) == PackageManager.PERMISSION_GRANTED
+    return fine || coarse
+}
+
+private fun Context.findActivity(): ComponentActivity? = when (this) {
+    is ComponentActivity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
+private fun buildRouteJson(route: RouteResult, destination: PlaceResult): String {
+    val points = JSONArray()
+    sampleRoutePoints(route.geometry, MAX_ROUTE_POINTS).forEach { point ->
+        points.put(JSONArray().put(point.longitude).put(point.latitude))
+    }
+    return JSONObject()
+        .put("points", points)
+        .put(
+            "destination",
+            JSONObject()
+                .put("lat", destination.latitude)
+                .put("lon", destination.longitude)
+                .put("label", destination.name),
+        )
+        .toString()
+}
+
+private fun sampleRoutePoints(points: List<LatLng>, maxPoints: Int): List<LatLng> {
+    if (points.size <= maxPoints || maxPoints < 2) return points
+    val result = ArrayList<LatLng>(maxPoints)
+    val step = (points.size - 1).toDouble() / (maxPoints - 1)
+    for (index in 0 until maxPoints) {
+        val sourceIndex = (index * step).roundToInt().coerceIn(0, points.lastIndex)
+        result.add(points[sourceIndex])
+    }
+    return result
+}

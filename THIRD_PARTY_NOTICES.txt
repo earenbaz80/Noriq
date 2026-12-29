@@ -1,0 +1,36 @@
+Avisos de terceros de Noriq
+===========================
+
+OpenStreetMap y datos derivados (mapas, radares, límites de velocidad,
+carriles, señales e índice de lugares sin conexión)
+- Datos: © colaboradores de OpenStreetMap.
+- Licencia: Open Database License (ODbL) 1.0.
+  https://www.openstreetmap.org/copyright
+  https://opendatacommons.org/licenses/odbl/1-0/
+- Las consultas de datos de vía y radares usan Overpass API
+  (instancias públicas de uso razonable; sin garantía de disponibilidad).
+  https://overpass-api.de/
+- El índice de búsqueda sin conexión se crea a partir de las teselas
+  vectoriales OpenMapTiles/OpenFreeMap ya descargadas.
+- La geocodificación y búsqueda en línea usan Nominatim.
+  https://nominatim.openstreetmap.org/
+
+Rutas
+- Valhalla, instancia pública de FOSSGIS.
+  https://valhalla1.openstreetmap.de/
+
+Teselas y relieve
+- OpenFreeMap y OpenMapTiles (estilo Liberty).
+  https://openfreemap.org/ · https://www.openmaptiles.org/
+- Mapterhorn (relieve Copernicus).
+  https://mapterhorn.com/
+- Natural Earth (fondo mundial).
+  https://www.naturalearthdata.com/
+
+Tipografías
+- Orbitron y Exo 2, bajo SIL Open Font License 1.1.
+
+NOTA: los datos de límite de velocidad, carriles, señales y radares de
+OpenStreetMap son aproximados, pueden estar incompletos o desactualizados y
+no sustituyen la señalización real de la vía. La legalidad de los avisos de
+radares depende del país; el usuario debe respetar las normas aplicables.

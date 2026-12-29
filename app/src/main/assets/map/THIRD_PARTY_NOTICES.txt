@@ -1,0 +1,12 @@
+Noriq incluye los siguientes recursos y datos de terceros:
+
+- MapLibre GL JS 5.24.2 (licencia BSD 3-Clause).
+- Fuentes Orbitron y Exo 2 (Google Fonts, licencia SIL Open Font License 1.1).
+- Mapas y estilo offline: datos de OpenStreetMap (© colaboradores de OpenStreetMap, ODbL).
+- Mapa mundial y etiquetas de países offline (assets/map/world.json y world_labels.json):
+  datos de Natural Earth (Natural Earth 1:110m Cultural Vectors, dominio público,
+  https://www.naturalearthdata.com), adaptados con nombres en español y etiquetas propias.
+- Rastreo de rutas: Valhalla FOSSGIS (https://valhalla1.openstreetmap.de) y datos de
+  OpenStreetMap (ODbL).
+- Geocodificación inversa de país: Nominatim (https://nominatim.openstreetmap.org),
+  datos de OpenStreetMap (ODbL).

@@ -1,0 +1,183 @@
+package com.nvgps.app.navigation
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class NavigationEngineTest {
+    private val templates = VoiceTemplates(SpanishVariant.SPAIN)
+    private val start = LatLng(40.0, -3.7)
+    private val mid = LatLng(40.0045, -3.7)
+    private val finish = LatLng(40.009, -3.7)
+    private val firstLeg = haversineMeters(start, mid)
+    private val secondLeg = haversineMeters(mid, finish)
+    private val total = firstLeg + secondLeg
+
+    private fun route(): RouteResult {
+        val steps = listOf(
+            RouteStep(
+                type = 0,
+                instruction = "Sal de la calle A.",
+                streetName = "Calle A",
+                startDistanceMeters = 0.0,
+                endDistanceMeters = 0.0,
+                lengthMeters = 0.0,
+                timeSeconds = 0.0,
+            ),
+            RouteStep(
+                type = 12,
+                instruction = "Gira a la derecha en la calle B.",
+                streetName = "Calle B",
+                startDistanceMeters = firstLeg,
+                endDistanceMeters = total,
+                lengthMeters = secondLeg,
+                timeSeconds = 60.0,
+                verbalAlert = "Gira a la derecha en la calle B.",
+                verbalPre = "Gira a la derecha en la calle B.",
+                verbalSuccinct = "Gira a la derecha.",
+                speedLimitKmh = 50,
+                laneHint = "derecha",
+                signpost = "M-30",
+            ),
+            RouteStep(
+                type = 4,
+                instruction = "Llegada a tu destino.",
+                streetName = null,
+                startDistanceMeters = total,
+                endDistanceMeters = total,
+                lengthMeters = 0.0,
+                timeSeconds = 0.0,
+            ),
+        )
+        return RouteResult(
+            geometry = listOf(start, mid, finish),
+            steps = steps,
+            distanceMeters = total,
+            durationSeconds = 120.0,
+        )
+    }
+
+    private fun pointAtDistance(meters: Double): LatLng {
+        val fraction = (meters / total).coerceIn(0.0, 1.0)
+        return LatLng(
+            latitude = start.latitude + (finish.latitude - start.latitude) * fraction,
+            longitude = start.longitude,
+        )
+    }
+
+    @Test
+    fun beginAnnouncesStartAndEarlyWithGuidanceExtras() {
+        val session = NavigationSession(route(), templates = templates)
+        val update = session.begin(start.latitude, start.longitude, 5f)
+        assertTrue(session.hasStarted)
+        assertFalse(update.guidance.arrived)
+        assertFalse(update.guidance.offRoute)
+        assertFalse(update.guidance.isFinalStep)
+        assertEquals("Gira a la derecha en la calle B.", update.guidance.instruction)
+        assertEquals(12, update.guidance.maneuverType)
+        assertEquals(50, update.guidance.speedLimitKmh)
+        assertEquals("derecha", update.guidance.laneHint)
+        assertEquals("M-30", update.guidance.signpost)
+        assertEquals(firstLeg, update.guidance.distanceToManeuverMeters, 1.0)
+        assertEquals(total, update.guidance.remainingDistanceMeters, 1.0)
+        assertEquals(120.0, update.guidance.remainingDurationSeconds, 0.5)
+        assertEquals(0.0, update.guidance.distanceFromRouteMeters, 1.5)
+        assertEquals(0.0, update.guidance.routeBearing, 0.5)
+
+        assertEquals(2, update.announcements.size)
+        val (startMsg, earlyMsg) = update.announcements
+        assertEquals(VoicePhase.START, startMsg.phase)
+        assertTrue(startMsg.flush)
+        assertEquals("Navegación iniciada. Sal de la calle A.", startMsg.text)
+        assertEquals(VoicePhase.EARLY, earlyMsg.phase)
+        assertFalse(earlyMsg.flush)
+        assertTrue(earlyMsg.text.startsWith("En 500 metros, gira a la derecha en la calle B."))
+    }
+
+    @Test
+    fun beginUsesCustomOpeningMessage() {
+        val session = NavigationSession(route(), "Ruta recalculada.", templates)
+        val update = session.begin(start.latitude, start.longitude, 5f)
+        assertEquals(
+            "Ruta recalculada. Sal de la calle A.",
+            update.announcements.first().text,
+        )
+    }
+
+    @Test
+    fun phasesGoFromLaneAndPrepareToApproachAndImmediate() {
+        val session = NavigationSession(route(), templates = templates)
+        session.begin(start.latitude, start.longitude, 5f)
+
+        val preparePoint = pointAtDistance(150.0)
+        val prepare = session.update(preparePoint.latitude, preparePoint.longitude, 5f)
+        assertTrue(prepare.announcements.any { it.phase == VoicePhase.LANE && it.text == "Carril: derecha" })
+        val prepareMsg = prepare.announcements.firstOrNull { it.phase == VoicePhase.PREPARE }
+        assertNotNull(prepareMsg)
+        assertTrue(prepareMsg!!.text.startsWith("En 350 metros, gira a la derecha en la calle B."))
+
+        val approachPoint = pointAtDistance(470.0)
+        val approach = session.update(approachPoint.latitude, approachPoint.longitude, 5f)
+        val approachMsg = approach.announcements.singleOrNull { it.phase == VoicePhase.APPROACH }
+        assertNotNull(approachMsg)
+        assertTrue(approachMsg!!.text.startsWith("En 30 metros, gira a la derecha en la calle B."))
+        assertFalse(approach.announcements.any { it.phase == VoicePhase.LANE })
+
+        val immediatePoint = pointAtDistance(490.0)
+        val immediate = session.update(immediatePoint.latitude, immediatePoint.longitude, 5f)
+        val immediateMsg = immediate.announcements.singleOrNull { it.phase == VoicePhase.IMMEDIATE }
+        assertNotNull(immediateMsg)
+        assertEquals("Gira a la derecha.", immediateMsg!!.text)
+        assertFalse(immediate.announcements.any { it.phase == VoicePhase.APPROACH })
+    }
+
+    @Test
+    fun advanceFinalStepAndArrival() {
+        val session = NavigationSession(route(), templates = templates)
+        session.begin(start.latitude, start.longitude, 5f)
+        val afterTurn = pointAtDistance(600.0)
+        val advancing = session.update(afterTurn.latitude, afterTurn.longitude, 5f)
+        assertTrue(advancing.announcements.isEmpty())
+        assertTrue(advancing.guidance.isFinalStep)
+        assertFalse(advancing.guidance.arrived)
+        assertEquals("Llegada a tu destino.", advancing.guidance.instruction)
+        assertTrue(advancing.guidance.distanceToManeuverMeters < 500.0)
+
+        val arrived = session.update(finish.latitude, finish.longitude, 5f)
+        assertTrue(arrived.guidance.arrived)
+        assertEquals(1, arrived.announcements.size)
+        val msg = arrived.announcements.single()
+        assertEquals(VoicePhase.ARRIVED, msg.phase)
+        assertTrue(msg.flush)
+        assertEquals("Has llegado a tu destino.", msg.text)
+        assertEquals(0.0, arrived.guidance.remainingDistanceMeters, 1.0)
+    }
+
+    @Test
+    fun offRouteRequiresConsecutiveFixesAndSilencesAnnouncements() {
+        val session = NavigationSession(route(), templates = templates)
+        session.begin(start.latitude, start.longitude, 5f)
+        val offLongitude = start.longitude + 0.01
+        val first = session.update(start.latitude, offLongitude, 10f)
+        assertFalse(first.guidance.offRoute)
+        val second = session.update(start.latitude, offLongitude, 10f)
+        assertTrue(second.guidance.offRoute)
+        assertTrue(second.guidance.distanceFromRouteMeters > 500.0)
+        assertTrue(second.announcements.isEmpty())
+
+        val back = session.update(start.latitude, start.longitude, 10f)
+        assertFalse(back.guidance.offRoute)
+    }
+
+    @Test
+    fun beginAtDestinationArrivesImmediately() {
+        val session = NavigationSession(route(), templates = templates)
+        val update = session.begin(finish.latitude, finish.longitude, 5f)
+        assertTrue(update.guidance.arrived)
+        val msg = update.announcements.single()
+        assertEquals(VoicePhase.ARRIVED, msg.phase)
+        assertTrue(msg.flush)
+    }
+}

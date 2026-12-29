@@ -1,0 +1,323 @@
+package com.nvgps.app.navigation
+
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.util.concurrent.Executors
+import kotlin.math.pow
+
+/**
+ * Servicios públicos gratuitos y autoalojables:
+ * - Búsqueda: Nominatim (https://nominatim.openstreetmap.org), uso moderado.
+ * - Rutas: Valhalla de FOSSGIS (https://valhalla1.openstreetmap.de), uso razonable.
+ * - Datos de vía y radares: Overpass API de OpenStreetMap (ODbL), uso moderado.
+ * Cambia estas URL por las de tu instancia propia si la necesitas.
+ */
+object NavigationApi {
+    private const val TAG = "NvGpsApi"
+    private const val NOMINATIM_SEARCH_URL = "https://nominatim.openstreetmap.org/search"
+    private const val NOMINATIM_REVERSE_URL = "https://nominatim.openstreetmap.org/reverse"
+    private const val VALHALLA_ROUTE_URL = "https://valhalla1.openstreetmap.de/route"
+    private const val USER_AGENT = "Noriq/0.9.2 (Android navigation app)"
+    private const val CONNECT_TIMEOUT_MS = 12_000
+    private const val READ_TIMEOUT_MS = 20_000
+
+    private val executor = Executors.newSingleThreadExecutor()
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    fun search(query: String, onResult: (Result<List<PlaceResult>>) -> Unit) {
+        executor.execute {
+            val result = runCatching { searchPlaces(query) }
+            mainHandler.post { onResult(result) }
+        }
+    }
+
+    fun route(
+        fromLatitude: Double,
+        fromLongitude: Double,
+        toLatitude: Double,
+        toLongitude: Double,
+        onResult: (Result<RouteResult>) -> Unit,
+    ) {
+        executor.execute {
+            val result = runCatching {
+                fetchRoute(fromLatitude, fromLongitude, toLatitude, toLongitude)
+            }
+            mainHandler.post { onResult(result) }
+        }
+    }
+
+    /** Obtiene las reglas de conducción del país de una coordenada (Nominatim reverse). */
+    fun reverseCountry(
+        latitude: Double,
+        longitude: Double,
+        onResult: (CountryRules?) -> Unit,
+    ) {
+        executor.execute {
+            val rules = runCatching { fetchCountryRules(latitude, longitude) }.getOrNull()
+            mainHandler.post { onResult(rules) }
+        }
+    }
+
+    private fun fetchCountryRules(latitude: Double, longitude: Double): CountryRules? {
+        val url = URL(
+            "$NOMINATIM_REVERSE_URL?format=jsonv2&lat=$latitude&lon=$longitude" +
+                "&zoom=3&addressdetails=1&accept-language=es",
+        )
+        val connection = openConnection(url)
+        try {
+            if (connection.responseCode !in 200..299) return null
+            val body = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            val address = JSONObject(body).optJSONObject("address") ?: return null
+            val code = address.optString("country_code").trim().lowercase()
+            return CountryRules.forCode(code)
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun searchPlaces(query: String): List<PlaceResult> {
+        val encoded = URLEncoder.encode(query, "UTF-8")
+        val url = URL(
+            "$NOMINATIM_SEARCH_URL?format=jsonv2&q=$encoded&limit=6&addressdetails=1&accept-language=es",
+        )
+        val connection = openConnection(url)
+        try {
+            val code = connection.responseCode
+            if (code !in 200..299) {
+                throw IOException(
+                    if (code == 429) "El buscador está ocupado. Espera un momento."
+                    else "No se pudo buscar. Comprueba tu conexión.",
+                )
+            }
+            val body = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            val array = JSONArray(body)
+            val places = ArrayList<PlaceResult>(array.length())
+            for (index in 0 until array.length()) {
+                val item = array.optJSONObject(index) ?: continue
+                val latitude = item.optString("lat").toDoubleOrNull() ?: continue
+                val longitude = item.optString("lon").toDoubleOrNull() ?: continue
+                val displayName = item.optString("display_name").trim()
+                val name = item.optString("name").trim().ifEmpty {
+                    displayName.substringBefore(",").trim()
+                }
+                if (name.isEmpty() || displayName.isEmpty()) continue
+                places.add(
+                    PlaceResult(
+                        name = name,
+                        displayName = displayName,
+                        latitude = latitude,
+                        longitude = longitude,
+                    ),
+                )
+            }
+            return places
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun fetchRoute(
+        fromLatitude: Double,
+        fromLongitude: Double,
+        toLatitude: Double,
+        toLongitude: Double,
+    ): RouteResult {
+        val payload = JSONObject().apply {
+            put(
+                "locations",
+                JSONArray()
+                    .put(JSONObject().put("lat", fromLatitude).put("lon", fromLongitude))
+                    .put(JSONObject().put("lat", toLatitude).put("lon", toLongitude)),
+            )
+            put("costing", "auto")
+            put("language", "es-ES")
+            put("units", "kilometers")
+        }.toString()
+
+        val connection = openConnection(URL(VALHALLA_ROUTE_URL)).apply {
+            requestMethod = "POST"
+            doOutput = true
+            setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            setRequestProperty("Accept", "application/json")
+        }
+        val body = try {
+            connection.outputStream.use { stream ->
+                stream.write(payload.toByteArray(Charsets.UTF_8))
+            }
+            val code = connection.responseCode
+            if (code !in 200..299) {
+                val errorBody = connection.errorStream
+                    ?.bufferedReader(Charsets.UTF_8)
+                    ?.use { it.readText() }
+                    .orEmpty()
+                Log.w(TAG, "Valhalla respondió $code: ${errorBody.take(300)}")
+                val errorObject = runCatching { JSONObject(errorBody) }.getOrNull()
+                val errorCode = errorObject?.optInt("error_code", 0) ?: 0
+                val message = when {
+                    code == 429 -> "El servicio de rutas está ocupado. Espera un momento."
+                    errorCode == 442 || errorCode == 443 ->
+                        "No se encontró una ruta para ese destino."
+                    else -> "No se pudo calcular la ruta. Inténtalo de nuevo."
+                }
+                throw IOException(message)
+            }
+            connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        } finally {
+            connection.disconnect()
+        }
+        val route = parseRoute(body)
+        // Datos de vía y radares de OpenStreetMap: opcionales y con tiempo limitado.
+        return runCatching { OsmRoadData.enrichSync(route) }.getOrElse { error ->
+            Log.w(TAG, "No se pudieron obtener datos de vía de OSM: ${error.message}")
+            route
+        }
+    }
+
+    private fun parseRoute(body: String): RouteResult {
+        val root = JSONObject(body)
+        val trip = root.optJSONObject("trip")
+            ?: throw IOException("La respuesta del servicio de rutas no es válida.")
+        if (trip.optInt("status", 0) != 0) {
+            throw IOException("No se encontró una ruta para ese destino.")
+        }
+        val legs = trip.optJSONArray("legs")
+        val leg = legs?.optJSONObject(0)
+            ?: throw IOException("La ruta no tiene recorrido.")
+        val geometry = decodePolyline(leg.optString("shape"), precision = 6)
+        if (geometry.size < 2) {
+            throw IOException("La ruta no tiene recorrido.")
+        }
+
+        val cumulative = DoubleArray(geometry.size)
+        for (index in 1 until geometry.size) {
+            cumulative[index] = cumulative[index - 1] +
+                haversineMeters(geometry[index - 1], geometry[index])
+        }
+        val totalDistance = cumulative.last()
+
+        val steps = ArrayList<RouteStep>()
+        val maneuvers = leg.optJSONArray("maneuvers") ?: JSONArray()
+        for (index in 0 until maneuvers.length()) {
+            val maneuver = maneuvers.optJSONObject(index) ?: continue
+            val beginIndex = maneuver.optInt("begin_shape_index", 0)
+                .coerceIn(0, geometry.lastIndex)
+            val endIndex = maneuver.optInt("end_shape_index", beginIndex)
+                .coerceIn(beginIndex, geometry.lastIndex)
+            val type = maneuver.optInt("type", 0)
+            val instruction = maneuver.optString("instruction").trim()
+                .ifEmpty { defaultInstruction(type) }
+            val lengthKm = maneuver.optDouble("length", Double.NaN)
+            val lengthMeters = if (lengthKm.isFinite() && lengthKm >= 0.0) {
+                lengthKm * 1000.0
+            } else {
+                cumulative[endIndex] - cumulative[beginIndex]
+            }
+            val timeSeconds = maneuver.optDouble("time", 0.0)
+                .takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
+            val speedLimit = maneuver.optDouble("speed_limit", Double.NaN)
+                .takeIf { it.isFinite() && it > 0.0 }
+                ?.toInt()
+            val laneHint = maneuver.optString("lane_hint").trim().takeIf { it.isNotEmpty() }
+            val signpost = (maneuver.optString("signpost").trim().ifEmpty {
+                maneuver.optString("sign_text").trim()
+            }).takeIf { it.isNotEmpty() }
+            steps.add(
+                RouteStep(
+                    type = type,
+                    instruction = instruction,
+                    streetName = maneuver.optJSONArray("street_names")?.optString(0)
+                        ?.takeIf { it.isNotBlank() },
+                    startDistanceMeters = cumulative[beginIndex],
+                    endDistanceMeters = cumulative[endIndex],
+                    lengthMeters = lengthMeters,
+                    timeSeconds = timeSeconds,
+                    verbalAlert = maneuver.optString("verbal_transition_alert_instruction")
+                        .trim().takeIf { it.isNotEmpty() },
+                    verbalPre = maneuver.optString("verbal_pre_transition_instruction")
+                        .trim().takeIf { it.isNotEmpty() },
+                    verbalSuccinct = maneuver.optString("verbal_succinct_transition_instruction")
+                        .trim().takeIf { it.isNotEmpty() },
+                    verbalPost = maneuver.optString("verbal_post_transition_instruction")
+                        .trim().takeIf { it.isNotEmpty() },
+                    speedLimitKmh = speedLimit,
+                    laneHint = laneHint,
+                    signpost = signpost,
+                ),
+            )
+        }
+        if (steps.isEmpty()) {
+            steps.add(
+                RouteStep(
+                    type = 4,
+                    instruction = "Llegada a tu destino.",
+                    streetName = null,
+                    startDistanceMeters = totalDistance,
+                    endDistanceMeters = totalDistance,
+                    lengthMeters = 0.0,
+                    timeSeconds = 0.0,
+                ),
+            )
+        }
+
+        val summary = trip.optJSONObject("summary") ?: leg.optJSONObject("summary")
+        val summaryTime = summary?.optDouble("time", 0.0)
+            ?.takeIf { it.isFinite() && it > 0.0 }
+        val durationSeconds = summaryTime ?: steps.sumOf { it.timeSeconds }
+
+        return RouteResult(
+            geometry = geometry,
+            steps = steps,
+            distanceMeters = totalDistance,
+            durationSeconds = durationSeconds,
+        )
+    }
+
+    private fun defaultInstruction(type: Int): String = when (type) {
+        4, 5, 6, 39 -> "Llegada a tu destino."
+        else -> "Sigue la ruta."
+    }
+
+    private fun openConnection(url: URL): HttpURLConnection =
+        (url.openConnection() as HttpURLConnection).apply {
+            connectTimeout = CONNECT_TIMEOUT_MS
+            readTimeout = READ_TIMEOUT_MS
+            setRequestProperty("User-Agent", USER_AGENT)
+            setRequestProperty("Accept-Language", "es")
+        }
+
+    /** Decodifica el trazado de Valhalla (polyline con precisión 1e-6). */
+    private fun decodePolyline(encoded: String, precision: Int): List<LatLng> {
+        if (encoded.isEmpty()) return emptyList()
+        val factor = 10.0.pow(precision)
+        val points = ArrayList<LatLng>()
+        var index = 0
+        var latitude = 0L
+        var longitude = 0L
+
+        fun readDelta(): Long {
+            var shift = 0
+            var result = 0L
+            while (index < encoded.length) {
+                val byte = encoded[index++].code - 63
+                result = result or ((byte and 0x1f).toLong() shl shift)
+                shift += 5
+                if (byte < 0x20) break
+            }
+            return if ((result and 1L) != 0L) (result shr 1).inv() else (result shr 1)
+        }
+
+        while (index < encoded.length) {
+            latitude += readDelta()
+            longitude += readDelta()
+            points.add(LatLng(latitude / factor, longitude / factor))
+        }
+        return points
+    }
+}
