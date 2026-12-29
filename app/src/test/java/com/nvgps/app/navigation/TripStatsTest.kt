@@ -35,6 +35,28 @@ class TripStatsTest {
     }
 
     @Test
+    fun updateTracksMaximumUphillSlope() {
+        var stats = TripStats()
+        assertNull(stats.maxSlopePercent)
+        assertNull(stats.slopePercent())
+        stats = stats.update(10f, 100.0, 100.0)
+        assertNull(stats.maxSlopePercent)
+
+        stats = stats.update(10f, 110.0, 100.0)
+        assertEquals(10, stats.slopePercent())
+
+        stats = stats.update(10f, 105.0, 100.0)
+        assertEquals(10, stats.slopePercent())
+
+        stats = stats.update(10f, 140.0, 100.0)
+        assertEquals(30, stats.slopePercent())
+
+        val shortHop = stats.update(10f, 145.0, 1.0)
+        assertEquals(30, shortHop.slopePercent())
+        assertEquals(145.0, shortHop.lastAltitudeMeters!!, 0.001)
+    }
+
+    @Test
     fun invalidValuesAreIgnored() {
         val stats = TripStats().update(10f, 500.0)
         val afterNegative = stats.update(-3f, null)

@@ -3,6 +3,7 @@ package com.nvgps.app.navigation
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -68,5 +69,80 @@ class CountryRulesTest {
             .forEach { code -> assertNotNull(CountryRules.forCode(code)) }
         assertTrue(CountryRules.forCode("mx").emergency.isNotBlank())
         assertTrue(CountryRules.forCode("br").emergency == "190")
+    }
+
+    @Test
+    fun countryHasAlcoholTimezoneAndPrefix() {
+        val spain = CountryRules.forCode("es")
+        assertEquals("0,5 g/l", spain.alcoholLabel())
+        assertEquals("Europe/Madrid", spain.timeZone)
+        assertEquals(listOf("Europe/Madrid", "Atlantic/Canary"), spain.timeZones)
+        assertEquals(1, spain.extraTimeZoneCount)
+        assertTrue(spain.daylightSaving)
+        assertEquals("+34", spain.phonePrefix)
+
+        val sweden = CountryRules.forCode("se")
+        assertEquals("0,2 g/l", sweden.alcoholLabel())
+        assertEquals("+46", sweden.phonePrefix)
+
+        val brazil = CountryRules.forCode("br")
+        assertEquals("0,0 g/l", brazil.alcoholLabel())
+        assertFalse(brazil.daylightSaving)
+        assertEquals("+55", brazil.phonePrefix)
+
+        val japan = CountryRules.forCode("jp")
+        assertEquals("Asia/Tokyo", japan.timeZone)
+        assertFalse(japan.daylightSaving)
+        assertEquals("+81", japan.phonePrefix)
+
+        assertNull(CountryRules.WORLD.alcoholLabel())
+        assertNull(CountryRules.WORLD.timeZone)
+        assertEquals(0, CountryRules.WORLD.extraTimeZoneCount)
+        assertNull(CountryRules.WORLD.phonePrefix)
+    }
+
+    @Test
+    fun multiZoneCountriesListCapitalAndOthers() {
+        val expected = mapOf(
+            "us" to "America/New_York",
+            "ca" to "America/Toronto",
+            "au" to "Australia/Sydney",
+            "br" to "America/Sao_Paulo",
+            "mx" to "America/Mexico_City",
+            "ar" to "America/Argentina/Buenos_Aires",
+        )
+        expected.forEach { (code, capital) ->
+            val rules = CountryRules.forCode(code)
+            assertEquals("$code capital", capital, rules.timeZone)
+            assertTrue("$code more than one zone", rules.extraTimeZoneCount >= 1)
+            assertEquals("$code zone count", rules.timeZones.size - 1, rules.extraTimeZoneCount)
+            assertTrue("$code unique zones", rules.timeZones.distinct().size == rules.timeZones.size)
+        }
+        assertEquals(5, CountryRules.forCode("us").extraTimeZoneCount)
+        assertTrue(CountryRules.forCode("us").timeZones.contains("America/Los_Angeles"))
+        assertTrue(CountryRules.forCode("ca").timeZones.contains("America/Vancouver"))
+        assertTrue(CountryRules.forCode("au").timeZones.contains("Australia/Perth"))
+        assertTrue(CountryRules.forCode("br").timeZones.contains("America/Manaus"))
+        assertTrue(CountryRules.forCode("mx").timeZones.contains("America/Tijuana"))
+    }
+
+    @Test
+    fun singleZoneCountriesHaveNoExtras() {
+        listOf("de", "it", "gb", "nl", "be", "ch", "at", "ie", "se", "no", "dk", "pl", "jp")
+            .forEach { code ->
+                val rules = CountryRules.forCode(code)
+                assertEquals("$code zones", 1, rules.timeZones.size)
+                assertEquals("$code extras", 0, rules.extraTimeZoneCount)
+            }
+    }
+
+    @Test
+    fun everyCountryHasCompleteExtras() {
+        CountryRules.supportedCodes().forEach { code ->
+            val rules = CountryRules.forCode(code)
+            assertNotNull("$code alcohol", rules.alcoholLimitGramsPerLiter)
+            assertTrue("$code timezone", !rules.timeZone.isNullOrBlank())
+            assertTrue("$code prefix", rules.phonePrefix?.startsWith("+") == true)
+        }
     }
 }
