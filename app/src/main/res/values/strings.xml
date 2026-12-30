@@ -357,4 +357,17 @@
     <string name="search_voice_unavailable">La búsqueda por voz no está disponible en este dispositivo.</string>
     <string name="search_voice_permission_denied">Sin permiso de micrófono no se puede buscar por voz.</string>
     <string name="search_voice_error">No se entendió la búsqueda. Inténtalo de nuevo.</string>
+    <string name="settings_section_about">Acerca de</string>
+    <string name="about_version">Versión %1$s</string>
+    <string name="about_creator">Creador: Edel Arencibia Baez</string>
+    <string name="about_created">Fecha de creación: 29 de diciembre de 2026</string>
+    <string name="about_check_update">Comprobar actualización</string>
+    <string name="about_checking">Comprobando…</string>
+    <string name="about_up_to_date">Tienes la última versión (%1$s).</string>
+    <string name="about_update_available">Nueva versión disponible: %1$s</string>
+    <string name="about_no_releases">No hay versiones publicadas todavía.</string>
+    <string name="about_check_error">No se pudo comprobar. Revisa tu conexión.</string>
+    <string name="about_share">Compartir</string>
+    <string name="about_share_chooser">Compartir Noriq</string>
+    <string name="about_share_text">Noriq: navegación GPS 3D y mapas sin conexión para Android. https://github.com/earenbaz80/Noriq</string>
 </resources>
