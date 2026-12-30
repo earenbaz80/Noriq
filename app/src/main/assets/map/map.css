@@ -79,50 +79,43 @@ body.nv-night .maplibregl-ctrl-scale {
     height: 60px;
 }
 
-.nv-user-marker--motorcycle {
+.nv-user-marker--motorcycle,
+.nv-user-marker--bicycle,
+.nv-user-marker--scooter,
+.nv-user-marker--person,
+.nv-user-marker--hiking,
+.nv-user-marker--transit {
     display: flex;
     align-items: flex-end;
     justify-content: center;
+}
+
+.nv-user-marker--motorcycle {
     width: 58px;
     height: 48px;
 }
 
 .nv-user-marker--bicycle {
-    display: flex;
-    align-items: flex-end;
-    justify-content: center;
     width: 52px;
     height: 44px;
 }
 
 .nv-user-marker--scooter {
-    display: flex;
-    align-items: flex-end;
-    justify-content: center;
     width: 48px;
     height: 40.5px;
 }
 
 .nv-user-marker--person {
-    display: flex;
-    align-items: flex-end;
-    justify-content: center;
     width: 40px;
     height: 54px;
 }
 
 .nv-user-marker--hiking {
-    display: flex;
-    align-items: flex-end;
-    justify-content: center;
     width: 44px;
     height: 55.5px;
 }
 
 .nv-user-marker--transit {
-    display: flex;
-    align-items: flex-end;
-    justify-content: center;
     width: 50px;
     height: 56.7px;
 }

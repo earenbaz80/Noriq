@@ -138,6 +138,17 @@
     var SIGNAL_SOURCE = 'nv-signals';
     var SIGNAL_LAYER = 'nv-signals-layer';
     var locationMarkerStyle = 'arrow';
+    var LOCATION_MARKER_STYLES = [
+        'arrow',
+        'motorcycle',
+        'bicycle',
+        'scooter',
+        'transit',
+        'person',
+        'hiking',
+        'dot'
+    ];
+    var BOTTOM_MARKER_STYLES = ['motorcycle', 'bicycle', 'scooter', 'person', 'hiking', 'transit'];
     var ARROW_MARKER_SVG =
         '<svg viewBox="0 0 72 72" aria-hidden="true">' +
         '<defs>' +
@@ -457,6 +468,15 @@
         '<path d="M13.2 7.2 C13.8 2.8 17 1.1 20.2 1.1 C23.6 1.1 26.5 3 26.8 7.2 C24.4 5.1 16 5.1 13.2 7.2 Z" fill="url(#nvper-hair)"/>' +
         '<ellipse cx="17.4" cy="7.7" rx="2.4" ry="1.4" fill="#ffffff" opacity="0.35" transform="rotate(-20 17.4 7.7)"/>' +
         '</svg>';
+    var MARKER_ICON_SVGS = {
+        arrow: ARROW_MARKER_SVG,
+        motorcycle: MOTORCYCLE_MARKER_SVG,
+        bicycle: BICYCLE_MARKER_SVG,
+        scooter: SCOOTER_MARKER_SVG,
+        transit: TRANSIT_MARKER_SVG,
+        hiking: HIKING_MARKER_SVG,
+        person: PERSON_MARKER_SVG
+    };
     var isReady = false;
     var hasFailed = false;
     var loadTimeoutId = null;
@@ -531,56 +551,12 @@
     }
 
     function markerIconSvg(style) {
-        switch (style) {
-            case 'motorcycle':
-                return MOTORCYCLE_MARKER_SVG;
-            case 'bicycle':
-                return BICYCLE_MARKER_SVG;
-            case 'scooter':
-                return SCOOTER_MARKER_SVG;
-            case 'person':
-                return PERSON_MARKER_SVG;
-            case 'hiking':
-                return HIKING_MARKER_SVG;
-            case 'transit':
-                return TRANSIT_MARKER_SVG;
-            case 'arrow':
-                return ARROW_MARKER_SVG;
-            default:
-                return '';
-        }
-    }
-
-    function isGroundMarkerStyle(style) {
-        return style === 'arrow';
-    }
-
-    function isBottomMarkerStyle(style) {
-        return (
-            style === 'motorcycle' ||
-            style === 'bicycle' ||
-            style === 'scooter' ||
-            style === 'person' ||
-            style === 'hiking' ||
-            style === 'transit'
-        );
+        return MARKER_ICON_SVGS[style] || '';
     }
 
     function normalizeLocationMarker(style) {
         if (style === 'car') return 'arrow';
-        if (
-            style === 'arrow' ||
-            style === 'motorcycle' ||
-            style === 'bicycle' ||
-            style === 'scooter' ||
-            style === 'person' ||
-            style === 'hiking' ||
-            style === 'transit' ||
-            style === 'dot'
-        ) {
-            return style;
-        }
-        return 'arrow';
+        return LOCATION_MARKER_STYLES.indexOf(style) === -1 ? 'arrow' : style;
     }
 
     function buildUserMarkerElement() {
@@ -609,7 +585,7 @@
         if (!element) return;
         var moving = !!lastLocation && lastLocation.speed > 0.3;
         element.classList.toggle('is-moving', moving);
-        if (isGroundMarkerStyle(locationMarkerStyle)) {
+        if (locationMarkerStyle === 'arrow') {
             var heading = lastLocation && isValidHeading(lastLocation.heading)
                 ? lastLocation.heading
                 : 0;
@@ -630,8 +606,8 @@
     function ensureUserMarker() {
         if (userMarker || !map) return;
         var element = buildUserMarkerElement();
-        var groundAligned = isGroundMarkerStyle(locationMarkerStyle);
-        var bottomAnchored = isBottomMarkerStyle(locationMarkerStyle);
+        var groundAligned = locationMarkerStyle === 'arrow';
+        var bottomAnchored = BOTTOM_MARKER_STYLES.indexOf(locationMarkerStyle) !== -1;
         userMarker = new maplibregl.Marker({
             element: element,
             anchor: bottomAnchored ? 'bottom' : 'center',

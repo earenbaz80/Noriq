@@ -311,6 +311,16 @@ class AppSettings(context: Context) {
         const val OVERSPEED_MARGIN_5 = "5"
         const val OVERSPEED_MARGIN_10 = "10"
         const val OVERSPEED_MARGIN_15 = "15"
+        private val MARKER_STYLES = setOf(
+            MARKER_ARROW,
+            MARKER_MOTORCYCLE,
+            MARKER_BICYCLE,
+            MARKER_SCOOTER,
+            MARKER_TRANSIT,
+            MARKER_HIKING,
+            MARKER_PERSON,
+            MARKER_DOT,
+        )
 
         private const val PREFS_NAME = "noriq_settings"
         private const val KEY_LANGUAGE = "language"
@@ -367,17 +377,8 @@ class AppSettings(context: Context) {
             else -> THEME_AUTO
         }
 
-        fun normalizeMarker(mode: String?): String = when (mode) {
-            MARKER_ARROW -> MARKER_ARROW
-            MARKER_MOTORCYCLE -> MARKER_MOTORCYCLE
-            MARKER_BICYCLE -> MARKER_BICYCLE
-            MARKER_SCOOTER -> MARKER_SCOOTER
-            MARKER_TRANSIT -> MARKER_TRANSIT
-            MARKER_HIKING -> MARKER_HIKING
-            MARKER_PERSON -> MARKER_PERSON
-            MARKER_DOT -> MARKER_DOT
-            else -> MARKER_AUTO
-        }
+        fun normalizeMarker(mode: String?): String =
+            if (mode != null && mode in MARKER_STYLES) mode else MARKER_AUTO
 
         /** Icono del marcador: el automático sigue el perfil de navegación activo. */
         fun resolveMarkerStyle(mode: String?, profileKey: String?): String {
