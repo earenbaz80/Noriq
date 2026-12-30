@@ -583,9 +583,11 @@ fun RouteSummaryCard(
     onCancel: () -> Unit,
     country: CountryRules? = null,
     onExportGpx: (() -> Unit)? = null,
+    metric: Boolean = country?.metric ?: true,
+    use24h: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
-    val eta = remember(route) { formatEta(route.durationSeconds) }
+    val eta = remember(route, use24h) { formatEta(route.durationSeconds, use24h) }
     Surface(
         shape = RoundedCornerShape(0.dp),
         color = RetroCream.copy(alpha = 0.97f),
@@ -802,8 +804,9 @@ fun NavigationHud(
     rerouteMessage: String?,
     following: Boolean,
     onBackToRoute: () -> Unit,
-    country: CountryRules? = null,
+    metric: Boolean = true,
     tripStats: TripStats? = null,
+    use24h: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     Surface(
@@ -866,7 +869,6 @@ fun NavigationHud(
                         overflow = TextOverflow.Ellipsis,
                     )
                     tripStats?.let { stats ->
-                        val metric = country?.metric ?: true
                         val altitude = stats.maxAltitudeMeters?.let { "${it.roundToInt()} m" } ?: "—"
                         val slope = stats.slopePercent()?.let { "$it %" } ?: "—"
                         Spacer(Modifier.height(2.dp))
@@ -918,7 +920,7 @@ fun NavigationHud(
                                     color = UiSoftBlue,
                                 ) {
                                     Text(
-                                        text = formatSpeedLimit(limit, country?.metric ?: true),
+                                        text = formatSpeedLimit(limit, metric),
                                         color = UiTextPrimary,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 11.5.sp,
@@ -953,7 +955,7 @@ fun NavigationHud(
                                 stringResource(
                                     R.string.nav_radar,
                                     formatDistanceMeters(distance),
-                                    formatSpeedLimit(radarLimit, country?.metric ?: true),
+                                    formatSpeedLimit(radarLimit, metric),
                                 )
                             } else {
                                 stringResource(R.string.nav_radar_no_limit, formatDistanceMeters(distance))
@@ -1031,7 +1033,7 @@ fun NavigationHud(
                         Text(
                             text = stringResource(
                                 R.string.nav_eta,
-                                formatEta(guidance.remainingDurationSeconds),
+                                formatEta(guidance.remainingDurationSeconds, use24h),
                             ),
                             color = UiTextSecondary,
                             fontSize = 12.5.sp,
@@ -1137,9 +1139,10 @@ internal fun formatDuration(seconds: Double): String {
     return if (minutes == 0) "$hours h" else "$hours h $minutes min"
 }
 
-internal fun formatEta(seconds: Double): String {
+internal fun formatEta(seconds: Double, use24h: Boolean = true): String {
     val time = LocalTime.now().plusSeconds(seconds.coerceAtLeast(0.0).roundToLong())
-    return time.format(DateTimeFormatter.ofPattern("HH:mm"))
+    val pattern = if (use24h) "HH:mm" else "h:mm a"
+    return time.format(DateTimeFormatter.ofPattern(pattern, Locale.US))
 }
 
 private enum class ManeuverKind {

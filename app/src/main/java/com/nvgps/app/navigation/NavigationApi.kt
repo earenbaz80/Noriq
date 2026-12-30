@@ -19,6 +19,13 @@ import kotlin.math.pow
  * - Datos de vía y radares: Overpass API de OpenStreetMap (ODbL), uso moderado.
  * Cambia estas URL por las de tu instancia propia si la necesitas.
  */
+/** Preferencias de cálculo de ruta que admite el servicio Valhalla. */
+data class RouteOptions(
+    val avoidTolls: Boolean = false,
+    val avoidHighways: Boolean = false,
+    val avoidFerries: Boolean = false,
+)
+
 object NavigationApi {
     private const val TAG = "NvGpsApi"
     private const val NOMINATIM_SEARCH_URL = "https://nominatim.openstreetmap.org/search"
@@ -43,11 +50,12 @@ object NavigationApi {
         fromLongitude: Double,
         toLatitude: Double,
         toLongitude: Double,
+        options: RouteOptions = RouteOptions(),
         onResult: (Result<RouteResult>) -> Unit,
     ) {
         executor.execute {
             val result = runCatching {
-                fetchRoute(fromLatitude, fromLongitude, toLatitude, toLongitude)
+                fetchRoute(fromLatitude, fromLongitude, toLatitude, toLongitude, options)
             }
             mainHandler.post { onResult(result) }
         }
@@ -128,6 +136,7 @@ object NavigationApi {
         fromLongitude: Double,
         toLatitude: Double,
         toLongitude: Double,
+        options: RouteOptions,
     ): RouteResult {
         val payload = JSONObject().apply {
             put(
@@ -139,6 +148,13 @@ object NavigationApi {
             put("costing", "auto")
             put("language", "es-ES")
             put("units", "kilometers")
+            val costingOptions = JSONObject()
+            if (options.avoidTolls) costingOptions.put("use_tolls", 0.0)
+            if (options.avoidHighways) costingOptions.put("use_highways", 0.0)
+            if (options.avoidFerries) costingOptions.put("use_ferry", 0.0)
+            if (costingOptions.length() > 0) {
+                put("costing_options", JSONObject().put("auto", costingOptions))
+            }
         }.toString()
 
         val connection = openConnection(URL(VALHALLA_ROUTE_URL)).apply {

@@ -58,6 +58,8 @@
     var lastLocation = null;
     var follow = true;
     var is3D = true;
+    var buildingsEnabled = true;
+    var reliefEnabled = true;
     var isReady = false;
     var hasFailed = false;
     var loadTimeoutId = null;
@@ -297,7 +299,7 @@
         }
 
         try {
-            if (is3D) {
+            if (is3D && reliefEnabled) {
                 map.setTerrain({
                     source: TERRAIN_SOURCE,
                     exaggeration: TERRAIN_EXAGGERATION
@@ -316,6 +318,51 @@
             duration: 600,
             essential: true
         });
+    }
+
+    function setRelief(enabled) {
+        reliefEnabled = !!enabled;
+        if (!map || !isReady) return;
+        if (map.getLayer(HILLSHADE_LAYER)) {
+            map.setLayoutProperty(
+                HILLSHADE_LAYER,
+                'visibility',
+                reliefEnabled ? 'visible' : 'none'
+            );
+        }
+        try {
+            if (is3D && reliefEnabled) {
+                map.setTerrain({
+                    source: TERRAIN_SOURCE,
+                    exaggeration: TERRAIN_EXAGGERATION
+                });
+                stabilizeTerrainElevationLookup();
+            } else {
+                map.setTerrain(null);
+            }
+        } catch (error) {
+            console.warn('No se pudo cambiar el relieve 3D', error);
+        }
+    }
+
+    function applyBuildingVisibility() {
+        if (!map || !isReady) return;
+        var layers = (map.getStyle() && map.getStyle().layers) || [];
+        for (var i = 0; i < layers.length; i++) {
+            var layer = layers[i];
+            if (layer.type !== 'fill-extrusion') continue;
+            var hideByRoute = hiddenExtrusionLayers.indexOf(layer.id) !== -1;
+            map.setLayoutProperty(
+                layer.id,
+                'visibility',
+                !buildingsEnabled || hideByRoute ? 'none' : 'visible'
+            );
+        }
+    }
+
+    function setBuildings(enabled) {
+        buildingsEnabled = !!enabled;
+        applyBuildingVisibility();
     }
 
     function resetNorth() {
@@ -547,7 +594,15 @@
             );
         }
 
-        if (is3D) {
+        if (map.getLayer(HILLSHADE_LAYER)) {
+            map.setLayoutProperty(
+                HILLSHADE_LAYER,
+                'visibility',
+                reliefEnabled ? 'visible' : 'none'
+            );
+        }
+
+        if (is3D && reliefEnabled) {
             map.setTerrain({
                 source: TERRAIN_SOURCE,
                 exaggeration: TERRAIN_EXAGGERATION
@@ -645,29 +700,21 @@
     // Los edificios extruidos se dibujan en la pasada 3D por encima de la ruta
     // y la ocultan en calles densas. Los ocultamos mientras haya una ruta.
     function hideExtrusionLayers() {
-        if (!map || !isReady || hiddenExtrusionLayers.length > 0) return;
+        if (!map || !isReady) return;
         var layers = (map.getStyle() && map.getStyle().layers) || [];
         for (var i = 0; i < layers.length; i++) {
             var layer = layers[i];
             if (layer.type !== 'fill-extrusion') continue;
-            if (map.getLayoutProperty(layer.id, 'visibility') === 'none') continue;
-            hiddenExtrusionLayers.push(layer.id);
-            map.setLayoutProperty(layer.id, 'visibility', 'none');
+            if (hiddenExtrusionLayers.indexOf(layer.id) === -1) {
+                hiddenExtrusionLayers.push(layer.id);
+            }
         }
+        applyBuildingVisibility();
     }
 
     function restoreExtrusionLayers() {
-        if (!map) {
-            hiddenExtrusionLayers = [];
-            return;
-        }
-        for (var i = 0; i < hiddenExtrusionLayers.length; i++) {
-            var layerId = hiddenExtrusionLayers[i];
-            if (map.getLayer(layerId)) {
-                map.setLayoutProperty(layerId, 'visibility', 'visible');
-            }
-        }
         hiddenExtrusionLayers = [];
+        applyBuildingVisibility();
     }
 
     function ensureRouteLayers() {
@@ -900,6 +947,7 @@
             updateZoneCircleGeometry();
         }
         ensureWorldOverlay();
+        applyBuildingVisibility();
     }
 
     function setOfflineMode(enabled) {
@@ -1382,6 +1430,8 @@
     window.NvGps = {
         setLocation: setLocation,
         set3D: set3D,
+        setBuildings: setBuildings,
+        setRelief: setRelief,
         followUser: followUser,
         resetNorth: resetNorth,
         setFollow: setFollow,

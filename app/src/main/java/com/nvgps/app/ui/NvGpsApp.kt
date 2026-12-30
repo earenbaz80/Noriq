@@ -18,6 +18,7 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.webkit.ConsoleMessage
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
@@ -110,9 +111,11 @@ import com.nvgps.app.navigation.NavigationApi
 import com.nvgps.app.navigation.NavigationGuidance
 import com.nvgps.app.navigation.NavigationSession
 import com.nvgps.app.navigation.PlaceResult
+import com.nvgps.app.navigation.RouteOptions
 import com.nvgps.app.navigation.RouteResult
 import com.nvgps.app.navigation.TripStats
 import com.nvgps.app.navigation.VoiceGuidance
+import com.nvgps.app.navigation.VoicePhase
 import com.nvgps.app.navigation.haversineMeters
 import com.nvgps.app.offline.OfflineArea
 import com.nvgps.app.offline.OfflineAreaKind
@@ -187,6 +190,17 @@ fun NvGpsApp(
     var voiceEnabled by remember { mutableStateOf(settingsStore.voiceEnabled) }
     var dashcamEnabled by remember { mutableStateOf(settingsStore.dashcamEnabled) }
     var dashcamRecording by remember { mutableStateOf(false) }
+    var keepScreenOn by remember { mutableStateOf(settingsStore.keepScreenOn) }
+    var buildings3D by remember { mutableStateOf(settingsStore.buildings3D) }
+    var reliefEnabled by remember { mutableStateOf(settingsStore.reliefEnabled) }
+    var radarWarnings by remember { mutableStateOf(settingsStore.radarWarnings) }
+    var laneWarnings by remember { mutableStateOf(settingsStore.laneWarnings) }
+    var autoReroute by remember { mutableStateOf(settingsStore.autoReroute) }
+    var avoidTolls by remember { mutableStateOf(settingsStore.avoidTolls) }
+    var avoidHighways by remember { mutableStateOf(settingsStore.avoidHighways) }
+    var avoidFerries by remember { mutableStateOf(settingsStore.avoidFerries) }
+    var timeFormat24h by remember { mutableStateOf(settingsStore.timeFormat24h) }
+    var unitsMode by remember { mutableStateOf(settingsStore.unitsMode) }
     val isOnline = rememberIsOnline()
     var offlineZones by remember { mutableStateOf(offlineStore.loadZones()) }
     var forceOffline by remember {
@@ -245,6 +259,7 @@ fun NvGpsApp(
     var pendingGpxExport by remember { mutableStateOf<String?>(null) }
 
     val isNavigating = navigationSession != null
+    val useMetric = AppSettings.useMetric(unitsMode, countryRules?.metric)
     val previewActive = destination != null && !isNavigating
     val offlineOverlayActive = offlinePanelOpen || zoneSelecting || placePickerOpen ||
         downloadState is OfflineDownloadUiState.WaitingForWifi ||
@@ -285,6 +300,18 @@ fun NvGpsApp(
     val dashcam = remember { DashcamRecorder(context.applicationContext) }
     DisposableEffect(dashcam) {
         onDispose { dashcam.release() }
+    }
+
+    DisposableEffect(isNavigating, keepScreenOn, activity) {
+        val window = activity?.window
+        if (window != null && isNavigating && keepScreenOn) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        onDispose {
+            if (window != null) {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
+        }
     }
 
     DisposableEffect(lifecycleOwner) {
@@ -508,6 +535,11 @@ fun NvGpsApp(
             fromLongitude = fromLongitude,
             toLatitude = target.latitude,
             toLongitude = target.longitude,
+            options = RouteOptions(
+                avoidTolls = avoidTolls,
+                avoidHighways = avoidHighways,
+                avoidFerries = avoidFerries,
+            ),
         ) { result ->
             if (requestId == routeRequestId) {
                 result.onSuccess { computed ->
@@ -559,6 +591,7 @@ fun NvGpsApp(
     }
 
     fun maybeReroute(session: NavigationSession, location: UserLocation, force: Boolean = false) {
+        if (!autoReroute) return
         if (navigationSession !== session || isRerouting) return
         val target = destination ?: return
         val now = SystemClock.elapsedRealtime()
@@ -1197,7 +1230,11 @@ fun NvGpsApp(
         } else {
             session.update(location.latitude, location.longitude, location.accuracy)
         }
-        guidance = update.guidance
+        guidance = update.guidance.copy(
+            radarDistanceMeters = if (radarWarnings) update.guidance.radarDistanceMeters else null,
+            radarSpeedLimitKmh = if (radarWarnings) update.guidance.radarSpeedLimitKmh else null,
+            laneHint = if (laneWarnings) update.guidance.laneHint else null,
+        )
         val previousFix = lastStatsPosition
         val distanceSinceFix = previousFix?.let { fix ->
             haversineMeters(fix, LatLng(location.latitude, location.longitude))
@@ -1209,7 +1246,10 @@ fun NvGpsApp(
         )
         lastStatsPosition = LatLng(location.latitude, location.longitude)
         update.announcements.forEach { announcement ->
-            if (voiceEnabled) voice.speak(announcement.text, flush = announcement.flush)
+            if (!voiceEnabled) return@forEach
+            if (!radarWarnings && announcement.phase == VoicePhase.RADAR) return@forEach
+            if (!laneWarnings && announcement.phase == VoicePhase.LANE) return@forEach
+            voice.speak(announcement.text, flush = announcement.flush)
         }
         val script = "window.NvGps && window.NvGps.setLocation(" +
             "${location.latitude}," +
@@ -1219,7 +1259,7 @@ fun NvGpsApp(
             "${location.bearing}," +
             "${update.guidance.routeBearing});"
         webView?.evaluateJavascript(script, null)
-        if (update.guidance.offRoute && !update.guidance.arrived) {
+        if (update.guidance.offRoute && !update.guidance.arrived && autoReroute) {
             maybeReroute(session, location)
         }
     }
@@ -1255,6 +1295,24 @@ fun NvGpsApp(
         }
     }
 
+    LaunchedEffect(buildings3D, mapReady, webView) {
+        if (mapReady && mapError == null) {
+            webView?.evaluateJavascript(
+                "window.NvGps && window.NvGps.setBuildings($buildings3D);",
+                null,
+            )
+        }
+    }
+
+    LaunchedEffect(reliefEnabled, mapReady, webView) {
+        if (mapReady && mapError == null) {
+            webView?.evaluateJavascript(
+                "window.NvGps && window.NvGps.setRelief($reliefEnabled);",
+                null,
+            )
+        }
+    }
+
     val downloadOutcome = OfflineDownloadManager.outcome
     LaunchedEffect(downloadOutcome?.id) {
         val outcome = downloadOutcome ?: return@LaunchedEffect
@@ -1281,7 +1339,7 @@ fun NvGpsApp(
         OfflineDownloadManager.consumeOutcome(outcome.id)
     }
 
-    LaunchedEffect(navigationSession, guidance, destinationName) {
+    LaunchedEffect(navigationSession, guidance, destinationName, timeFormat24h) {
         val session = navigationSession
         val current = guidance
         if (session == null || current == null) {
@@ -1299,7 +1357,7 @@ fun NvGpsApp(
                 destinationName,
                 "${formatDistanceMeters(current.remainingDistanceMeters)} · " +
                     formatDuration(current.remainingDurationSeconds),
-                formatEta(current.remainingDurationSeconds),
+                formatEta(current.remainingDurationSeconds, timeFormat24h),
             )
         }
     }
@@ -1365,8 +1423,9 @@ fun NvGpsApp(
                         rerouteMessage = rerouteMessage,
                         following = isFollowing,
                         onBackToRoute = recenter,
-                        country = countryRules,
+                        metric = useMetric,
                         tripStats = tripStats,
+                        use24h = timeFormat24h,
                     )
                 } else if (showTopHeader) {
                     Row(
@@ -1635,6 +1694,61 @@ fun NvGpsApp(
                             else -> cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
                         }
                     },
+                    buildings3D = buildings3D,
+                    onBuildings3DChange = { enabled ->
+                        buildings3D = enabled
+                        settingsStore.buildings3D = enabled
+                    },
+                    reliefEnabled = reliefEnabled,
+                    onReliefChange = { enabled ->
+                        reliefEnabled = enabled
+                        settingsStore.reliefEnabled = enabled
+                    },
+                    radarWarnings = radarWarnings,
+                    onRadarWarningsChange = { enabled ->
+                        radarWarnings = enabled
+                        settingsStore.radarWarnings = enabled
+                    },
+                    laneWarnings = laneWarnings,
+                    onLaneWarningsChange = { enabled ->
+                        laneWarnings = enabled
+                        settingsStore.laneWarnings = enabled
+                    },
+                    autoReroute = autoReroute,
+                    onAutoRerouteChange = { enabled ->
+                        autoReroute = enabled
+                        settingsStore.autoReroute = enabled
+                    },
+                    keepScreenOn = keepScreenOn,
+                    onKeepScreenOnChange = { enabled ->
+                        keepScreenOn = enabled
+                        settingsStore.keepScreenOn = enabled
+                    },
+                    avoidTolls = avoidTolls,
+                    onAvoidTollsChange = { enabled ->
+                        avoidTolls = enabled
+                        settingsStore.avoidTolls = enabled
+                    },
+                    avoidHighways = avoidHighways,
+                    onAvoidHighwaysChange = { enabled ->
+                        avoidHighways = enabled
+                        settingsStore.avoidHighways = enabled
+                    },
+                    avoidFerries = avoidFerries,
+                    onAvoidFerriesChange = { enabled ->
+                        avoidFerries = enabled
+                        settingsStore.avoidFerries = enabled
+                    },
+                    unitsMode = unitsMode,
+                    onUnitsModeChange = { mode ->
+                        unitsMode = AppSettings.normalizeUnits(mode)
+                        settingsStore.unitsMode = unitsMode
+                    },
+                    timeFormat24h = timeFormat24h,
+                    onTimeFormat24hChange = { enabled ->
+                        timeFormat24h = enabled
+                        settingsStore.timeFormat24h = enabled
+                    },
                     onLanguageSelect = { selected -> onLanguageChange(selected) },
                     onOpenOfflineMaps = {
                         settingsOpen = false
@@ -1688,6 +1802,8 @@ fun NvGpsApp(
                         onStart = { startNavigation() },
                         onCancel = { cancelRoute() },
                         country = countryRules,
+                        metric = useMetric,
+                        use24h = timeFormat24h,
                         onExportGpx = {
                             pendingGpxExport = GpxCodec.exportGpx(currentRoute, destinationName)
                             gpxExportLauncher.launch(suggestedGpxFileName(destinationName))
@@ -1767,7 +1883,7 @@ fun NvGpsApp(
             HudOverlay(
                 speedKmh = ((userLocation?.speed ?: 0f).coerceAtLeast(0f)) * 3.6f,
                 speedLimitKmh = guidance?.speedLimitKmh,
-                metric = countryRules?.metric ?: true,
+                metric = useMetric,
                 guidance = guidance,
                 destinationName = destinationName,
                 stats = tripStats,

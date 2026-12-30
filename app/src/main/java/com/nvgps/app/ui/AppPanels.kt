@@ -256,12 +256,133 @@ private fun LanguageOptions(
 }
 
 @Composable
+private fun SettingsSectionTitle(title: String) {
+    Text(
+        text = title,
+        color = RetroInk,
+        fontSize = 14.sp,
+        fontWeight = FontWeight.Bold,
+        modifier = Modifier.padding(top = 14.dp, bottom = 6.dp),
+    )
+}
+
+@Composable
+private fun SettingSwitchRow(
+    title: String,
+    body: String? = null,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 8.dp)
+            .background(RetroSoft)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                color = RetroInk,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            if (body != null) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = body,
+                    color = RetroMuted,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                )
+            }
+        }
+        Spacer(Modifier.width(10.dp))
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            modifier = Modifier.pressSink(),
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = RetroOnAccent,
+                checkedTrackColor = RetroTeal,
+                uncheckedThumbColor = RetroMuted,
+                uncheckedTrackColor = RetroBorder,
+            ),
+        )
+    }
+}
+
+@Composable
+private fun UnitsOptions(
+    mode: String,
+    onSelect: (String) -> Unit,
+) {
+    val options = listOf(
+        AppSettings.UNITS_AUTO to stringResource(R.string.units_auto),
+        AppSettings.UNITS_METRIC to stringResource(R.string.units_metric),
+        AppSettings.UNITS_IMPERIAL to stringResource(R.string.units_imperial),
+    )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        options.forEach { (value, label) ->
+            val selected = AppSettings.normalizeUnits(mode) == value
+            Surface(
+                onClick = { onSelect(value) },
+                shape = PanelShape,
+                color = if (selected) RetroTeal else RetroSoft,
+                contentColor = if (selected) RetroOnAccent else RetroInk,
+                shadowElevation = 4.dp,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(42.dp)
+                    .pressSink(),
+            ) {
+                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Text(
+                        text = label,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.sp,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 fun SettingsPanel(
     language: String,
     voiceEnabled: Boolean,
     onVoiceChange: (Boolean) -> Unit,
     dashcamEnabled: Boolean,
     onDashcamChange: (Boolean) -> Unit,
+    buildings3D: Boolean,
+    onBuildings3DChange: (Boolean) -> Unit,
+    reliefEnabled: Boolean,
+    onReliefChange: (Boolean) -> Unit,
+    radarWarnings: Boolean,
+    onRadarWarningsChange: (Boolean) -> Unit,
+    laneWarnings: Boolean,
+    onLaneWarningsChange: (Boolean) -> Unit,
+    autoReroute: Boolean,
+    onAutoRerouteChange: (Boolean) -> Unit,
+    keepScreenOn: Boolean,
+    onKeepScreenOnChange: (Boolean) -> Unit,
+    avoidTolls: Boolean,
+    onAvoidTollsChange: (Boolean) -> Unit,
+    avoidHighways: Boolean,
+    onAvoidHighwaysChange: (Boolean) -> Unit,
+    avoidFerries: Boolean,
+    onAvoidFerriesChange: (Boolean) -> Unit,
+    unitsMode: String,
+    onUnitsModeChange: (String) -> Unit,
+    timeFormat24h: Boolean,
+    onTimeFormat24hChange: (Boolean) -> Unit,
     onLanguageSelect: (String) -> Unit,
     onOpenOfflineMaps: () -> Unit,
     onClose: () -> Unit,
@@ -283,79 +404,112 @@ fun SettingsPanel(
                 title = stringResource(R.string.settings_title),
                 onClose = onClose,
             )
-            Spacer(Modifier.height(12.dp))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(RetroSoft)
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.settings_voice_title),
-                        color = RetroInk,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = stringResource(R.string.settings_voice_body),
-                        color = RetroMuted,
-                        fontSize = 12.sp,
-                        lineHeight = 16.sp,
-                    )
-                }
-                Spacer(Modifier.width(10.dp))
-                Switch(
-                    checked = voiceEnabled,
-                    onCheckedChange = onVoiceChange,
-                    modifier = Modifier.pressSink(),
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = RetroOnAccent,
-                        checkedTrackColor = RetroTeal,
-                        uncheckedThumbColor = RetroMuted,
-                        uncheckedTrackColor = RetroBorder,
-                    ),
-                )
-            }
-            Spacer(Modifier.height(10.dp))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(RetroSoft)
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.settings_dashcam_title),
-                        color = RetroInk,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = stringResource(R.string.settings_dashcam_body),
-                        color = RetroMuted,
-                        fontSize = 12.sp,
-                        lineHeight = 16.sp,
-                    )
-                }
-                Spacer(Modifier.width(10.dp))
-                Switch(
-                    checked = dashcamEnabled,
-                    onCheckedChange = onDashcamChange,
-                    modifier = Modifier.pressSink(),
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = RetroOnAccent,
-                        checkedTrackColor = RetroTeal,
-                        uncheckedThumbColor = RetroMuted,
-                        uncheckedTrackColor = RetroBorder,
-                    ),
-                )
-            }
-            Spacer(Modifier.height(10.dp))
+
+            SettingsSectionTitle(stringResource(R.string.settings_section_navigation))
+            SettingSwitchRow(
+                title = stringResource(R.string.settings_voice_title),
+                body = stringResource(R.string.settings_voice_body),
+                checked = voiceEnabled,
+                onCheckedChange = onVoiceChange,
+            )
+            SettingSwitchRow(
+                title = stringResource(R.string.settings_radar_title),
+                body = stringResource(R.string.settings_radar_body),
+                checked = radarWarnings,
+                onCheckedChange = onRadarWarningsChange,
+            )
+            SettingSwitchRow(
+                title = stringResource(R.string.settings_lane_title),
+                body = stringResource(R.string.settings_lane_body),
+                checked = laneWarnings,
+                onCheckedChange = onLaneWarningsChange,
+            )
+            SettingSwitchRow(
+                title = stringResource(R.string.settings_auto_reroute_title),
+                body = stringResource(R.string.settings_auto_reroute_body),
+                checked = autoReroute,
+                onCheckedChange = onAutoRerouteChange,
+            )
+            SettingSwitchRow(
+                title = stringResource(R.string.settings_keep_screen_title),
+                body = stringResource(R.string.settings_keep_screen_body),
+                checked = keepScreenOn,
+                onCheckedChange = onKeepScreenOnChange,
+            )
+
+            SettingsSectionTitle(stringResource(R.string.settings_section_map))
+            SettingSwitchRow(
+                title = stringResource(R.string.settings_buildings_title),
+                body = stringResource(R.string.settings_buildings_body),
+                checked = buildings3D,
+                onCheckedChange = onBuildings3DChange,
+            )
+            SettingSwitchRow(
+                title = stringResource(R.string.settings_relief_title),
+                body = stringResource(R.string.settings_relief_body),
+                checked = reliefEnabled,
+                onCheckedChange = onReliefChange,
+            )
+
+            SettingsSectionTitle(stringResource(R.string.settings_section_route))
+            Text(
+                text = stringResource(R.string.settings_route_note),
+                color = RetroMuted,
+                fontSize = 11.sp,
+                lineHeight = 15.sp,
+                modifier = Modifier.padding(bottom = 8.dp),
+            )
+            SettingSwitchRow(
+                title = stringResource(R.string.settings_avoid_tolls_title),
+                checked = avoidTolls,
+                onCheckedChange = onAvoidTollsChange,
+            )
+            SettingSwitchRow(
+                title = stringResource(R.string.settings_avoid_highways_title),
+                checked = avoidHighways,
+                onCheckedChange = onAvoidHighwaysChange,
+            )
+            SettingSwitchRow(
+                title = stringResource(R.string.settings_avoid_ferries_title),
+                checked = avoidFerries,
+                onCheckedChange = onAvoidFerriesChange,
+            )
+
+            SettingsSectionTitle(stringResource(R.string.settings_section_units))
+            Text(
+                text = stringResource(R.string.settings_units_title),
+                color = RetroInk,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = stringResource(R.string.settings_units_body),
+                color = RetroMuted,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+            )
+            Spacer(Modifier.height(8.dp))
+            UnitsOptions(
+                mode = unitsMode,
+                onSelect = onUnitsModeChange,
+            )
+            SettingSwitchRow(
+                title = stringResource(R.string.settings_time24_title),
+                body = stringResource(R.string.settings_time24_body),
+                checked = timeFormat24h,
+                onCheckedChange = onTimeFormat24hChange,
+            )
+
+            SettingsSectionTitle(stringResource(R.string.settings_section_video))
+            SettingSwitchRow(
+                title = stringResource(R.string.settings_dashcam_title),
+                body = stringResource(R.string.settings_dashcam_body),
+                checked = dashcamEnabled,
+                onCheckedChange = onDashcamChange,
+            )
+
+            SettingsSectionTitle(stringResource(R.string.offline_title))
             Surface(
                 shape = PanelShape,
                 color = RetroSoft,
@@ -407,6 +561,7 @@ fun SettingsPanel(
                     )
                 }
             }
+
             Spacer(Modifier.height(14.dp))
             Text(
                 text = stringResource(R.string.settings_language_title),
