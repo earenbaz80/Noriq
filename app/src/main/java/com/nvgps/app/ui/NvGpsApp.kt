@@ -1298,11 +1298,8 @@ fun NvGpsApp(
         }
     }
 
-    LaunchedEffect(offlineZones, offlineStore) {
-        OfflineOsmBackfill.refresh(offlineStore)
-    }
-
     LaunchedEffect(isOnline, isOnWifi, offlineZones, wifiOnly, offlinePanelOpen) {
+        OfflineOsmBackfill.refresh(offlineStore)
         if (!isOnline || offlineZones.isEmpty()) return@LaunchedEffect
         if (wifiOnly && !isOnWifi) return@LaunchedEffect
         OfflineOsmBackfill.start(offlineStore)

@@ -30,33 +30,25 @@ object OfflineOsmBackfill {
 
     /** Actualiza el estado según los archivos guardados, sin iniciar consultas. */
     fun refresh(store: OfflineStore) {
-        val current = statuses
-        val active = running.get()
-        val next = LinkedHashMap<String, OfflineOsmStatus>()
-        for (zone in store.loadZones()) {
-            next[zone.id] = when {
-                store.hasOsmRecord(zone.id) -> OfflineOsmStatus.UPDATED
-                active && current[zone.id] == OfflineOsmStatus.UPDATING -> OfflineOsmStatus.UPDATING
-                else -> OfflineOsmStatus.PENDING
-            }
+        val updating = if (running.get()) {
+            statuses.filterValues { it == OfflineOsmStatus.UPDATING }.keys
+        } else {
+            emptySet()
         }
-        statuses = next
+        statuses = statusMap(store.loadZones(), store::hasOsmRecord, updating)
     }
 
     /** Inicia la actualización en segundo plano; ignora llamadas si ya está en curso. */
     fun start(store: OfflineStore) {
         if (!running.compareAndSet(false, true)) return
         val zones = store.loadZones()
-        val missing = zones.filterNot { store.hasOsmRecord(it.id) }
-        val next = LinkedHashMap<String, OfflineOsmStatus>(zones.size)
-        for (zone in zones) {
-            next[zone.id] = if (store.hasOsmRecord(zone.id)) {
-                OfflineOsmStatus.UPDATED
-            } else {
-                OfflineOsmStatus.UPDATING
-            }
-        }
+        val next = statusMap(
+            zones = zones,
+            hasOsmRecord = store::hasOsmRecord,
+            updatingIds = zones.mapTo(HashSet()) { it.id },
+        )
         statuses = next
+        val missing = zones.filter { next[it.id] == OfflineOsmStatus.UPDATING }
         if (missing.isEmpty()) {
             running.set(false)
             return
@@ -65,16 +57,10 @@ object OfflineOsmBackfill {
             try {
                 sync(
                     zones = missing,
-                    hasOsmRecord = store::hasOsmRecord,
                     fetch = { zone -> OfflineOsmFetcher.fetch(zone.toArea()) },
                     save = { zone, data -> store.saveOsmData(zone.id, data) },
                     markEmpty = { zone -> store.markOsmChecked(zone.id) },
-                    onZoneFinished = { zone, success ->
-                        val status = if (success) {
-                            OfflineOsmStatus.UPDATED
-                        } else {
-                            OfflineOsmStatus.PENDING
-                        }
+                    onZoneFinished = { zone, status ->
                         mainHandler.post { setStatus(zone.id, status) }
                     },
                 )
@@ -93,24 +79,37 @@ object OfflineOsmBackfill {
         statuses = next
     }
 
+    internal fun statusMap(
+        zones: List<OfflineZone>,
+        hasOsmRecord: (String) -> Boolean,
+        updatingIds: Set<String>,
+    ): Map<String, OfflineOsmStatus> {
+        val result = LinkedHashMap<String, OfflineOsmStatus>(zones.size)
+        for (zone in zones) {
+            result[zone.id] = when {
+                hasOsmRecord(zone.id) -> OfflineOsmStatus.UPDATED
+                zone.id in updatingIds -> OfflineOsmStatus.UPDATING
+                else -> OfflineOsmStatus.PENDING
+            }
+        }
+        return result
+    }
+
     /**
      * Recorre las zonas sin registro OSM. Las que fallan por red se dejan sin
-     * marcar para reintentarlas después. Devuelve los IDs actualizados.
+     * marcar para reintentarlas después y se informan como pendientes.
      */
     internal fun sync(
         zones: List<OfflineZone>,
-        hasOsmRecord: (String) -> Boolean,
         fetch: (OfflineZone) -> OfflineOsmData?,
         save: (OfflineZone, OfflineOsmData) -> Unit,
         markEmpty: (OfflineZone) -> Unit,
-        onZoneFinished: (OfflineZone, Boolean) -> Unit = { _, _ -> },
-    ): List<String> {
-        val updated = ArrayList<String>()
+        onZoneFinished: (OfflineZone, OfflineOsmStatus) -> Unit,
+    ) {
         for (zone in zones) {
-            if (hasOsmRecord(zone.id)) continue
             val data = fetch(zone)
             if (data == null) {
-                onZoneFinished(zone, false)
+                onZoneFinished(zone, OfflineOsmStatus.PENDING)
                 continue
             }
             if (data.isEmpty) {
@@ -118,9 +117,7 @@ object OfflineOsmBackfill {
             } else {
                 save(zone, data)
             }
-            updated.add(zone.id)
-            onZoneFinished(zone, true)
+            onZoneFinished(zone, OfflineOsmStatus.UPDATED)
         }
-        return updated
     }
 }

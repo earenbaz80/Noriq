@@ -586,33 +586,29 @@ private fun OfflineZoneRow(
 
 @Composable
 private fun OfflineOsmStatusLine(status: OfflineOsmStatus) {
-    when (status) {
-        OfflineOsmStatus.UPDATING -> Row(verticalAlignment = Alignment.CenterVertically) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        if (status == OfflineOsmStatus.UPDATING) {
             CircularProgressIndicator(
                 color = OfflineUiBlue,
                 strokeWidth = 1.6.dp,
                 modifier = Modifier.size(11.dp),
             )
             Spacer(Modifier.width(5.dp))
-            Text(
-                text = stringResource(R.string.offline_osm_updating),
-                fontSize = 10.5.sp,
-                color = OfflineUiBlue,
-                fontWeight = FontWeight.Medium,
-            )
         }
-
-        OfflineOsmStatus.UPDATED -> Text(
-            text = stringResource(R.string.offline_osm_updated),
+        Text(
+            text = stringResource(
+                when (status) {
+                    OfflineOsmStatus.UPDATING -> R.string.offline_osm_updating
+                    OfflineOsmStatus.UPDATED -> R.string.offline_osm_updated
+                    OfflineOsmStatus.PENDING -> R.string.offline_osm_pending
+                },
+            ),
             fontSize = 10.5.sp,
-            color = RetroSuccess,
-            fontWeight = FontWeight.Medium,
-        )
-
-        OfflineOsmStatus.PENDING -> Text(
-            text = stringResource(R.string.offline_osm_pending),
-            fontSize = 10.5.sp,
-            color = OfflineUiTextSecondary,
+            color = when (status) {
+                OfflineOsmStatus.UPDATING -> OfflineUiBlue
+                OfflineOsmStatus.UPDATED -> RetroSuccess
+                OfflineOsmStatus.PENDING -> OfflineUiTextSecondary
+            },
             fontWeight = FontWeight.Medium,
         )
     }

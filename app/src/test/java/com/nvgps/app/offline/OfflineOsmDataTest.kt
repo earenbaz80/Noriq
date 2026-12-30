@@ -12,7 +12,6 @@ import com.nvgps.app.navigation.RouteStep
 import com.nvgps.app.navigation.SpeedCamera
 import com.nvgps.app.navigation.haversineMeters
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -223,89 +222,73 @@ class OfflineOsmDataTest {
     }
 
     @Test
-    fun backfillsLegacyZonesWithoutOsmRecord() {
+    fun backfillsLegacyZonesAndReportsUpdatedStatus() {
         val legacy = zone("legacy")
-        val current = zone("current")
-        val records = mutableSetOf("current")
         val saved = mutableListOf<Pair<String, OfflineOsmData>>()
         val checked = mutableListOf<String>()
+        val finished = mutableListOf<Pair<String, OfflineOsmStatus>>()
         val osmData = OfflineOsmData(
             ways = listOf(OfflineSpeedWay(7L, listOf(start, mid), 50, 50)),
             cameras = listOf(SpeedCamera(99L, mid.latitude, mid.longitude, "Radar", 50)),
         )
 
-        val updated = OfflineOsmBackfill.sync(
-            zones = listOf(legacy, current),
-            hasOsmRecord = { it in records },
+        OfflineOsmBackfill.sync(
+            zones = listOf(legacy),
             fetch = { zone ->
                 assertEquals("legacy", zone.id)
                 osmData
             },
-            save = { zone, data ->
-                records.add(zone.id)
-                saved.add(zone.id to data)
-            },
-            markEmpty = { zone ->
-                records.add(zone.id)
-                checked.add(zone.id)
-            },
+            save = { zone, data -> saved.add(zone.id to data) },
+            markEmpty = { zone -> checked.add(zone.id) },
+            onZoneFinished = { zone, status -> finished.add(zone.id to status) },
         )
 
-        assertEquals(listOf("legacy"), updated)
         assertEquals(listOf("legacy" to osmData), saved)
         assertTrue(checked.isEmpty())
+        assertEquals(listOf("legacy" to OfflineOsmStatus.UPDATED), finished)
     }
 
     @Test
-    fun backfillMarksEmptyZonesAndRetriesFailuresLater() {
+    fun backfillMarksEmptyZonesAndReportsFailedOnesPending() {
         val empty = zone("empty")
         val failing = zone("failing")
-        val records = mutableSetOf<String>()
         val saved = mutableListOf<String>()
         val checked = mutableListOf<String>()
+        val finished = mutableListOf<Pair<String, OfflineOsmStatus>>()
 
-        val updated = OfflineOsmBackfill.sync(
+        OfflineOsmBackfill.sync(
             zones = listOf(empty, failing),
-            hasOsmRecord = { it in records },
             fetch = { zone ->
                 if (zone.id == "empty") OfflineOsmData() else null
             },
-            save = { zone, _ ->
-                records.add(zone.id)
-                saved.add(zone.id)
-            },
-            markEmpty = { zone ->
-                records.add(zone.id)
-                checked.add(zone.id)
-            },
+            save = { zone, _ -> saved.add(zone.id) },
+            markEmpty = { zone -> checked.add(zone.id) },
+            onZoneFinished = { zone, status -> finished.add(zone.id to status) },
         )
 
-        assertEquals(listOf("empty"), updated)
         assertEquals(listOf("empty"), checked)
         assertTrue(saved.isEmpty())
-        assertTrue("empty" in records)
-        assertFalse("failing" in records)
+        assertEquals(
+            listOf("empty" to OfflineOsmStatus.UPDATED, "failing" to OfflineOsmStatus.PENDING),
+            finished,
+        )
     }
 
     @Test
-    fun backfillReportsFinishedZonesForStatusUpdates() {
-        val ok = zone("ok")
-        val failed = zone("failed")
-        val finished = mutableListOf<Pair<String, Boolean>>()
-        val data = OfflineOsmData(
-            ways = listOf(OfflineSpeedWay(7L, listOf(start, mid), 50, 50)),
+    fun statusMapMarksZonesUpdatedUpdatingOrPending() {
+        val legacy = zone("legacy")
+        val current = zone("current")
+        val pending = zone("pending")
+
+        val statuses = OfflineOsmBackfill.statusMap(
+            zones = listOf(legacy, current, pending),
+            hasOsmRecord = { it == "current" },
+            updatingIds = setOf("legacy"),
         )
 
-        OfflineOsmBackfill.sync(
-            zones = listOf(ok, failed),
-            hasOsmRecord = { false },
-            fetch = { zone -> if (zone.id == "ok") data else null },
-            save = { _, _ -> },
-            markEmpty = { _ -> },
-            onZoneFinished = { zone, success -> finished.add(zone.id to success) },
-        )
-
-        assertEquals(listOf("ok" to true, "failed" to false), finished)
+        assertEquals(OfflineOsmStatus.UPDATING, statuses["legacy"])
+        assertEquals(OfflineOsmStatus.UPDATED, statuses["current"])
+        assertEquals(OfflineOsmStatus.PENDING, statuses["pending"])
     }
 
     @Test
