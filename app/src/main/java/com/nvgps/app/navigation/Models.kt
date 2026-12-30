@@ -147,6 +147,11 @@ enum class VehicleProfile(
     }
 }
 
+/** Indica si la ruta ya tiene algún límite de velocidad aplicado (OSM local o en línea). */
+fun RouteResult.hasSpeedLimits(): Boolean =
+    speedLimitSigns.any { it.speedLimitKmh > 0 } ||
+        steps.any { step -> step.speedLimitKmh?.let { it > 0 } == true }
+
 /** En bicicleta o a pie no aplican radares, avisos de carril ni límites de velocidad. */
 fun RouteResult.forVehicleProfile(profile: VehicleProfile): RouteResult {
     if (profile.motorized) return this

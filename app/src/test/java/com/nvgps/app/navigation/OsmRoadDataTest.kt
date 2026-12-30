@@ -420,6 +420,32 @@ class OsmRoadDataTest {
     }
 
     @Test
+    fun buildsLightLimitsQueryOnlyForSpeedLimits() {
+        val query = OsmRoadData.buildLimitsQuery(route())
+        assertNotNull(query)
+        assertTrue(query!!.contains("[out:json][timeout:5]"))
+        assertTrue(query.contains("way[\"highway\"][\"maxspeed\"]"))
+        assertFalse(query.contains("turn:lanes"))
+        assertFalse(query.contains("speed_camera"))
+        assertFalse(query.contains("traffic_signals"))
+        assertFalse(query.contains("average_speed"))
+    }
+
+    @Test
+    fun buildsHeavyDetailsQueryWithoutLimits() {
+        val query = OsmRoadData.buildDetailsQuery(route())
+        assertNotNull(query)
+        assertTrue(query!!.contains("[out:json][timeout:8]"))
+        assertTrue(query.contains("way[\"highway\"][\"turn:lanes\"]"))
+        assertTrue(query.contains("way[\"highway\"][\"destination\"]"))
+        assertTrue(query.contains("node[\"highway\"=\"speed_camera\"]"))
+        assertTrue(query.contains("node[\"highway\"=\"traffic_signals\"]"))
+        assertTrue(query.contains("way[\"enforcement\"=\"average_speed\"]"))
+        assertFalse(query.contains("way[\"highway\"][\"maxspeed\"]"))
+        assertFalse(query.contains("around:"))
+    }
+
+    @Test
     fun parsesCameraTypesFromOsmTags() {
         assertEquals(
             SpeedCameraType.FIXED,

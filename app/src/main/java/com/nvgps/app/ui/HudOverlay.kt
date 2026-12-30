@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.sp
 import com.nvgps.app.R
 import com.nvgps.app.navigation.LaneGuide
 import com.nvgps.app.navigation.NavigationGuidance
+import com.nvgps.app.navigation.OsmLimitsState
 import com.nvgps.app.navigation.TripStats
 import com.nvgps.app.ui.theme.RetroCream
 import com.nvgps.app.ui.theme.RetroInk
@@ -55,6 +56,7 @@ fun HudOverlay(
     destinationName: String,
     stats: TripStats,
     use24h: Boolean = true,
+    limitsState: OsmLimitsState? = null,
     onExit: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -246,6 +248,22 @@ fun HudOverlay(
                     fontSize = 14.sp,
                     maxLines = 1,
                 )
+                limitsState?.takeIf { it != OsmLimitsState.AVAILABLE }?.let { state ->
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = stringResource(
+                            if (state == OsmLimitsState.LOADING) {
+                                R.string.route_osm_limits_loading
+                            } else {
+                                R.string.route_osm_limits_unavailable
+                            },
+                        ),
+                        color = RetroMustard,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                    )
+                }
             }
         }
 

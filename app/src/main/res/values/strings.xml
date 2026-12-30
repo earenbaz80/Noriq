@@ -46,6 +46,8 @@
     <string name="route_cancel">Cancelar</string>
     <string name="route_eta">Llegada %1$s</string>
     <string name="route_radars">%1$d avisos de radar OSM en la ruta</string>
+    <string name="route_osm_limits_loading">Límites OSM: cargando…</string>
+    <string name="route_osm_limits_unavailable">Límites OSM: no disponibles</string>
     <string name="cd_close_route">Cerrar ruta</string>
 
     <string name="nav_preparing">Preparando navegación…</string>

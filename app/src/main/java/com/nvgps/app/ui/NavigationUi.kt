@@ -84,6 +84,7 @@ import com.nvgps.app.navigation.CruiseGuidance
 import com.nvgps.app.navigation.LaneDirection
 import com.nvgps.app.navigation.LaneGuide
 import com.nvgps.app.navigation.NavigationGuidance
+import com.nvgps.app.navigation.OsmLimitsState
 import com.nvgps.app.navigation.SpeedCameraType
 import com.nvgps.app.navigation.PlaceResult
 import com.nvgps.app.navigation.RouteResult
@@ -622,6 +623,7 @@ fun RouteSummaryCard(
     onExportGpx: (() -> Unit)? = null,
     metric: Boolean = country?.metric ?: true,
     use24h: Boolean = true,
+    limitsState: OsmLimitsState? = null,
     modifier: Modifier = Modifier,
 ) {
     val eta = remember(route, use24h) { formatEta(route.durationSeconds, use24h) }
@@ -690,6 +692,7 @@ fun RouteSummaryCard(
                         route = route,
                         country = country,
                         eta = eta,
+                        limitsState = limitsState,
                         onExportGpx = onExportGpx,
                         modifier = Modifier.weight(1f),
                     )
@@ -712,6 +715,7 @@ fun RouteSummaryCard(
                     route = route,
                     country = country,
                     eta = eta,
+                    limitsState = limitsState,
                     onExportGpx = onExportGpx,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -735,6 +739,7 @@ private fun RouteMeta(
     route: RouteResult,
     country: CountryRules?,
     eta: String,
+    limitsState: OsmLimitsState?,
     onExportGpx: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
@@ -755,6 +760,32 @@ private fun RouteMeta(
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
             )
+        }
+        limitsState?.takeIf { it != OsmLimitsState.AVAILABLE }?.let { state ->
+            Spacer(Modifier.height(6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (state == OsmLimitsState.LOADING) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(12.dp),
+                        color = UiBlue,
+                        strokeWidth = 1.6.dp,
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(R.string.route_osm_limits_loading),
+                        color = UiTextSecondary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                } else {
+                    Text(
+                        text = stringResource(R.string.route_osm_limits_unavailable),
+                        color = RetroCoral,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
         }
         if (country != null || onExportGpx != null) {
             Spacer(Modifier.height(6.dp))
@@ -1324,6 +1355,7 @@ fun NavigationHud(
     metric: Boolean = true,
     tripStats: TripStats? = null,
     use24h: Boolean = true,
+    limitsState: OsmLimitsState? = null,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -1412,6 +1444,52 @@ fun NavigationHud(
                         onBackToRoute = onBackToRoute,
                     )
                 }
+                limitsState?.takeIf { it != OsmLimitsState.AVAILABLE }?.let { state ->
+                    NavigationLimitStatusCard(state = state)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NavigationLimitStatusCard(state: OsmLimitsState) {
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = Color(0xF2FFFFFF),
+        shadowElevation = 5.dp,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (state == OsmLimitsState.LOADING) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(11.dp),
+                    color = NavigationBlue,
+                    strokeWidth = 1.6.dp,
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = stringResource(R.string.route_osm_limits_loading),
+                    color = UiTextSecondary,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(NavigationAlertRed),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = stringResource(R.string.route_osm_limits_unavailable),
+                    color = NavigationAlertRed,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
             }
         }
     }

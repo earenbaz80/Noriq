@@ -113,8 +113,9 @@ import com.nvgps.app.navigation.LatLng
 import com.nvgps.app.navigation.NavigationApi
 import com.nvgps.app.navigation.NavigationGuidance
 import com.nvgps.app.navigation.OfflineOsmProvider
-import com.nvgps.app.navigation.OsmOverpass
+import com.nvgps.app.navigation.OsmLimitsState
 import com.nvgps.app.navigation.OsmRoadData
+import com.nvgps.app.navigation.OsmRoadRepository
 import com.nvgps.app.navigation.OsmRoadResponse
 import com.nvgps.app.navigation.OsmWay
 import com.nvgps.app.navigation.SpeedCamera
@@ -130,6 +131,7 @@ import com.nvgps.app.navigation.VoiceTemplates
 import com.nvgps.app.navigation.VoicePhase
 import com.nvgps.app.navigation.bearingDegrees
 import com.nvgps.app.navigation.forVehicleProfile
+import com.nvgps.app.navigation.hasSpeedLimits
 import com.nvgps.app.navigation.haversineMeters
 import com.nvgps.app.offline.OfflineArea
 import com.nvgps.app.offline.OfflineAreaKind
@@ -179,7 +181,6 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.abs
-import kotlin.math.cos
 import kotlin.math.roundToInt
 
 private const val TAG = "NvGps"
@@ -301,6 +302,7 @@ fun NvGpsApp(
     var routeLoading by remember { mutableStateOf(false) }
     var routeError by remember { mutableStateOf<String?>(null) }
     var routeRequestId by remember { mutableIntStateOf(0) }
+    var osmLimitsState by remember { mutableStateOf(OsmLimitsState.AVAILABLE) }
     var navigationSession by remember { mutableStateOf<NavigationSession?>(null) }
     var overspeedSpoken by remember(navigationSession) { mutableStateOf(false) }
     var guidance by remember { mutableStateOf<NavigationGuidance?>(null) }
@@ -459,6 +461,12 @@ fun NvGpsApp(
         searchState = SearchUiState.Idle
         route = importedRoute
         destination = place
+        val profile = VehicleProfile.fromKey(vehicleProfile)
+        osmLimitsState = if (!profile.motorized || importedRoute.hasSpeedLimits()) {
+            OsmLimitsState.AVAILABLE
+        } else {
+            OsmLimitsState.UNAVAILABLE
+        }
         if (mapReady && mapError == null) {
             webView?.evaluateJavascript(
                 "window.NvGps && window.NvGps.showRoute(${buildRouteJson(importedRoute, place, useMetric)}, true);",
@@ -479,6 +487,11 @@ fun NvGpsApp(
                 if (offlineOsm == null || offlineOsm.isEmpty) return@launch
                 val enriched = OsmRoadData.apply(importedRoute, offlineOsm.toOsmRoadResponse())
                 route = enriched
+                osmLimitsState = if (enriched.hasSpeedLimits()) {
+                    OsmLimitsState.AVAILABLE
+                } else {
+                    OsmLimitsState.UNAVAILABLE
+                }
                 if (mapReady && mapError == null) {
                     webView?.evaluateJavascript(
                         "window.NvGps && window.NvGps.showRoute(${buildRouteJson(enriched, place, useMetric)}, true);",
@@ -618,6 +631,11 @@ fun NvGpsApp(
         val profile = VehicleProfile.fromKey(vehicleProfile)
         routeRequestId += 1
         val requestId = routeRequestId
+        osmLimitsState = if (profile.motorized) {
+            OsmLimitsState.LOADING
+        } else {
+            OsmLimitsState.AVAILABLE
+        }
         if (isReroute) {
             isRerouting = true
             rerouteMessage = null
@@ -626,6 +644,29 @@ fun NvGpsApp(
             routeError = null
         }
         val localZones = offlineZones
+
+        fun applyOsmUpdate(enriched: RouteResult) {
+            val enrichedRoute = enriched.forVehicleProfile(profile)
+            route = enrichedRoute
+            navigationSession?.let { session ->
+                val update = session.applyEnrichedRoute(enrichedRoute) ?: return@let
+                val effectiveRadarWarnings = radarWarnings && profile.motorized &&
+                    (countryRules?.radarAlertsAllowed ?: true)
+                val effectiveLaneWarnings = laneWarnings && profile.motorized
+                guidance = update.guidance.withWarningPolicy(
+                    motorized = profile.motorized,
+                    radarAllowed = effectiveRadarWarnings,
+                    laneAllowed = effectiveLaneWarnings,
+                )
+            }
+            if (mapReady && mapError == null) {
+                webView?.evaluateJavascript(
+                    "window.NvGps && window.NvGps.showRoute(${buildRouteJson(enrichedRoute, target, useMetric)}, false);",
+                    null,
+                )
+            }
+        }
+
         NavigationApi.route(
             fromLatitude = fromLatitude,
             fromLongitude = fromLongitude,
@@ -644,32 +685,27 @@ fun NvGpsApp(
                 offlineStore.loadOsmDataForGeometry(computed.geometry, localZones)
                     ?.toOsmRoadResponse()
             },
-            onOsmEnriched = { enriched ->
+            onOsmLimits = { limitsRoute, available ->
                 if (requestId != routeRequestId || destination != target) return@route
-                val enrichedRoute = enriched.forVehicleProfile(profile)
-                route = enrichedRoute
-                navigationSession?.let { session ->
-                    val update = session.applyEnrichedRoute(enrichedRoute) ?: return@let
-                    val effectiveRadarWarnings = radarWarnings && profile.motorized &&
-                        (countryRules?.radarAlertsAllowed ?: true)
-                    val effectiveLaneWarnings = laneWarnings && profile.motorized
-                    guidance = update.guidance.withWarningPolicy(
-                        motorized = profile.motorized,
-                        radarAllowed = effectiveRadarWarnings,
-                        laneAllowed = effectiveLaneWarnings,
-                    )
+                if (limitsRoute != null) applyOsmUpdate(limitsRoute)
+                osmLimitsState = when {
+                    available -> OsmLimitsState.AVAILABLE
+                    route?.hasSpeedLimits() == true -> OsmLimitsState.AVAILABLE
+                    else -> OsmLimitsState.UNAVAILABLE
                 }
-                if (mapReady && mapError == null) {
-                    webView?.evaluateJavascript(
-                        "window.NvGps && window.NvGps.showRoute(${buildRouteJson(enrichedRoute, target, useMetric)}, false);",
-                        null,
-                    )
-                }
+            },
+            onOsmDetails = { enriched ->
+                if (requestId != routeRequestId || destination != target) return@route
+                applyOsmUpdate(enriched)
+                if (enriched.hasSpeedLimits()) osmLimitsState = OsmLimitsState.AVAILABLE
             },
         ) { result ->
             if (requestId == routeRequestId) {
                 result.onSuccess { computed ->
                     val profileRoute = computed.forVehicleProfile(profile)
+                    if (!profile.motorized || profileRoute.hasSpeedLimits()) {
+                        osmLimitsState = OsmLimitsState.AVAILABLE
+                    }
                     NavigationApi.reverseCountry(fromLatitude, fromLongitude) { rules ->
                         countryRules = rules
                     }
@@ -707,10 +743,16 @@ fun NvGpsApp(
                         isRerouting = false
                         lastRerouteAt = SystemClock.elapsedRealtime()
                         rerouteMessage = context.getString(R.string.route_reroute_failed)
+                        osmLimitsState = if (route?.hasSpeedLimits() == true) {
+                            OsmLimitsState.AVAILABLE
+                        } else {
+                            OsmLimitsState.UNAVAILABLE
+                        }
                     } else {
                         routeLoading = false
                         routeError = error.message
                             ?: context.getString(R.string.route_error_generic)
+                        osmLimitsState = OsmLimitsState.AVAILABLE
                     }
                 }
             }
@@ -842,6 +884,7 @@ fun NvGpsApp(
             route = null
             destination = null
             countryRules = null
+            osmLimitsState = OsmLimitsState.AVAILABLE
             hudMode = false
             if (mapReady && mapError == null) {
                 webView?.evaluateJavascript(
@@ -867,6 +910,7 @@ fun NvGpsApp(
         searchState = SearchUiState.Idle
         destination = place
         route = null
+        osmLimitsState = OsmLimitsState.AVAILABLE
         routeError = null
         routeLoading = false
         if (offlineActive || !isOnline) {
@@ -920,6 +964,7 @@ fun NvGpsApp(
         route = null
         destination = null
         countryRules = null
+        osmLimitsState = OsmLimitsState.AVAILABLE
         hudMode = false
         tripStats = TripStats()
         lastStatsPosition = null
@@ -962,6 +1007,7 @@ fun NvGpsApp(
         route = null
         destination = null
         countryRules = null
+        osmLimitsState = OsmLimitsState.AVAILABLE
         hudMode = false
         tripStats = TripStats()
         lastStatsPosition = null
@@ -2003,6 +2049,7 @@ fun NvGpsApp(
                         metric = useMetric,
                         tripStats = tripStats,
                         use24h = timeFormat24h,
+                        limitsState = if (motorizedVehicle) osmLimitsState else null,
                     )
                 } else if (showTopHeader) {
                     if (cruiseActive) {
@@ -2496,6 +2543,7 @@ fun NvGpsApp(
                         country = countryRules,
                         metric = useMetric,
                         use24h = timeFormat24h,
+                        limitsState = if (motorizedVehicle) osmLimitsState else null,
                         onExportGpx = {
                             pendingGpxExport = GpxCodec.exportGpx(currentRoute, destinationName)
                             gpxExportLauncher.launch(suggestedGpxFileName(destinationName))
@@ -2710,6 +2758,7 @@ fun NvGpsApp(
                 destinationName = destinationName,
                 stats = tripStats,
                 use24h = timeFormat24h,
+                limitsState = if (motorizedVehicle) osmLimitsState else null,
                 onExit = { hudMode = false },
             )
         }
@@ -3263,30 +3312,10 @@ private fun Context.findActivity(): ComponentActivity? = when (this) {
 }
 
 private fun fetchCruiseOsmData(latitude: Double, longitude: Double): OsmRoadResponse? =
-    fetchOsmAround(latitude, longitude, 0.025)
+    runCatching { OsmRoadRepository.loadMapAround(latitude, longitude, 0.025) }.getOrNull()
 
 private fun fetchMapOsmData(latitude: Double, longitude: Double): OsmRoadResponse? =
-    fetchOsmAround(latitude, longitude, 0.015)
-
-private fun fetchOsmAround(
-    latitude: Double,
-    longitude: Double,
-    latDelta: Double,
-): OsmRoadResponse? {
-    val cosLat = cos(Math.toRadians(latitude)).coerceAtLeast(0.2)
-    val lonDelta = (latDelta / cosLat).coerceAtMost(0.2)
-    val query = OsmRoadData.buildRoadQueryForBounds(
-        south = (latitude - latDelta).coerceAtLeast(-90.0),
-        west = (longitude - lonDelta).coerceAtLeast(-180.0),
-        north = (latitude + latDelta).coerceAtMost(90.0),
-        east = (longitude + lonDelta).coerceAtMost(180.0),
-    )
-    return runCatching {
-        OsmRoadData.parseResponse(OsmOverpass.query(query, 7_000L))
-    }.onFailure { error ->
-        Log.w(TAG, "Sin datos OSM del mapa: ${error.message}")
-    }.getOrNull()
-}
+    runCatching { OsmRoadRepository.loadMapAround(latitude, longitude, 0.015) }.getOrNull()
 
 private fun buildRouteJson(route: RouteResult, destination: PlaceResult, metric: Boolean): String {
     val points = JSONArray()

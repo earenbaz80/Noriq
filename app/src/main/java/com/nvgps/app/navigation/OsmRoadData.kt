@@ -36,6 +36,10 @@ fun interface OfflineOsmProvider {
     fun load(route: RouteResult): OsmRoadResponse?
 }
 
+internal fun OsmRoadResponse.hasData(): Boolean =
+    ways.isNotEmpty() || cameras.isNotEmpty() || junctions.isNotEmpty() ||
+        signals.isNotEmpty() || averageSpeedZones.isNotEmpty()
+
 /**
  * Enriquece una ruta con datos abiertos de OpenStreetMap obtenidos por Overpass:
  * límite de velocidad (`maxspeed`), carriles (`turn:lanes`), destinos/señales
@@ -45,8 +49,8 @@ fun interface OfflineOsmProvider {
  * ruta se mantiene sin estos datos.
  */
 object OsmRoadData {
-    private const val ROUTE_BUDGET_MS = 8_000L
-    private const val ROUTE_READ_TIMEOUT_MS = 7_000
+    private const val ROUTE_BUDGET_MS = 5_000L
+    private const val ROUTE_READ_TIMEOUT_MS = 4_500
     private const val MAX_CHUNKS = 12
     private const val CHUNK_SPAN_DEGREES = 0.12
     private const val BBOX_PADDING_DEGREES = 0.0015
@@ -114,10 +118,6 @@ object OsmRoadData {
         }
     }
 
-    internal fun OsmRoadResponse.hasData(): Boolean =
-        ways.isNotEmpty() || cameras.isNotEmpty() || junctions.isNotEmpty() ||
-            signals.isNotEmpty() || averageSpeedZones.isNotEmpty()
-
     /** Une la respuesta en línea con la guardada; la en línea tiene prioridad por id. */
     internal fun mergeResponses(
         primary: OsmRoadResponse,
@@ -168,27 +168,50 @@ object OsmRoadData {
             ");\nout body geom;"
     }
 
-    internal fun buildRoadQuery(route: RouteResult): String? {
-        val chunks = routeChunks(route.geometry)
+    private val LIMIT_FILTERS = listOf(
+        "way[\"highway\"][\"maxspeed\"]",
+    )
+
+    private val DETAIL_FILTERS = listOf(
+        "way[\"highway\"][\"turn:lanes\"]",
+        "way[\"highway\"][\"turn:lanes:forward\"]",
+        "way[\"highway\"][\"turn:lanes:backward\"]",
+        "way[\"highway\"][\"destination\"]",
+        "way[\"highway\"][\"destination:ref\"]",
+        "node[\"highway\"=\"motorway_junction\"]",
+        "node[\"highway\"=\"speed_camera\"]",
+        "node[\"highway\"=\"traffic_signals\"]",
+        "node[\"enforcement\"~\"mobile_speed_camera|mobile speed camera|red_light|redlight|red light\",i]",
+        "node[\"speed_camera\"]",
+        "way[\"enforcement\"=\"average_speed\"]",
+        "rel[\"type\"=\"enforcement\"][\"enforcement\"~\"average_speed|average speed|maxspeed|traffic_signals|traffic signals|red_light|redlight|red light|mobile_speed_camera|mobile speed camera\",i]",
+    )
+
+    internal fun buildLimitsQuery(route: RouteResult): String? =
+        buildLayerQueryFromGeometry(route.geometry, OsmDataLayer.LIMITS)
+
+    internal fun buildDetailsQuery(route: RouteResult): String? =
+        buildLayerQueryFromGeometry(route.geometry, OsmDataLayer.DETAILS)
+
+    private fun buildLayerQueryFromGeometry(
+        geometry: List<LatLng>,
+        layer: OsmDataLayer,
+    ): String? {
+        val chunks = routeChunks(geometry)
         if (chunks.isEmpty()) return null
-        val filters = listOf(
-            "way[\"highway\"][\"maxspeed\"]",
-            "way[\"highway\"][\"turn:lanes\"]",
-            "way[\"highway\"][\"turn:lanes:forward\"]",
-            "way[\"highway\"][\"turn:lanes:backward\"]",
-            "way[\"highway\"][\"destination\"]",
-            "way[\"highway\"][\"destination:ref\"]",
-            "node[\"highway\"=\"motorway_junction\"]",
-            "node[\"highway\"=\"speed_camera\"]",
-            "node[\"highway\"=\"traffic_signals\"]",
-            "node[\"enforcement\"~\"mobile_speed_camera|mobile speed camera|red_light|redlight|red light\",i]",
-            "node[\"speed_camera\"]",
-            "way[\"enforcement\"=\"average_speed\"]",
-            "rel[\"type\"=\"enforcement\"][\"enforcement\"~\"average_speed|average speed|maxspeed|traffic_signals|traffic signals|red_light|redlight|red light|mobile_speed_camera|mobile speed camera\",i]",
-        )
-        val builder = StringBuilder("[out:json][timeout:8];\n(\n")
-        for (chunk in chunks) {
-            val bbox = "${chunk.south},${chunk.west},${chunk.north},${chunk.east}"
+        return buildLayerQuery(chunks, layer)
+    }
+
+    /** Genera la consulta liviana (límites) o la pesada (carriles y radares) para varias cajas. */
+    internal fun buildLayerQuery(boxes: List<BBox>, layer: OsmDataLayer): String {
+        val filters = when (layer) {
+            OsmDataLayer.LIMITS -> LIMIT_FILTERS
+            OsmDataLayer.DETAILS -> DETAIL_FILTERS
+        }
+        val timeout = if (layer == OsmDataLayer.LIMITS) 5 else 8
+        val builder = StringBuilder("[out:json][timeout:$timeout];\n(\n")
+        for (box in boxes) {
+            val bbox = "${box.south},${box.west},${box.north},${box.east}"
             for (filter in filters) {
                 builder.append("  ").append(filter).append("(").append(bbox).append(");\n")
             }
@@ -197,7 +220,21 @@ object OsmRoadData {
         return builder.toString()
     }
 
-    private data class BBox(
+    internal fun buildRoadQuery(route: RouteResult): String? {
+        val chunks = routeChunks(route.geometry)
+        if (chunks.isEmpty()) return null
+        val builder = StringBuilder("[out:json][timeout:8];\n(\n")
+        for (chunk in chunks) {
+            val bbox = "${chunk.south},${chunk.west},${chunk.north},${chunk.east}"
+            for (filter in LIMIT_FILTERS + DETAIL_FILTERS) {
+                builder.append("  ").append(filter).append("(").append(bbox).append(");\n")
+            }
+        }
+        builder.append(");\nout body geom;")
+        return builder.toString()
+    }
+
+    internal data class BBox(
         val south: Double,
         val west: Double,
         val north: Double,

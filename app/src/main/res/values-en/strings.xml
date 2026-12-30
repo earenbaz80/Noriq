@@ -46,6 +46,8 @@
     <string name="route_cancel">Cancel</string>
     <string name="route_eta">Arrival %1$s</string>
     <string name="route_radars">%1$d OSM speed camera alerts on the route</string>
+    <string name="route_osm_limits_loading">OSM limits: loading…</string>
+    <string name="route_osm_limits_unavailable">OSM limits: unavailable</string>
     <string name="cd_close_route">Close route</string>
 
     <string name="nav_preparing">Preparing navigation…</string>
