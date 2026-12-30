@@ -1,6 +1,9 @@
 package com.nvgps.app.offline
 
+import com.nvgps.app.navigation.GpxCodec
+import com.nvgps.app.navigation.GpxTrack
 import com.nvgps.app.navigation.LatLng
+import com.nvgps.app.navigation.NavigationSession
 import com.nvgps.app.navigation.OsmRoadData
 import com.nvgps.app.navigation.OsmRoadResponse
 import com.nvgps.app.navigation.OsmWay
@@ -179,6 +182,26 @@ class OfflineOsmDataTest {
         assertEquals(80, result.steps[1].speedLimitKmh)
         assertEquals(1, result.speedCameras.size)
         assertEquals(50, result.speedCameras.single().speedLimitKmh)
+    }
+
+    @Test
+    fun storedDataGivesSpeedLimitToImportedGpxNavigation() {
+        val route = GpxCodec.toRoute(GpxTrack("Ruta GPX", listOf(start, mid, finish)))
+        val response = OsmRoadResponse(
+            ways = listOf(
+                OsmWay(
+                    id = 1L,
+                    tags = mapOf("highway" to "primary", "maxspeed" to "50"),
+                    nodes = listOf(start, mid, finish),
+                ),
+            ),
+        )
+        val stored = OfflineOsmData.fromOsmResponse(response)
+        val enriched = OsmRoadData.apply(route, stored.toOsmRoadResponse())
+
+        assertEquals(50, enriched.steps[0].speedLimitKmh)
+        val update = NavigationSession(enriched).begin(start.latitude, start.longitude, 5f)
+        assertEquals(50, update.guidance.speedLimitKmh)
     }
 
     @Test

@@ -270,6 +270,11 @@ class NavigationSession(
         val step = steps.getOrNull(upcomingIndex)
         val remaining = remainingDistance()
         val isFinal = steps.isEmpty() || upcomingIndex == steps.lastIndex
+        val speedLimitStep = if (!arrived && isFinal && step?.type == 4 && upcomingIndex > 0) {
+            steps[upcomingIndex - 1]
+        } else {
+            step
+        }
         val distanceToManeuver = if (isFinal) {
             remaining
         } else {
@@ -295,7 +300,7 @@ class NavigationSession(
             isFinalStep = isFinal,
             arrived = arrived,
             offRoute = offRoute,
-            speedLimitKmh = step?.speedLimitKmh,
+            speedLimitKmh = speedLimitStep?.speedLimitKmh,
             laneHint = step?.laneHint,
             signpost = step?.signpost,
             radarDistanceMeters = radar?.second,

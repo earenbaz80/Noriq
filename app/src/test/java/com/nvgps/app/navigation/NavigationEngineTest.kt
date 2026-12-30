@@ -3,6 +3,7 @@ package com.nvgps.app.navigation
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -143,16 +144,60 @@ class NavigationEngineTest {
         assertTrue(advancing.guidance.isFinalStep)
         assertFalse(advancing.guidance.arrived)
         assertEquals("Llegada a tu destino.", advancing.guidance.instruction)
+        assertEquals(50, advancing.guidance.speedLimitKmh)
         assertTrue(advancing.guidance.distanceToManeuverMeters < 500.0)
 
         val arrived = session.update(finish.latitude, finish.longitude, 5f)
         assertTrue(arrived.guidance.arrived)
+        assertNull(arrived.guidance.speedLimitKmh)
         assertEquals(1, arrived.announcements.size)
         val msg = arrived.announcements.single()
         assertEquals(VoicePhase.ARRIVED, msg.phase)
         assertTrue(msg.flush)
         assertEquals("Has llegado a tu destino.", msg.text)
         assertEquals(0.0, arrived.guidance.remainingDistanceMeters, 1.0)
+    }
+
+    @Test
+    fun importedRouteKeepsSpeedLimitUntilArrival() {
+        val imported = RouteResult(
+            geometry = listOf(start, mid, finish),
+            steps = listOf(
+                RouteStep(
+                    type = 0,
+                    instruction = "Sigue la ruta importada.",
+                    streetName = null,
+                    startDistanceMeters = 0.0,
+                    endDistanceMeters = total,
+                    lengthMeters = total,
+                    timeSeconds = 120.0,
+                    speedLimitKmh = 50,
+                ),
+                RouteStep(
+                    type = 4,
+                    instruction = "Llegada a tu destino.",
+                    streetName = null,
+                    startDistanceMeters = total,
+                    endDistanceMeters = total,
+                    lengthMeters = 0.0,
+                    timeSeconds = 0.0,
+                ),
+            ),
+            distanceMeters = total,
+            durationSeconds = 120.0,
+            isImported = true,
+        )
+        val session = NavigationSession(imported, templates = templates)
+        val begin = session.begin(start.latitude, start.longitude, 5f)
+        assertEquals(50, begin.guidance.speedLimitKmh)
+
+        val middle = pointAtDistance(total / 2.0)
+        val update = session.update(middle.latitude, middle.longitude, 5f)
+        assertEquals(50, update.guidance.speedLimitKmh)
+
+        val arrived = session.update(finish.latitude, finish.longitude, 5f)
+        assertTrue(arrived.guidance.arrived)
+        assertNull(arrived.guidance.speedLimitKmh)
     }
 
     @Test
