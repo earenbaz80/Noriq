@@ -281,6 +281,17 @@
     <string name="settings_tachometer_body">Show current speed and speed limit on the map screen.</string>
     <string name="settings_overspeed_title">Speeding alert</string>
     <string name="settings_overspeed_body">Turns the speed red when you go over the road limit.</string>
+    <string name="settings_overspeed_margin_title">Speeding margin</string>
+    <string name="settings_overspeed_margin_body">Percentage above the limit to show the red warning and announce it by voice.</string>
+    <string name="overspeed_margin_5">5 %</string>
+    <string name="overspeed_margin_10">10 %</string>
+    <string name="overspeed_margin_15">15 %</string>
+    <string name="settings_overspeed_voice_title">Speeding voice alert</string>
+    <string name="settings_overspeed_voice_body">The voice alerts once when you exceed the speed limit.</string>
+    <string name="settings_show_compass_title">Show compass</string>
+    <string name="settings_show_compass_body">Show the compass to point the map north.</string>
+    <string name="settings_show_scale_title">Show scale</string>
+    <string name="settings_show_scale_body">Show the map scale bar.</string>
     <string name="search_voice">Search by voice</string>
     <string name="search_voice_listening">Listening…</string>
     <string name="search_voice_unavailable">Voice search is not available on this device.</string>

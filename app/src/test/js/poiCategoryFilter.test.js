@@ -105,6 +105,7 @@ function setupMaplibre() {
             this.padding = { top: 0, bottom: 0, left: 0, right: 0 };
             this.terrain = null;
             this.images = {};
+            this.controls = [];
             MockMap.instance = this;
         }
         on(event, handler) {
@@ -177,6 +178,12 @@ function setupMaplibre() {
         addImage(id, image) {
             this.images[id] = image;
         }
+        addControl(control, position) {
+            this.controls.push({ control, position });
+        }
+        removeControl(control) {
+            this.controls = this.controls.filter((item) => item.control !== control);
+        }
         getZoom() {
             return this.zoom;
         }
@@ -233,6 +240,11 @@ function setupMaplibre() {
         LngLatBounds: class {
             extend() {
                 return this;
+            }
+        },
+        ScaleControl: class {
+            constructor(options) {
+                this.options = options;
             }
         },
     };
@@ -356,5 +368,20 @@ describe('POI category filter with day and night themes', () => {
         window.NvGps.setPoiCategories(ALL_CATEGORIES);
         expect(map.getLayer('poi_r20').filter).toEqual(['!=', ['get', 'class'], 'railway']);
         expect(map.getLayer('poi_r1').filter).toBeUndefined();
+    });
+
+    test('scale control can be shown, hidden and changes units', () => {
+        const map = MockMap.instance;
+        window.NvGps.setScale(true, 'metric');
+        expect(map.controls).toHaveLength(1);
+        expect(map.controls[0].position).toBe('bottom-left');
+        expect(map.controls[0].control.options.unit).toBe('metric');
+
+        window.NvGps.setScale(false, 'metric');
+        expect(map.controls).toHaveLength(0);
+
+        window.NvGps.setScale(true, 'imperial');
+        expect(map.controls).toHaveLength(1);
+        expect(map.controls[0].control.options.unit).toBe('imperial');
     });
 });

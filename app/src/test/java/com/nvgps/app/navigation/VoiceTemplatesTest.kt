@@ -81,6 +81,15 @@ class VoiceTemplatesTest {
     }
 
     @Test
+    fun overspeedPhrasesUseMetricAndImperialLimits() {
+        val spain = VoiceTemplates(SpanishVariant.SPAIN)
+        assertEquals("Exceso de velocidad. Límite 50 km/h.", spain.overspeed(50))
+        assertEquals("Exceso de velocidad.", spain.overspeed(null))
+        val usa = VoiceTemplates(SpanishVariant.UNITED_STATES)
+        assertEquals("Exceso de velocidad. Límite 31 mph.", usa.overspeed(50))
+    }
+
+    @Test
     fun startLaneArrivedAndReroutePhrases() {
         val templates = VoiceTemplates(SpanishVariant.SPAIN)
         assertEquals("Navegación iniciada. Sal hacia el norte.", templates.start("Sal hacia el norte."))

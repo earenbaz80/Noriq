@@ -24,4 +24,12 @@ class OverspeedAlertTest {
         assertFalse(isOverspeed(95f, 0, true))
         assertFalse(isOverspeed(95f, 60, false))
     }
+
+    @Test
+    fun marginChangesWhenAlertStarts() {
+        assertFalse(isOverspeed(66f, 60, true, marginPercent = 10))
+        assertTrue(isOverspeed(68f, 60, true, marginPercent = 10))
+        assertFalse(isOverspeed(69f, 60, true, marginPercent = 15))
+        assertTrue(isOverspeed(71f, 60, true, marginPercent = 15))
+    }
 }

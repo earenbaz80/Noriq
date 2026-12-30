@@ -1107,11 +1107,12 @@ fun TachometerOverlay(
     speedLimitKmh: Int?,
     metric: Boolean = true,
     overspeedAlert: Boolean = true,
+    overspeedMarginPercent: Int = 5,
     modifier: Modifier = Modifier,
 ) {
     val speed = (if (metric) speedKmh else speedKmh / 1.609344f).roundToInt().coerceAtLeast(0)
     val speedUnit = if (metric) "km/h" else "mph"
-    val overLimit = isOverspeed(speedKmh, speedLimitKmh, overspeedAlert)
+    val overLimit = isOverspeed(speedKmh, speedLimitKmh, overspeedAlert, overspeedMarginPercent)
     val speedColor = if (overLimit) Color(0xFFFF5252) else UiTextPrimary
     Row(
         modifier = modifier,
@@ -1214,9 +1215,11 @@ internal fun isOverspeed(
     speedKmh: Float,
     speedLimitKmh: Int?,
     alertEnabled: Boolean = true,
+    marginPercent: Int = 5,
 ): Boolean {
     if (!alertEnabled || speedLimitKmh == null || speedLimitKmh <= 0) return false
-    return speedKmh.toDouble() > speedLimitKmh * 1.05 + 1.0
+    val factor = 1.0 + marginPercent.coerceAtLeast(0) / 100.0
+    return speedKmh.toDouble() > speedLimitKmh * factor + 1.0
 }
 
 internal fun formatSpeedLimit(kmh: Int, metric: Boolean): String {

@@ -73,6 +73,16 @@ data class VoiceTemplates(
         return "$base Límite $limit."
     }
 
+    fun overspeed(speedLimitKmh: Int?): String {
+        if (speedLimitKmh == null || speedLimitKmh <= 0) return "Exceso de velocidad."
+        val limit = if (metric) {
+            "$speedLimitKmh km/h"
+        } else {
+            "${(speedLimitKmh / 1.609344).roundToInt()} mph"
+        }
+        return "Exceso de velocidad. Límite $limit."
+    }
+
     fun arrived(): String = "Has llegado a tu destino."
 
     fun rerouting(): String = "Recalculando ruta."

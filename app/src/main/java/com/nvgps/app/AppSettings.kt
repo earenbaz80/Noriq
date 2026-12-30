@@ -173,6 +173,30 @@ class AppSettings(context: Context) {
             prefs.edit().putBoolean(KEY_OVERSPEED, value).apply()
         }
 
+    var overspeedMargin: String
+        get() = normalizeOverspeedMargin(prefs.getString(KEY_OVERSPEED_MARGIN, OVERSPEED_MARGIN_5))
+        set(value) {
+            prefs.edit().putString(KEY_OVERSPEED_MARGIN, normalizeOverspeedMargin(value)).apply()
+        }
+
+    var overspeedVoice: Boolean
+        get() = prefs.getBoolean(KEY_OVERSPEED_VOICE, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_OVERSPEED_VOICE, value).apply()
+        }
+
+    var showCompass: Boolean
+        get() = prefs.getBoolean(KEY_SHOW_COMPASS, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_SHOW_COMPASS, value).apply()
+        }
+
+    var showScale: Boolean
+        get() = prefs.getBoolean(KEY_SHOW_SCALE, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_SHOW_SCALE, value).apply()
+        }
+
     var mapOrientation: String
         get() = normalizeOrientation(prefs.getString(KEY_MAP_ORIENTATION, ORIENT_HEADING))
         set(value) {
@@ -258,6 +282,9 @@ class AppSettings(context: Context) {
             "transit",
             "leisure",
         )
+        const val OVERSPEED_MARGIN_5 = "5"
+        const val OVERSPEED_MARGIN_10 = "10"
+        const val OVERSPEED_MARGIN_15 = "15"
 
         private const val PREFS_NAME = "noriq_settings"
         private const val KEY_LANGUAGE = "language"
@@ -284,6 +311,10 @@ class AppSettings(context: Context) {
         private const val KEY_SHOW_TACHOMETER = "show_tachometer"
         private const val KEY_LOCATION_MARKER = "location_marker"
         private const val KEY_OVERSPEED = "overspeed_alert"
+        private const val KEY_OVERSPEED_MARGIN = "overspeed_margin"
+        private const val KEY_OVERSPEED_VOICE = "overspeed_voice"
+        private const val KEY_SHOW_COMPASS = "show_compass"
+        private const val KEY_SHOW_SCALE = "show_scale"
         private const val KEY_MAP_ORIENTATION = "map_orientation"
         private const val KEY_SHOW_ZOOM_BUTTONS = "show_zoom_buttons"
         private const val KEY_AVOID_UNPAVED = "avoid_unpaved"
@@ -318,6 +349,14 @@ class AppSettings(context: Context) {
 
         fun normalizeRouteType(mode: String?): String =
             if (mode == ROUTE_SHORTEST) ROUTE_SHORTEST else ROUTE_FASTEST
+
+        fun normalizeOverspeedMargin(mode: String?): String = when (mode) {
+            OVERSPEED_MARGIN_10 -> OVERSPEED_MARGIN_10
+            OVERSPEED_MARGIN_15 -> OVERSPEED_MARGIN_15
+            else -> OVERSPEED_MARGIN_5
+        }
+
+        fun overspeedMarginPercent(mode: String?): Int = normalizeOverspeedMargin(mode).toInt()
 
         fun normalizeProfile(mode: String?): String = VehicleProfile.fromKey(mode).key
 

@@ -119,6 +119,9 @@
         allPoiClasses = allPoiClasses.concat(poiCategoryClasses[key]);
     });
     var mapOrientation = 'heading';
+    var showScaleEnabled = true;
+    var scaleUnit = 'metric';
+    var scaleControl = null;
     var showHouseNumbersEnabled = false;
     var showRadarsOnMapEnabled = true;
     var showSpeedLimitsOnMapEnabled = true;
@@ -558,6 +561,23 @@
         zoomMap('zoomOut');
     }
 
+    function applyScaleControl() {
+        if (!map) return;
+        if (scaleControl) {
+            map.removeControl(scaleControl);
+            scaleControl = null;
+        }
+        if (!showScaleEnabled || typeof maplibregl.ScaleControl !== 'function') return;
+        scaleControl = new maplibregl.ScaleControl({ maxWidth: 110, unit: scaleUnit });
+        map.addControl(scaleControl, 'bottom-left');
+    }
+
+    function setScale(visible, unit) {
+        showScaleEnabled = !!visible;
+        scaleUnit = unit === 'imperial' ? 'imperial' : 'metric';
+        applyScaleControl();
+    }
+
     function hasViewportPadding() {
         if (!map || typeof map.getPadding !== 'function') return false;
         var padding = map.getPadding();
@@ -815,6 +835,7 @@
         ensureGlobeProjection();
         ensureWorldOverlay();
         refreshStyleState();
+        applyScaleControl();
         updateGlobeCentering();
         if (loadTimeoutId !== null) {
             window.clearTimeout(loadTimeoutId);
@@ -2336,6 +2357,7 @@
         setMapOrientation: setMapOrientation,
         zoomIn: zoomIn,
         zoomOut: zoomOut,
+        setScale: setScale,
         setHouseNumbers: setHouseNumbers,
         setRadarMarkersVisible: setRadarMarkersVisible,
         setSpeedLimitMarkersVisible: setSpeedLimitMarkersVisible,

@@ -116,6 +116,7 @@ import com.nvgps.app.navigation.RouteResult
 import com.nvgps.app.navigation.TripStats
 import com.nvgps.app.navigation.VehicleProfile
 import com.nvgps.app.navigation.VoiceGuidance
+import com.nvgps.app.navigation.VoiceTemplates
 import com.nvgps.app.navigation.VoicePhase
 import com.nvgps.app.navigation.forVehicleProfile
 import com.nvgps.app.navigation.haversineMeters
@@ -140,6 +141,7 @@ import com.nvgps.app.ui.theme.RetroCoral
 import com.nvgps.app.ui.theme.RetroCream
 import com.nvgps.app.ui.theme.RetroInk
 import com.nvgps.app.ui.theme.RetroMapBackground
+import java.util.Locale
 import com.nvgps.app.ui.theme.RetroMuted
 import com.nvgps.app.ui.theme.RetroNavy
 import com.nvgps.app.ui.theme.RetroOnAccent
@@ -219,6 +221,10 @@ fun NvGpsApp(
     var showTrafficSignals by remember { mutableStateOf(settingsStore.showTrafficSignals) }
     var showTachometer by remember { mutableStateOf(settingsStore.showTachometer) }
     var overspeedAlert by remember { mutableStateOf(settingsStore.overspeedAlert) }
+    var overspeedMargin by remember { mutableStateOf(settingsStore.overspeedMargin) }
+    var overspeedVoice by remember { mutableStateOf(settingsStore.overspeedVoice) }
+    var showCompass by remember { mutableStateOf(settingsStore.showCompass) }
+    var showScale by remember { mutableStateOf(settingsStore.showScale) }
     val isOnline = rememberIsOnline()
     var offlineZones by remember { mutableStateOf(offlineStore.loadZones()) }
     var forceOffline by remember {
@@ -266,6 +272,7 @@ fun NvGpsApp(
     var routeError by remember { mutableStateOf<String?>(null) }
     var routeRequestId by remember { mutableIntStateOf(0) }
     var navigationSession by remember { mutableStateOf<NavigationSession?>(null) }
+    var overspeedSpoken by remember(navigationSession) { mutableStateOf(false) }
     var guidance by remember { mutableStateOf<NavigationGuidance?>(null) }
     var isRerouting by remember { mutableStateOf(false) }
     var rerouteMessage by remember { mutableStateOf<String?>(null) }
@@ -1297,6 +1304,25 @@ fun NvGpsApp(
             if (!effectiveLaneWarnings && announcement.phase == VoicePhase.LANE) return@forEach
             voice.speak(announcement.text, flush = announcement.flush)
         }
+        val limitKmh = if (motorizedVehicle) update.guidance.speedLimitKmh else null
+        val speedKmh = location.speed.coerceAtLeast(0f) * 3.6f
+        val overspeedActive = isNavigating && motorizedVehicle && overspeedAlert && overspeedVoice &&
+            voiceEnabled && !update.guidance.offRoute &&
+            isOverspeed(
+                speedKmh,
+                limitKmh,
+                alertEnabled = true,
+                marginPercent = AppSettings.overspeedMarginPercent(overspeedMargin),
+            )
+        if (!overspeedActive) {
+            overspeedSpoken = false
+        } else if (!overspeedSpoken) {
+            overspeedSpoken = true
+            voice.speak(
+                VoiceTemplates.forLocale(Locale.getDefault()).overspeed(limitKmh),
+                flush = false,
+            )
+        }
         val script = "window.NvGps && window.NvGps.setLocation(" +
             "${location.latitude}," +
             "${location.longitude}," +
@@ -1432,6 +1458,16 @@ fun NvGpsApp(
         }
     }
 
+    LaunchedEffect(showScale, useMetric, mapReady, webView) {
+        if (mapReady && mapError == null) {
+            val unit = if (useMetric) "metric" else "imperial"
+            webView?.evaluateJavascript(
+                "window.NvGps && window.NvGps.setScale($showScale, '$unit');",
+                null,
+            )
+        }
+    }
+
     val downloadOutcome = OfflineDownloadManager.outcome
     LaunchedEffect(downloadOutcome?.id) {
         val outcome = downloadOutcome ?: return@LaunchedEffect
@@ -1554,13 +1590,15 @@ fun NvGpsApp(
                     ) {
                         BrandCard(is3D = is3D, offline = offlineActive)
                         Spacer(Modifier.width(10.dp))
-                        CompassRose(
-                            rotationDegrees = mapBearing,
-                            onClick = resetNorth,
-                            description = stringResource(R.string.cd_compass),
-                            size = 52.dp,
-                            labels = cardinalLabels,
-                        )
+                        if (showCompass) {
+                            CompassRose(
+                                rotationDegrees = mapBearing,
+                                onClick = resetNorth,
+                                description = stringResource(R.string.cd_compass),
+                                size = 52.dp,
+                                labels = cardinalLabels,
+                            )
+                        }
                     }
 
                     AnimatedVisibility(
@@ -1841,6 +1879,16 @@ fun NvGpsApp(
                         showZoomButtons = enabled
                         settingsStore.showZoomButtons = enabled
                     },
+                    showCompass = showCompass,
+                    onShowCompassChange = { enabled ->
+                        showCompass = enabled
+                        settingsStore.showCompass = enabled
+                    },
+                    showScale = showScale,
+                    onShowScaleChange = { enabled ->
+                        showScale = enabled
+                        settingsStore.showScale = enabled
+                    },
                     poiCategories = poiCategories,
                     onPoiCategoryChange = { key, enabled ->
                         val next = if (enabled) poiCategories + key else poiCategories - key
@@ -1886,6 +1934,16 @@ fun NvGpsApp(
                     onOverspeedAlertChange = { enabled ->
                         overspeedAlert = enabled
                         settingsStore.overspeedAlert = enabled
+                    },
+                    overspeedMargin = overspeedMargin,
+                    onOverspeedMarginChange = { mode ->
+                        overspeedMargin = AppSettings.normalizeOverspeedMargin(mode)
+                        settingsStore.overspeedMargin = overspeedMargin
+                    },
+                    overspeedVoice = overspeedVoice,
+                    onOverspeedVoiceChange = { enabled ->
+                        overspeedVoice = enabled
+                        settingsStore.overspeedVoice = enabled
                     },
                     radarWarnings = radarWarnings,
                     onRadarWarningsChange = { enabled ->
@@ -2059,13 +2117,15 @@ fun NvGpsApp(
                             ),
                         )
                     }
-                    CompassRose(
-                        rotationDegrees = mapBearing,
-                        onClick = resetNorth,
-                        description = stringResource(R.string.cd_compass),
-                        size = 56.dp,
-                        labels = cardinalLabels,
-                    )
+                    if (showCompass) {
+                        CompassRose(
+                            rotationDegrees = mapBearing,
+                            onClick = resetNorth,
+                            description = stringResource(R.string.cd_compass),
+                            size = 56.dp,
+                            labels = cardinalLabels,
+                        )
+                    }
                     OverlayControlButton(
                         icon = painterResource(R.drawable.ic_my_location),
                         contentDescription = stringResource(R.string.cd_recenter),
@@ -2139,6 +2199,7 @@ fun NvGpsApp(
                 speedLimitKmh = guidance?.speedLimitKmh,
                 metric = useMetric,
                 overspeedAlert = overspeedAlert,
+                overspeedMarginPercent = AppSettings.overspeedMarginPercent(overspeedMargin),
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .navigationBarsPadding()

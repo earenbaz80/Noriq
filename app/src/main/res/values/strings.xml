@@ -281,6 +281,17 @@
     <string name="settings_tachometer_body">Muestra la velocidad actual y el límite en la pantalla de mapa.</string>
     <string name="settings_overspeed_title">Aviso de exceso de velocidad</string>
     <string name="settings_overspeed_body">Pone en rojo la velocidad si superas el límite de la vía.</string>
+    <string name="settings_overspeed_margin_title">Margen de exceso de velocidad</string>
+    <string name="settings_overspeed_margin_body">Porcentaje por encima del límite para mostrar el aviso en rojo y anunciarlo por voz.</string>
+    <string name="overspeed_margin_5">5 %</string>
+    <string name="overspeed_margin_10">10 %</string>
+    <string name="overspeed_margin_15">15 %</string>
+    <string name="settings_overspeed_voice_title">Aviso por voz de exceso</string>
+    <string name="settings_overspeed_voice_body">La voz avisa una vez al superar el límite de velocidad.</string>
+    <string name="settings_show_compass_title">Mostrar brújula</string>
+    <string name="settings_show_compass_body">Muestra la brújula para orientar el mapa al norte.</string>
+    <string name="settings_show_scale_title">Mostrar escala</string>
+    <string name="settings_show_scale_body">Muestra la barra de escala del mapa.</string>
     <string name="search_voice">Buscar por voz</string>
     <string name="search_voice_listening">Escuchando…</string>
     <string name="search_voice_unavailable">La búsqueda por voz no está disponible en este dispositivo.</string>

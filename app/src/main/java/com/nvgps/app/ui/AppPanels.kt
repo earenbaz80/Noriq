@@ -395,6 +395,10 @@ fun SettingsPanel(
     onLocationMarkerChange: (String) -> Unit,
     showZoomButtons: Boolean,
     onShowZoomButtonsChange: (Boolean) -> Unit,
+    showCompass: Boolean,
+    onShowCompassChange: (Boolean) -> Unit,
+    showScale: Boolean,
+    onShowScaleChange: (Boolean) -> Unit,
     showPois: Boolean,
     onShowPoisChange: (Boolean) -> Unit,
     poiCategories: Set<String>,
@@ -411,6 +415,10 @@ fun SettingsPanel(
     onShowTachometerChange: (Boolean) -> Unit,
     overspeedAlert: Boolean,
     onOverspeedAlertChange: (Boolean) -> Unit,
+    overspeedMargin: String,
+    onOverspeedMarginChange: (String) -> Unit,
+    overspeedVoice: Boolean,
+    onOverspeedVoiceChange: (Boolean) -> Unit,
     radarWarnings: Boolean,
     onRadarWarningsChange: (Boolean) -> Unit,
     laneWarnings: Boolean,
@@ -519,6 +527,25 @@ fun SettingsPanel(
                 checked = overspeedAlert,
                 onCheckedChange = onOverspeedAlertChange,
             )
+            OptionHeading(
+                title = stringResource(R.string.settings_overspeed_margin_title),
+                body = stringResource(R.string.settings_overspeed_margin_body),
+            )
+            OptionButtons(
+                options = listOf(
+                    AppSettings.OVERSPEED_MARGIN_5 to stringResource(R.string.overspeed_margin_5),
+                    AppSettings.OVERSPEED_MARGIN_10 to stringResource(R.string.overspeed_margin_10),
+                    AppSettings.OVERSPEED_MARGIN_15 to stringResource(R.string.overspeed_margin_15),
+                ),
+                selectedValue = AppSettings.normalizeOverspeedMargin(overspeedMargin),
+                onSelect = onOverspeedMarginChange,
+            )
+            SettingSwitchRow(
+                title = stringResource(R.string.settings_overspeed_voice_title),
+                body = stringResource(R.string.settings_overspeed_voice_body),
+                checked = overspeedVoice,
+                onCheckedChange = onOverspeedVoiceChange,
+            )
 
             SettingsSectionTitle(stringResource(R.string.settings_section_map))
             OptionHeading(
@@ -576,6 +603,18 @@ fun SettingsPanel(
                 body = stringResource(R.string.settings_zoom_buttons_body),
                 checked = showZoomButtons,
                 onCheckedChange = onShowZoomButtonsChange,
+            )
+            SettingSwitchRow(
+                title = stringResource(R.string.settings_show_compass_title),
+                body = stringResource(R.string.settings_show_compass_body),
+                checked = showCompass,
+                onCheckedChange = onShowCompassChange,
+            )
+            SettingSwitchRow(
+                title = stringResource(R.string.settings_show_scale_title),
+                body = stringResource(R.string.settings_show_scale_body),
+                checked = showScale,
+                onCheckedChange = onShowScaleChange,
             )
             SettingSwitchRow(
                 title = stringResource(R.string.settings_pois_title),
