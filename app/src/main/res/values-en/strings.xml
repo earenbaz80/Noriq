@@ -83,6 +83,9 @@
     <string name="offline_osm_updating">Updating OSM speed limits and cameras…</string>
     <string name="offline_osm_updated">OSM speed limits and cameras updated</string>
     <string name="offline_osm_pending">OSM speed limits and cameras pending</string>
+    <string name="offline_places_updating">Updating place index…</string>
+    <string name="offline_places_updated">Place index updated</string>
+    <string name="offline_places_pending">Place index pending</string>
     <string name="offline_view">View</string>
     <string name="offline_delete">Delete</string>
     <string name="offline_close">Close</string>

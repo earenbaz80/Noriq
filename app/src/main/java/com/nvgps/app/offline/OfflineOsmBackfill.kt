@@ -8,13 +8,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** Estado visible de los límites y radares OSM de una zona descargada. */
-enum class OfflineOsmStatus {
-    PENDING,
-    UPDATING,
-    UPDATED,
-}
-
 /**
  * Completa los límites y radares OSM de zonas descargadas antes de que la app
  * guardara estos datos. No borra ni vuelve a descargar el mapa de la zona.
@@ -25,30 +18,30 @@ object OfflineOsmBackfill {
     private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
 
     /** Estado visible de cada zona, para el panel de mapas sin conexión. */
-    var statuses by mutableStateOf<Map<String, OfflineOsmStatus>>(emptyMap())
+    var statuses by mutableStateOf<Map<String, OfflineBackfillStatus>>(emptyMap())
         private set
 
     /** Actualiza el estado según los archivos guardados, sin iniciar consultas. */
     fun refresh(store: OfflineStore) {
         val updating = if (running.get()) {
-            statuses.filterValues { it == OfflineOsmStatus.UPDATING }.keys
+            statuses.filterValues { it == OfflineBackfillStatus.UPDATING }.keys
         } else {
             emptySet()
         }
-        statuses = statusMap(store.loadZones(), store::hasOsmRecord, updating)
+        statuses = buildBackfillStatuses(store.loadZones(), store::hasOsmRecord, updating)
     }
 
     /** Inicia la actualización en segundo plano; ignora llamadas si ya está en curso. */
     fun start(store: OfflineStore) {
         if (!running.compareAndSet(false, true)) return
         val zones = store.loadZones()
-        val next = statusMap(
+        val next = buildBackfillStatuses(
             zones = zones,
-            hasOsmRecord = store::hasOsmRecord,
+            hasRecord = store::hasOsmRecord,
             updatingIds = zones.mapTo(HashSet()) { it.id },
         )
         statuses = next
-        val missing = zones.filter { next[it.id] == OfflineOsmStatus.UPDATING }
+        val missing = zones.filter { next[it.id] == OfflineBackfillStatus.UPDATING }
         if (missing.isEmpty()) {
             running.set(false)
             return
@@ -73,26 +66,10 @@ object OfflineOsmBackfill {
         }, "NvGpsOsmBackfill").apply { isDaemon = true }.start()
     }
 
-    private fun setStatus(zoneId: String, status: OfflineOsmStatus) {
+    private fun setStatus(zoneId: String, status: OfflineBackfillStatus) {
         val next = LinkedHashMap(statuses)
         next[zoneId] = status
         statuses = next
-    }
-
-    internal fun statusMap(
-        zones: List<OfflineZone>,
-        hasOsmRecord: (String) -> Boolean,
-        updatingIds: Set<String>,
-    ): Map<String, OfflineOsmStatus> {
-        val result = LinkedHashMap<String, OfflineOsmStatus>(zones.size)
-        for (zone in zones) {
-            result[zone.id] = when {
-                hasOsmRecord(zone.id) -> OfflineOsmStatus.UPDATED
-                zone.id in updatingIds -> OfflineOsmStatus.UPDATING
-                else -> OfflineOsmStatus.PENDING
-            }
-        }
-        return result
     }
 
     /**
@@ -104,12 +81,12 @@ object OfflineOsmBackfill {
         fetch: (OfflineZone) -> OfflineOsmData?,
         save: (OfflineZone, OfflineOsmData) -> Unit,
         markEmpty: (OfflineZone) -> Unit,
-        onZoneFinished: (OfflineZone, OfflineOsmStatus) -> Unit,
+        onZoneFinished: (OfflineZone, OfflineBackfillStatus) -> Unit,
     ) {
         for (zone in zones) {
             val data = fetch(zone)
             if (data == null) {
-                onZoneFinished(zone, OfflineOsmStatus.PENDING)
+                onZoneFinished(zone, OfflineBackfillStatus.PENDING)
                 continue
             }
             if (data.isEmpty) {
@@ -117,7 +94,7 @@ object OfflineOsmBackfill {
             } else {
                 save(zone, data)
             }
-            onZoneFinished(zone, OfflineOsmStatus.UPDATED)
+            onZoneFinished(zone, OfflineBackfillStatus.UPDATED)
         }
     }
 }

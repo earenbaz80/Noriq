@@ -83,6 +83,9 @@
     <string name="offline_osm_updating">Actualizando límites y radares OSM…</string>
     <string name="offline_osm_updated">Límites y radares OSM actualizados</string>
     <string name="offline_osm_pending">Límites y radares OSM pendientes</string>
+    <string name="offline_places_updating">Actualizando índice de lugares…</string>
+    <string name="offline_places_updated">Índice de lugares actualizado</string>
+    <string name="offline_places_pending">Índice de lugares pendiente</string>
     <string name="offline_view">Ver</string>
     <string name="offline_delete">Borrar</string>
     <string name="offline_close">Cerrar</string>

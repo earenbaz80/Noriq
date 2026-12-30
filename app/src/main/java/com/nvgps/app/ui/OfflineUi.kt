@@ -53,7 +53,7 @@ import com.nvgps.app.R
 import com.nvgps.app.offline.OfflineArea
 import com.nvgps.app.offline.OfflineAreaKind
 import com.nvgps.app.offline.OfflineDownloadUiState
-import com.nvgps.app.offline.OfflineOsmStatus
+import com.nvgps.app.offline.OfflineBackfillStatus
 import com.nvgps.app.offline.OfflinePlaceResult
 import com.nvgps.app.offline.OfflinePlan
 import com.nvgps.app.offline.OfflinePlanner
@@ -231,7 +231,8 @@ fun OfflinePanel(
     noticeIsWarning: Boolean,
     freeSpaceBytes: Long,
     wifiOnly: Boolean,
-    osmStatuses: Map<String, OfflineOsmStatus>,
+    osmStatuses: Map<String, OfflineBackfillStatus>,
+    placeStatuses: Map<String, OfflineBackfillStatus>,
     onToggleForceOffline: (Boolean) -> Unit,
     onToggleWifiOnly: (Boolean) -> Unit,
     onDownloadZone: () -> Unit,
@@ -476,7 +477,8 @@ fun OfflinePanel(
                     zones.forEachIndexed { index, zone ->
                         OfflineZoneRow(
                             zone = zone,
-                            osmStatus = osmStatuses[zone.id] ?: OfflineOsmStatus.PENDING,
+                            osmStatus = osmStatuses[zone.id] ?: OfflineBackfillStatus.PENDING,
+                            placeStatus = placeStatuses[zone.id] ?: OfflineBackfillStatus.PENDING,
                             onView = { onViewZone(zone) },
                             onDelete = { onDeleteZone(zone) },
                         )
@@ -493,7 +495,8 @@ fun OfflinePanel(
 @Composable
 private fun OfflineZoneRow(
     zone: OfflineZone,
-    osmStatus: OfflineOsmStatus,
+    osmStatus: OfflineBackfillStatus,
+    placeStatus: OfflineBackfillStatus,
     onView: () -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -551,7 +554,19 @@ private fun OfflineZoneRow(
                 fontWeight = FontWeight.Medium,
             )
             Spacer(Modifier.height(4.dp))
-            OfflineOsmStatusLine(osmStatus)
+            OfflineStatusLine(
+                status = osmStatus,
+                updatingRes = R.string.offline_osm_updating,
+                updatedRes = R.string.offline_osm_updated,
+                pendingRes = R.string.offline_osm_pending,
+            )
+            Spacer(Modifier.height(2.dp))
+            OfflineStatusLine(
+                status = placeStatus,
+                updatingRes = R.string.offline_places_updating,
+                updatedRes = R.string.offline_places_updated,
+                pendingRes = R.string.offline_places_pending,
+            )
         }
         TextButton(
             onClick = onView,
@@ -585,9 +600,14 @@ private fun OfflineZoneRow(
 }
 
 @Composable
-private fun OfflineOsmStatusLine(status: OfflineOsmStatus) {
+private fun OfflineStatusLine(
+    status: OfflineBackfillStatus,
+    updatingRes: Int,
+    updatedRes: Int,
+    pendingRes: Int,
+) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        if (status == OfflineOsmStatus.UPDATING) {
+        if (status == OfflineBackfillStatus.UPDATING) {
             CircularProgressIndicator(
                 color = OfflineUiBlue,
                 strokeWidth = 1.6.dp,
@@ -598,16 +618,16 @@ private fun OfflineOsmStatusLine(status: OfflineOsmStatus) {
         Text(
             text = stringResource(
                 when (status) {
-                    OfflineOsmStatus.UPDATING -> R.string.offline_osm_updating
-                    OfflineOsmStatus.UPDATED -> R.string.offline_osm_updated
-                    OfflineOsmStatus.PENDING -> R.string.offline_osm_pending
+                    OfflineBackfillStatus.UPDATING -> updatingRes
+                    OfflineBackfillStatus.UPDATED -> updatedRes
+                    OfflineBackfillStatus.PENDING -> pendingRes
                 },
             ),
             fontSize = 10.5.sp,
             color = when (status) {
-                OfflineOsmStatus.UPDATING -> OfflineUiBlue
-                OfflineOsmStatus.UPDATED -> RetroSuccess
-                OfflineOsmStatus.PENDING -> OfflineUiTextSecondary
+                OfflineBackfillStatus.UPDATING -> OfflineUiBlue
+                OfflineBackfillStatus.UPDATED -> RetroSuccess
+                OfflineBackfillStatus.PENDING -> OfflineUiTextSecondary
             },
             fontWeight = FontWeight.Medium,
         )

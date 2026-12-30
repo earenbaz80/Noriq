@@ -147,10 +147,40 @@ class OfflineStore(context: Context) {
 
     fun deletePlaceIndex(zoneId: String) {
         synchronized(lock) {
-            val file = runCatching { fileFor("places/$zoneId.json") }.getOrNull() ?: return
-            if (file.exists()) {
-                file.delete()
-                deleteEmptyParents(file.parentFile)
+            listOf("places/$zoneId.json", "places/$zoneId.checked").forEach { path ->
+                val file = runCatching { fileFor(path) }.getOrNull() ?: return@forEach
+                if (file.exists()) {
+                    file.delete()
+                    deleteEmptyParents(file.parentFile)
+                }
+            }
+        }
+    }
+
+    /** Indica si la zona ya tiene índice de lugares o se comprobó que no tenía lugares. */
+    fun hasPlaceRecord(zoneId: String): Boolean = synchronized(lock) {
+        val dataFile = runCatching { fileFor("places/$zoneId.json") }.getOrNull()
+        if (dataFile != null && dataFile.isFile && dataFile.length() > 0L) return@synchronized true
+        val checkedFile = runCatching { fileFor("places/$zoneId.checked") }.getOrNull()
+        checkedFile != null && checkedFile.isFile
+    }
+
+    /** Marca que la zona ya se indexó y no tenía lugares guardables. */
+    fun markPlaceChecked(zoneId: String) {
+        writeBytes("places/$zoneId.checked", ByteArray(0))
+    }
+
+    /** Actualiza la cantidad de lugares indexados de una zona descargada. */
+    fun updatePlaceCount(zoneId: String, placeCount: Int) {
+        synchronized(lock) {
+            val meta = readMeta()
+            val array = meta.optJSONArray(KEY_ZONES) ?: return
+            for (index in 0 until array.length()) {
+                val item = array.optJSONObject(index) ?: continue
+                if (item.optString(KEY_ID) != zoneId) continue
+                item.put(KEY_PLACE_COUNT, placeCount)
+                writeMeta(meta)
+                return
             }
         }
     }

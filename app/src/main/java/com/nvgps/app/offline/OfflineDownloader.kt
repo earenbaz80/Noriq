@@ -207,10 +207,12 @@ class OfflineDownloader(context: Context, private val store: OfflineStore) {
                 emptyList()
             }
             throwIfCancelled()
-            if (indexedPlaces.isNotEmpty()) {
+            if (indexedPlaces.isEmpty()) {
+                store.markPlaceChecked(zoneId)
+            } else {
                 store.savePlaceIndex(zoneId, indexedPlaces)
-                savedPlaceIndexId = zoneId
             }
+            savedPlaceIndexId = zoneId
             if (osmData != null) {
                 if (osmData.isEmpty) {
                     store.markOsmChecked(zoneId)

@@ -226,7 +226,7 @@ class OfflineOsmDataTest {
         val legacy = zone("legacy")
         val saved = mutableListOf<Pair<String, OfflineOsmData>>()
         val checked = mutableListOf<String>()
-        val finished = mutableListOf<Pair<String, OfflineOsmStatus>>()
+        val finished = mutableListOf<Pair<String, OfflineBackfillStatus>>()
         val osmData = OfflineOsmData(
             ways = listOf(OfflineSpeedWay(7L, listOf(start, mid), 50, 50)),
             cameras = listOf(SpeedCamera(99L, mid.latitude, mid.longitude, "Radar", 50)),
@@ -245,7 +245,7 @@ class OfflineOsmDataTest {
 
         assertEquals(listOf("legacy" to osmData), saved)
         assertTrue(checked.isEmpty())
-        assertEquals(listOf("legacy" to OfflineOsmStatus.UPDATED), finished)
+        assertEquals(listOf("legacy" to OfflineBackfillStatus.UPDATED), finished)
     }
 
     @Test
@@ -254,7 +254,7 @@ class OfflineOsmDataTest {
         val failing = zone("failing")
         val saved = mutableListOf<String>()
         val checked = mutableListOf<String>()
-        val finished = mutableListOf<Pair<String, OfflineOsmStatus>>()
+        val finished = mutableListOf<Pair<String, OfflineBackfillStatus>>()
 
         OfflineOsmBackfill.sync(
             zones = listOf(empty, failing),
@@ -269,26 +269,26 @@ class OfflineOsmDataTest {
         assertEquals(listOf("empty"), checked)
         assertTrue(saved.isEmpty())
         assertEquals(
-            listOf("empty" to OfflineOsmStatus.UPDATED, "failing" to OfflineOsmStatus.PENDING),
+            listOf("empty" to OfflineBackfillStatus.UPDATED, "failing" to OfflineBackfillStatus.PENDING),
             finished,
         )
     }
 
     @Test
-    fun statusMapMarksZonesUpdatedUpdatingOrPending() {
+    fun backfillStatusesMarkZonesUpdatedUpdatingOrPending() {
         val legacy = zone("legacy")
         val current = zone("current")
         val pending = zone("pending")
 
-        val statuses = OfflineOsmBackfill.statusMap(
+        val statuses = buildBackfillStatuses(
             zones = listOf(legacy, current, pending),
-            hasOsmRecord = { it == "current" },
+            hasRecord = { it == "current" },
             updatingIds = setOf("legacy"),
         )
 
-        assertEquals(OfflineOsmStatus.UPDATING, statuses["legacy"])
-        assertEquals(OfflineOsmStatus.UPDATED, statuses["current"])
-        assertEquals(OfflineOsmStatus.PENDING, statuses["pending"])
+        assertEquals(OfflineBackfillStatus.UPDATING, statuses["legacy"])
+        assertEquals(OfflineBackfillStatus.UPDATED, statuses["current"])
+        assertEquals(OfflineBackfillStatus.PENDING, statuses["pending"])
     }
 
     @Test
