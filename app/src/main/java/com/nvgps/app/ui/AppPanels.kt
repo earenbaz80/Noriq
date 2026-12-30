@@ -625,12 +625,19 @@ fun SettingsPanel(
             )
             OptionButtons(
                 options = listOf(
-                    AppSettings.MARKER_DOT to stringResource(R.string.marker_dot),
-                    AppSettings.MARKER_CAR to stringResource(R.string.marker_car),
+                    AppSettings.MARKER_AUTO to stringResource(R.string.marker_auto),
+                    AppSettings.MARKER_ARROW to stringResource(R.string.marker_arrow),
+                    AppSettings.MARKER_MOTORCYCLE to stringResource(R.string.marker_motorcycle),
+                    AppSettings.MARKER_BICYCLE to stringResource(R.string.marker_bicycle),
+                    AppSettings.MARKER_SCOOTER to stringResource(R.string.marker_scooter),
+                    AppSettings.MARKER_TRANSIT to stringResource(R.string.marker_transit),
                     AppSettings.MARKER_PERSON to stringResource(R.string.marker_person),
+                    AppSettings.MARKER_HIKING to stringResource(R.string.marker_hiking),
+                    AppSettings.MARKER_DOT to stringResource(R.string.marker_dot),
                 ),
                 selectedValue = AppSettings.normalizeMarker(locationMarker),
                 onSelect = onLocationMarkerChange,
+                columns = 3,
             )
             SettingSwitchRow(
                 title = stringResource(R.string.settings_buildings_title),

@@ -74,61 +74,106 @@ body.nv-night .maplibregl-ctrl-scale {
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
 }
 
-.nv-user-marker--car {
+.nv-user-marker--arrow {
+    width: 60px;
+    height: 60px;
+}
+
+.nv-user-marker--motorcycle {
     display: flex;
-    align-items: center;
+    align-items: flex-end;
     justify-content: center;
-    width: 56px;
-    height: 56px;
+    width: 58px;
+    height: 48px;
+}
+
+.nv-user-marker--bicycle {
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    width: 52px;
+    height: 44px;
+}
+
+.nv-user-marker--scooter {
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    width: 48px;
+    height: 40.5px;
 }
 
 .nv-user-marker--person {
     display: flex;
     align-items: flex-end;
     justify-content: center;
-    width: 38px;
-    height: 50px;
+    width: 40px;
+    height: 54px;
 }
 
-.nv-user-marker__car {
-    display: block;
-    width: 52px;
-    height: 52px;
-    filter: drop-shadow(0 0 1.2px rgba(255, 255, 255, 0.85)) drop-shadow(0 4px 4px rgba(0, 0, 0, 0.38));
-    transform-origin: 50% 50%;
+.nv-user-marker--hiking {
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    width: 44px;
+    height: 55.5px;
 }
 
-.nv-user-marker__person {
+.nv-user-marker--transit {
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    width: 50px;
+    height: 56.7px;
+}
+
+.nv-user-marker__icon {
     display: block;
-    width: 36px;
-    height: 48px;
+    width: 100%;
+    height: 100%;
     filter: drop-shadow(0 0 1.2px rgba(255, 255, 255, 0.85)) drop-shadow(0 3px 3px rgba(0, 0, 0, 0.35));
-    transform-origin: 50% 100%;
+}
+
+.nv-user-marker__icon svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+.nv-user-marker--arrow .nv-user-marker__icon {
+    filter: drop-shadow(0 0 1px rgba(255, 255, 255, 0.75)) drop-shadow(0 2px 2px rgba(0, 0, 0, 0.28));
 }
 
 .nv-user-marker--person .nv-walker__leg,
-.nv-user-marker--person .nv-walker__arm {
+.nv-user-marker--person .nv-walker__arm,
+.nv-user-marker--hiking .nv-walker__leg,
+.nv-user-marker--hiking .nv-walker__arm {
     transform-box: fill-box;
     transform-origin: 50% 0%;
 }
 
-.nv-user-marker--person.is-moving .nv-walker__leg--front {
+.nv-user-marker--person.is-moving .nv-walker__leg--front,
+.nv-user-marker--hiking.is-moving .nv-walker__leg--front {
     animation: nv-walk-a 0.7s ease-in-out infinite alternate;
 }
 
-.nv-user-marker--person.is-moving .nv-walker__leg--back {
+.nv-user-marker--person.is-moving .nv-walker__leg--back,
+.nv-user-marker--hiking.is-moving .nv-walker__leg--back {
     animation: nv-walk-b 0.7s ease-in-out infinite alternate;
 }
 
-.nv-user-marker--person.is-moving .nv-walker__arm--front {
+.nv-user-marker--person.is-moving .nv-walker__arm--front,
+.nv-user-marker--hiking.is-moving .nv-walker__arm--front {
     animation: nv-walk-b 0.7s ease-in-out infinite alternate;
 }
 
-.nv-user-marker--person.is-moving .nv-walker__arm--back {
+.nv-user-marker--person.is-moving .nv-walker__arm--back,
+.nv-user-marker--hiking.is-moving .nv-walker__arm--back {
     animation: nv-walk-a 0.7s ease-in-out infinite alternate;
 }
 
-.nv-user-marker--person.is-moving .nv-user-marker__person {
+.nv-user-marker--person.is-moving .nv-user-marker__icon,
+.nv-user-marker--hiking.is-moving .nv-user-marker__icon {
     animation: nv-walk-bob 0.35s ease-in-out infinite alternate;
 }
 

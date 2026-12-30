@@ -162,7 +162,7 @@ class AppSettings(context: Context) {
         }
 
     var locationMarker: String
-        get() = normalizeMarker(prefs.getString(KEY_LOCATION_MARKER, MARKER_DOT))
+        get() = normalizeMarker(prefs.getString(KEY_LOCATION_MARKER, MARKER_AUTO))
         set(value) {
             prefs.edit().putString(KEY_LOCATION_MARKER, normalizeMarker(value)).apply()
         }
@@ -279,9 +279,15 @@ class AppSettings(context: Context) {
         const val THEME_AUTO = "auto"
         const val THEME_DAY = "day"
         const val THEME_NIGHT = "night"
-        const val MARKER_DOT = "dot"
-        const val MARKER_CAR = "car"
+        const val MARKER_AUTO = "auto"
+        const val MARKER_ARROW = "arrow"
+        const val MARKER_MOTORCYCLE = "motorcycle"
+        const val MARKER_BICYCLE = "bicycle"
+        const val MARKER_SCOOTER = "scooter"
+        const val MARKER_TRANSIT = "transit"
+        const val MARKER_HIKING = "hiking"
         const val MARKER_PERSON = "person"
+        const val MARKER_DOT = "dot"
         const val ORIENT_NORTH = "north"
         const val ORIENT_HEADING = "heading"
         const val ROUTE_FASTEST = "fastest"
@@ -362,9 +368,27 @@ class AppSettings(context: Context) {
         }
 
         fun normalizeMarker(mode: String?): String = when (mode) {
-            MARKER_CAR -> MARKER_CAR
+            MARKER_ARROW -> MARKER_ARROW
+            MARKER_MOTORCYCLE -> MARKER_MOTORCYCLE
+            MARKER_BICYCLE -> MARKER_BICYCLE
+            MARKER_SCOOTER -> MARKER_SCOOTER
+            MARKER_TRANSIT -> MARKER_TRANSIT
+            MARKER_HIKING -> MARKER_HIKING
             MARKER_PERSON -> MARKER_PERSON
-            else -> MARKER_DOT
+            MARKER_DOT -> MARKER_DOT
+            else -> MARKER_AUTO
+        }
+
+        /** Icono del marcador: el automático sigue el perfil de navegación activo. */
+        fun resolveMarkerStyle(mode: String?, profileKey: String?): String {
+            val marker = normalizeMarker(mode)
+            if (marker != MARKER_AUTO) return marker
+            return when (VehicleProfile.fromKey(profileKey)) {
+                VehicleProfile.CAR -> MARKER_ARROW
+                VehicleProfile.MOTORCYCLE -> MARKER_MOTORCYCLE
+                VehicleProfile.BICYCLE -> MARKER_BICYCLE
+                VehicleProfile.PEDESTRIAN -> MARKER_PERSON
+            }
         }
 
         fun normalizeOrientation(mode: String?): String =

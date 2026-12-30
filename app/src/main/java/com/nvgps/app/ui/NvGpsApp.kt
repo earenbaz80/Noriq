@@ -1410,10 +1410,11 @@ fun NvGpsApp(
         }
     }
 
-    LaunchedEffect(locationMarker, mapReady, webView) {
+    LaunchedEffect(locationMarker, vehicleProfile, mapReady, webView) {
         if (mapReady && mapError == null) {
+            val markerStyle = AppSettings.resolveMarkerStyle(locationMarker, vehicleProfile)
             webView?.evaluateJavascript(
-                "window.NvGps && window.NvGps.setLocationMarker('${AppSettings.normalizeMarker(locationMarker)}');",
+                "window.NvGps && window.NvGps.setLocationMarker('$markerStyle');",
                 null,
             )
         }
