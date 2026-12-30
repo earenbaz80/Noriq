@@ -3351,10 +3351,25 @@ private fun buildAreaSpeedLimitMarkers(ways: List<OsmWay>, metric: Boolean): JSO
     return markers
 }
 
-/** Señales de límite en el inicio de cada tramo con límite distinto al anterior. */
+/** Señales de límite OSM de la ruta o, si faltan, al inicio de cada tramo. */
 private fun buildSpeedLimitMarkers(route: RouteResult, metric: Boolean): JSONArray {
     val markers = JSONArray()
     val sampler = RouteSampler.create(route.geometry) ?: return markers
+    if (route.speedLimitSigns.isNotEmpty()) {
+        for (sign in route.speedLimitSigns.sortedBy { it.routeProgressMeters }) {
+            val limit = sign.speedLimitKmh.takeIf { it > 0 } ?: continue
+            val point = sampler.pointAt(sign.routeProgressMeters)
+            val displayLimit = if (metric) limit else (limit / 1.609344f).roundToInt()
+            markers.put(
+                JSONObject()
+                    .put("lat", point.latitude)
+                    .put("lon", point.longitude)
+                    .put("limit", displayLimit),
+            )
+            if (markers.length() >= 120) break
+        }
+        if (markers.length() > 0) return markers
+    }
     var lastLimit: Int? = null
     var lastDistance = -1000.0
     for (index in route.steps.indices) {

@@ -201,6 +201,71 @@ class NavigationEngineTest {
     }
 
     @Test
+    fun announcesOsmSpeedLimitSignsInsideSameStep() {
+        val signProgress = total / 2.0
+        val signRoute = RouteResult(
+            geometry = listOf(start, mid, finish),
+            steps = listOf(
+                RouteStep(
+                    type = 0,
+                    instruction = "Sal de la calle A.",
+                    streetName = "Calle A",
+                    startDistanceMeters = 0.0,
+                    endDistanceMeters = 0.0,
+                    lengthMeters = 0.0,
+                    timeSeconds = 0.0,
+                ),
+                RouteStep(
+                    type = 0,
+                    instruction = "Sigue por la calle A.",
+                    streetName = "Calle A",
+                    startDistanceMeters = 0.0,
+                    endDistanceMeters = total,
+                    lengthMeters = total,
+                    timeSeconds = 120.0,
+                    speedLimitKmh = 50,
+                ),
+                RouteStep(
+                    type = 4,
+                    instruction = "Llegada a tu destino.",
+                    streetName = null,
+                    startDistanceMeters = total,
+                    endDistanceMeters = total,
+                    lengthMeters = 0.0,
+                    timeSeconds = 0.0,
+                ),
+            ),
+            distanceMeters = total,
+            durationSeconds = 120.0,
+            speedLimitSigns = listOf(
+                SpeedLimitSign(routeProgressMeters = 0.0, speedLimitKmh = 50),
+                SpeedLimitSign(routeProgressMeters = signProgress, speedLimitKmh = 30),
+            ),
+        )
+        val session = NavigationSession(signRoute, templates = templates)
+        val begin = session.begin(start.latitude, start.longitude, 5f)
+        assertEquals(50, begin.guidance.speedLimitKmh)
+        assertFalse(begin.announcements.any { it.phase == VoicePhase.SPEED_LIMIT })
+
+        val beforeSign = pointAtDistance(signProgress - 60.0)
+        val stillOld = session.update(beforeSign.latitude, beforeSign.longitude, 5f)
+        assertEquals(50, stillOld.guidance.speedLimitKmh)
+        assertFalse(stillOld.announcements.any { it.phase == VoicePhase.SPEED_LIMIT })
+
+        val afterSign = pointAtDistance(signProgress + 20.0)
+        val changed = session.update(afterSign.latitude, afterSign.longitude, 5f)
+        assertEquals(30, changed.guidance.speedLimitKmh)
+        val speedMsg = changed.announcements.singleOrNull { it.phase == VoicePhase.SPEED_LIMIT }
+        assertNotNull(speedMsg)
+        assertEquals("Límite 30 km/h.", speedMsg!!.text)
+
+        val later = pointAtDistance(signProgress + 120.0)
+        val repeated = session.update(later.latitude, later.longitude, 5f)
+        assertEquals(30, repeated.guidance.speedLimitKmh)
+        assertFalse(repeated.announcements.any { it.phase == VoicePhase.SPEED_LIMIT })
+    }
+
+    @Test
     fun beginUsesCustomOpeningMessage() {
         val session = NavigationSession(route(), "Ruta recalculada.", templates)
         val update = session.begin(start.latitude, start.longitude, 5f)

@@ -227,6 +227,48 @@ class OsmRoadDataTest {
     }
 
     @Test
+    fun buildsSpeedLimitSignsForChangesInsideOneStep() {
+        val base = route()
+        val singleStep = base.copy(
+            steps = listOf(
+                RouteStep(
+                    type = 0,
+                    instruction = "Sigue por la calle A y luego por la calle B.",
+                    streetName = "Calle A",
+                    startDistanceMeters = 0.0,
+                    endDistanceMeters = total,
+                    lengthMeters = total,
+                    timeSeconds = 120.0,
+                ),
+                RouteStep(
+                    type = 4,
+                    instruction = "Llegada a tu destino.",
+                    streetName = null,
+                    startDistanceMeters = total,
+                    endDistanceMeters = total,
+                    lengthMeters = 0.0,
+                    timeSeconds = 0.0,
+                ),
+            ),
+        )
+        val wayA = OsmWay(
+            id = 1L,
+            tags = mapOf("highway" to "primary", "maxspeed" to "50"),
+            nodes = listOf(start, LatLng(40.00225, -3.7), mid),
+        )
+        val wayB = OsmWay(
+            id = 2L,
+            tags = mapOf("highway" to "secondary", "maxspeed" to "80"),
+            nodes = listOf(mid, LatLng(40.00675, -3.7), finish),
+        )
+        val result = OsmRoadData.apply(singleStep, OsmRoadResponse(ways = listOf(wayA, wayB)))
+
+        assertEquals(listOf(50, 80), result.speedLimitSigns.map { it.speedLimitKmh })
+        assertEquals(0.0, result.speedLimitSigns[0].routeProgressMeters, 5.0)
+        assertEquals(firstLeg, result.speedLimitSigns[1].routeProgressMeters, 10.0)
+    }
+
+    @Test
     fun keepsValhallaDataWhenAlreadyPresent() {
         val base = route().copy(
             steps = route().steps.mapIndexed { index, step ->

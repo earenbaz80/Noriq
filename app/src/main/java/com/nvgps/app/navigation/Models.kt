@@ -54,6 +54,12 @@ data class AverageSpeedZone(
     val routeEndMeters: Double? = null,
 )
 
+/** Señal de límite de velocidad de OpenStreetMap dentro de la ruta. */
+data class SpeedLimitSign(
+    val routeProgressMeters: Double,
+    val speedLimitKmh: Int,
+)
+
 /** Semáforo de OpenStreetMap (`highway=traffic_signals`). */
 data class TrafficSignal(
     val id: Long,
@@ -118,6 +124,7 @@ data class RouteResult(
     val durationSeconds: Double,
     val isImported: Boolean = false,
     val speedCameras: List<SpeedCamera> = emptyList(),
+    val speedLimitSigns: List<SpeedLimitSign> = emptyList(),
     val trafficSignals: List<TrafficSignal> = emptyList(),
     val averageSpeedZones: List<AverageSpeedZone> = emptyList(),
 )
@@ -148,6 +155,7 @@ fun RouteResult.forVehicleProfile(profile: VehicleProfile): RouteResult {
             step.copy(speedLimitKmh = null, laneHint = null, laneGuide = null, signpost = null)
         },
         speedCameras = emptyList(),
+        speedLimitSigns = emptyList(),
         trafficSignals = emptyList(),
         averageSpeedZones = emptyList(),
     )

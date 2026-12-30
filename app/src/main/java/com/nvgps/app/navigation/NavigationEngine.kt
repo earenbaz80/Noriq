@@ -18,6 +18,7 @@ private const val RADAR_ALERT_METERS = 450.0
 private const val RADAR_VISIBLE_METERS = 650.0
 private const val RADAR_PASSED_METERS = 15.0
 private const val AVERAGE_ZONE_VISIBLE_METERS = 450.0
+private const val SPEED_SIGN_PASS_TOLERANCE_METERS = 1.0
 
 data class NavigationAnnouncement(
     val text: String,
@@ -331,8 +332,18 @@ class NavigationSession(
         }
     }
 
+    private fun activeSpeedLimitSign(): SpeedLimitSign? {
+        if (arrived || route.speedLimitSigns.isEmpty()) return null
+        return route.speedLimitSigns
+            .asSequence()
+            .filter { it.routeProgressMeters <= progressMeters + SPEED_SIGN_PASS_TOLERANCE_METERS }
+            .maxByOrNull { it.routeProgressMeters }
+    }
+
     private fun effectiveSpeedLimitKmh(): Int? =
-        activeAverageZone()?.speedLimitKmh ?: currentRoadSpeedLimitKmh()
+        activeAverageZone()?.speedLimitKmh
+            ?: activeSpeedLimitSign()?.speedLimitKmh
+            ?: currentRoadSpeedLimitKmh()
 
     private fun currentRoadSpeedLimitKmh(): Int? {
         if (arrived || route.steps.isEmpty()) return null
@@ -349,7 +360,9 @@ class NavigationSession(
     private fun queueSpeedLimitAnnouncement(announcements: MutableList<NavigationAnnouncement>) {
         if (arrived) return
         val zoneLimit = activeAverageZone()?.speedLimitKmh
-        val detected = zoneLimit ?: currentRoadSpeedLimitKmh()
+        val detected = zoneLimit
+            ?: activeSpeedLimitSign()?.speedLimitKmh
+            ?: currentRoadSpeedLimitKmh()
         if (detected == null) {
             lastSpeedLimitKmh = null
             return
@@ -399,6 +412,7 @@ class NavigationSession(
         val zoneDistance = upcomingZone?.let { zone ->
             ((zone.routeStartMeters ?: 0.0) - progressMeters).coerceAtLeast(0.0)
         }
+        val activeSign = if (arrived) null else activeSpeedLimitSign()
         return NavigationGuidance(
             instruction = step?.instruction?.trim()?.takeIf { it.isNotEmpty() } ?: "Sigue la ruta.",
             maneuverType = step?.type ?: 0,
@@ -410,7 +424,9 @@ class NavigationSession(
             isFinalStep = isFinal,
             arrived = arrived,
             offRoute = offRoute,
-            speedLimitKmh = activeZone?.speedLimitKmh ?: speedLimitStep?.speedLimitKmh,
+            speedLimitKmh = activeZone?.speedLimitKmh
+                ?: activeSign?.speedLimitKmh
+                ?: speedLimitStep?.speedLimitKmh,
             laneHint = step?.laneHint,
             laneGuide = step?.laneGuide,
             signpost = step?.signpost,

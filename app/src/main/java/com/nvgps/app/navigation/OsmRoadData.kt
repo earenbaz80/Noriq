@@ -55,6 +55,9 @@ object OsmRoadData {
     private const val ZONE_MIN_LENGTH_METERS = 15.0
     private const val SIGNAL_MATCH_METERS = 28.0
     private const val MAX_SIGNALS = 400
+    private const val SIGN_MIN_LENGTH_METERS = 2.0
+    private const val SIGN_BREAK_EPSILON_METERS = 0.5
+    private const val MAX_SPEED_LIMIT_SIGNS = 240
     private const val JUNCTION_MATCH_METERS = 50.0
     private const val APPROACH_METERS = 30.0
     private const val TOUCH_TOLERANCE_METERS = 22.0
@@ -760,10 +763,62 @@ object OsmRoadData {
         return route.copy(
             steps = newSteps,
             speedCameras = uniqueCameras,
+            speedLimitSigns = buildSpeedLimitSigns(matchedWays, forwardById),
             trafficSignals = signals,
             averageSpeedZones = matchedZones.distinctBy { it.id }
                 .sortedBy { it.routeStartMeters ?: 0.0 },
         )
+    }
+
+    /**
+     * Convierte los límites de las vías OSM que siguen la ruta en señales con su
+     * distancia recorrida. Así se detectan cambios dentro de un mismo tramo.
+     */
+    private fun buildSpeedLimitSigns(
+        matchedWays: List<MatchedWay>,
+        forwardById: Map<Long, Boolean>,
+    ): List<SpeedLimitSign> {
+        data class Candidate(val start: Double, val end: Double, val limit: Int) {
+            val center: Double get() = (start + end) / 2.0
+        }
+        val candidates = matchedWays.mapNotNull { matched ->
+            val limit = speedLimitFor(matched.way, forwardById[matched.way.id] ?: true)
+                ?.takeIf { it > 0 } ?: return@mapNotNull null
+            val start = matched.minProgress
+            val end = matched.maxProgress
+            if (!start.isFinite() || !end.isFinite()) return@mapNotNull null
+            if (end - start < SIGN_MIN_LENGTH_METERS) return@mapNotNull null
+            Candidate(start, end, limit)
+        }.sortedBy { it.start }
+        if (candidates.isEmpty()) return emptyList()
+        val allBreakpoints = ArrayList<Double>(candidates.size * 2)
+        for (candidate in candidates) {
+            allBreakpoints.add(candidate.start)
+            allBreakpoints.add(candidate.end)
+        }
+        allBreakpoints.sort()
+        val breakpoints = ArrayList<Double>(allBreakpoints.size)
+        for (point in allBreakpoints) {
+            if (breakpoints.isEmpty() || point - breakpoints.last() > SIGN_BREAK_EPSILON_METERS) {
+                breakpoints.add(point)
+            }
+        }
+        val signs = ArrayList<SpeedLimitSign>()
+        var lastLimit: Int? = null
+        for (index in 0 until breakpoints.size - 1) {
+            val start = breakpoints[index]
+            val end = breakpoints[index + 1]
+            if (end - start < SIGN_BREAK_EPSILON_METERS) continue
+            val mid = (start + end) / 2.0
+            val winner = candidates
+                .filter { it.start <= mid && mid <= it.end }
+                .minByOrNull { abs(it.center - mid) } ?: continue
+            if (winner.limit == lastLimit) continue
+            lastLimit = winner.limit
+            signs.add(SpeedLimitSign(routeProgressMeters = start, speedLimitKmh = winner.limit))
+            if (signs.size >= MAX_SPEED_LIMIT_SIGNS) break
+        }
+        return signs
     }
 
     private data class MatchedWay(
