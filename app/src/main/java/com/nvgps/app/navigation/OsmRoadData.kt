@@ -45,8 +45,8 @@ fun interface OfflineOsmProvider {
  * ruta se mantiene sin estos datos.
  */
 object OsmRoadData {
-    private const val ROUTE_BUDGET_MS = 30_000L
-    private const val ROUTE_READ_TIMEOUT_MS = 25_000
+    private const val ROUTE_BUDGET_MS = 8_000L
+    private const val ROUTE_READ_TIMEOUT_MS = 7_000
     private const val MAX_CHUNKS = 12
     private const val CHUNK_SPAN_DEGREES = 0.12
     private const val BBOX_PADDING_DEGREES = 0.0015
@@ -66,30 +66,52 @@ object OsmRoadData {
     private const val TOUCH_TOLERANCE_METERS = 22.0
 
     /**
+     * Aplica solo los datos OSM locales (zonas descargadas), sin consultar la red.
+     * Nunca lanza: si no hay datos, devuelve [route].
+     */
+    fun enrichLocal(route: RouteResult, offlineData: OsmRoadResponse? = null): RouteResult {
+        if (route.geometry.size < 2) return route
+        val local = offlineData?.takeIf { it.hasData() } ?: return route
+        return apply(route, local)
+    }
+
+    /**
+     * Consulta Overpass y devuelve la ruta enriquecida. Devuelve null si no hay datos
+     * en línea para no reemplazar una ruta ya visible. Nunca lanza.
+     */
+    fun enrichOnline(route: RouteResult, offlineData: OsmRoadResponse? = null): RouteResult? {
+        if (route.geometry.size < 2) return null
+        val online = fetchOnlineData(route) ?: return null
+        val local = offlineData?.takeIf { it.hasData() }
+        val data = if (local != null) mergeResponses(online, local) else online
+        return apply(route, data)
+    }
+
+    /**
      * Consulta Overpass y aplica los datos a la ruta. Si Overpass falla o no responde,
      * usa [offlineData] de las zonas descargadas. Nunca lanza: si no hay datos, devuelve [route].
      */
     fun enrichSync(route: RouteResult, offlineData: OsmRoadResponse? = null): RouteResult {
         if (route.geometry.size < 2) return route
-        val fallback = offlineData?.takeIf { it.hasData() }
-        val query = buildRoadQuery(route)
-        val online = if (query != null) {
-            try {
-                val body = OsmOverpass.query(query, ROUTE_BUDGET_MS, ROUTE_READ_TIMEOUT_MS)
-                runCatching { parseResponse(body) }.getOrNull()
-            } catch (error: Exception) {
-                android.util.Log.w("NvGpsOsm", "Sin datos de vía OSM: ${error.message}")
-                null
-            }
-        } else {
-            null
-        }
+        val local = offlineData?.takeIf { it.hasData() }
+        val online = fetchOnlineData(route)
         val data = when {
-            online != null && fallback != null -> mergeResponses(online, fallback)
-            online != null -> online.takeIf { it.hasData() }
-            else -> fallback
+            online != null && local != null -> mergeResponses(online, local)
+            online != null -> online
+            else -> local
         } ?: return route
         return apply(route, data)
+    }
+
+    private fun fetchOnlineData(route: RouteResult): OsmRoadResponse? {
+        val query = buildRoadQuery(route) ?: return null
+        return try {
+            val body = OsmOverpass.query(query, ROUTE_BUDGET_MS, ROUTE_READ_TIMEOUT_MS)
+            runCatching { parseResponse(body) }.getOrNull()?.takeIf { it.hasData() }
+        } catch (error: Exception) {
+            android.util.Log.w("NvGpsOsm", "Sin datos de vía OSM: ${error.message}")
+            null
+        }
     }
 
     internal fun OsmRoadResponse.hasData(): Boolean =
@@ -164,7 +186,7 @@ object OsmRoadData {
             "way[\"enforcement\"=\"average_speed\"]",
             "rel[\"type\"=\"enforcement\"][\"enforcement\"~\"average_speed|average speed|maxspeed|traffic_signals|traffic signals|red_light|redlight|red light|mobile_speed_camera|mobile speed camera\",i]",
         )
-        val builder = StringBuilder("[out:json][timeout:20];\n(\n")
+        val builder = StringBuilder("[out:json][timeout:8];\n(\n")
         for (chunk in chunks) {
             val bbox = "${chunk.south},${chunk.west},${chunk.north},${chunk.east}"
             for (filter in filters) {

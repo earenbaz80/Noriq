@@ -266,6 +266,41 @@ class NavigationEngineTest {
     }
 
     @Test
+    fun appliesEnrichedRouteAfterStartAndUsesSigns() {
+        val base = route()
+        val signProgress = firstLeg + secondLeg / 2.0
+        val enriched = base.copy(
+            speedLimitSigns = listOf(
+                SpeedLimitSign(routeProgressMeters = signProgress, speedLimitKmh = 60),
+            ),
+        )
+        val session = NavigationSession(base, templates = templates)
+        val begin = session.begin(start.latitude, start.longitude, 5f)
+        assertEquals(50, begin.guidance.speedLimitKmh)
+        val before = pointAtDistance(signProgress - 40.0)
+        val beforeUpdate = session.update(before.latitude, before.longitude, 5f)
+        assertEquals(50, beforeUpdate.guidance.speedLimitKmh)
+
+        val applied = session.applyEnrichedRoute(enriched)
+        assertNotNull(applied)
+        assertEquals(50, applied!!.guidance.speedLimitKmh)
+
+        val after = pointAtDistance(signProgress + 20.0)
+        val changed = session.update(after.latitude, after.longitude, 5f)
+        assertEquals(60, changed.guidance.speedLimitKmh)
+        val speedMsg = changed.announcements.singleOrNull { it.phase == VoicePhase.SPEED_LIMIT }
+        assertNotNull(speedMsg)
+        assertEquals("Límite 60 km/h.", speedMsg!!.text)
+
+        val lateSession = NavigationSession(base, templates = templates)
+        lateSession.begin(start.latitude, start.longitude, 5f)
+        lateSession.update(after.latitude, after.longitude, 5f)
+        val lateApplied = lateSession.applyEnrichedRoute(enriched)
+        assertNotNull(lateApplied)
+        assertEquals(60, lateApplied!!.guidance.speedLimitKmh)
+    }
+
+    @Test
     fun beginUsesCustomOpeningMessage() {
         val session = NavigationSession(route(), "Ruta recalculada.", templates)
         val update = session.begin(start.latitude, start.longitude, 5f)

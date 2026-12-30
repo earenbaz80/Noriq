@@ -65,10 +65,14 @@ private data class RouteMatch(
  * calcula la distancia a la próxima maniobra y prepara los avisos de voz.
  */
 class NavigationSession(
-    val route: RouteResult,
+    route: RouteResult,
     val openingMessage: String? = null,
     val templates: VoiceTemplates = VoiceTemplates.forLocale(Locale.getDefault()),
 ) {
+    /** Ruta activa; puede recibir datos OSM en segundo plano sin reiniciar el seguimiento. */
+    var route: RouteResult = route
+        private set
+
     private val cumulative: DoubleArray
     private val totalDistance: Double
 
@@ -84,11 +88,13 @@ class NavigationSession(
     private var lastSpeedLimitKmh: Int? = null
     private var offRouteCount = 0
     private var startSnapDistance = 0.0
-    private val cameras: List<SpeedCamera> = route.speedCameras
+    private var lastMatch: RouteMatch? = null
+    private var lastOffRoute = false
+    private var cameras: List<SpeedCamera> = route.speedCameras
         .filter { it.routeProgressMeters.isFinite() }
         .sortedBy { it.routeProgressMeters }
     private val alertedCameras = HashSet<Long>()
-    private val averageZones: List<AverageSpeedZone> = route.averageSpeedZones
+    private var averageZones: List<AverageSpeedZone> = route.averageSpeedZones
         .filter { zone ->
             val start = zone.routeStartMeters
             val end = zone.routeEndMeters
@@ -125,6 +131,8 @@ class NavigationSession(
         upcomingIndex = if (route.steps.size > 1) 1 else 0
 
         val match = matchLocation(latitude, longitude, hintProgress = null)
+        lastMatch = match
+        lastOffRoute = false
         progressMeters = match.progressMeters
         startSnapDistance = match.distanceMeters
         advanceUpcoming()
@@ -158,7 +166,9 @@ class NavigationSession(
         if (!started) return begin(latitude, longitude, accuracy)
 
         val match = matchLocation(latitude, longitude, hintProgress = progressMeters)
+        lastMatch = match
         if (arrived) {
+            lastOffRoute = false
             return NavigationUpdate(buildGuidance(match, offRoute = false), emptyList())
         }
 
@@ -169,6 +179,7 @@ class NavigationSession(
         if (isArrivedNow()) {
             arrived = true
             offRouteCount = 0
+            lastOffRoute = false
             announcements.add(
                 NavigationAnnouncement(templates.arrived(), flush = true, phase = VoicePhase.ARRIVED),
             )
@@ -182,6 +193,7 @@ class NavigationSession(
         val isOff = match.distanceMeters > threshold
         offRouteCount = if (isOff) offRouteCount + 1 else 0
         val offRoute = offRouteCount >= OFF_ROUTE_CONSECUTIVE_FIXES
+        lastOffRoute = offRoute
         if (!offRoute) {
             queueUpcomingAnnouncement(announcements)
             queueRadarAnnouncement(announcements)
@@ -189,6 +201,32 @@ class NavigationSession(
             queueSpeedLimitAnnouncement(announcements)
         }
         return NavigationUpdate(buildGuidance(match, offRoute), announcements)
+    }
+
+    /**
+     * Aplica una ruta enriquecida con datos OSM posteriores al inicio. Conserva el
+     * progreso y los avisos ya dados; devuelve la guía actualizada si ya se inició.
+     */
+    fun applyEnrichedRoute(enriched: RouteResult): NavigationUpdate? {
+        if (enriched.geometry.size != route.geometry.size ||
+            enriched.distanceMeters != route.distanceMeters
+        ) {
+            return null
+        }
+        route = enriched
+        cameras = enriched.speedCameras
+            .filter { it.routeProgressMeters.isFinite() }
+            .sortedBy { it.routeProgressMeters }
+        averageZones = enriched.averageSpeedZones
+            .filter { zone ->
+                val start = zone.routeStartMeters
+                val end = zone.routeEndMeters
+                start != null && end != null && end > start
+            }
+            .sortedBy { it.routeStartMeters ?: 0.0 }
+        if (!started) return null
+        val match = lastMatch ?: return null
+        return NavigationUpdate(buildGuidance(match, lastOffRoute), emptyList())
     }
 
     private fun isArrivedNow(): Boolean = remainingDistance() <= ARRIVAL_RADIUS_METERS

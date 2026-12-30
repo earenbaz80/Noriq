@@ -644,6 +644,28 @@ fun NvGpsApp(
                 offlineStore.loadOsmDataForGeometry(computed.geometry, localZones)
                     ?.toOsmRoadResponse()
             },
+            onOsmEnriched = { enriched ->
+                if (requestId != routeRequestId || destination != target) return@route
+                val enrichedRoute = enriched.forVehicleProfile(profile)
+                route = enrichedRoute
+                navigationSession?.let { session ->
+                    val update = session.applyEnrichedRoute(enrichedRoute) ?: return@let
+                    val effectiveRadarWarnings = radarWarnings && profile.motorized &&
+                        (countryRules?.radarAlertsAllowed ?: true)
+                    val effectiveLaneWarnings = laneWarnings && profile.motorized
+                    guidance = update.guidance.withWarningPolicy(
+                        motorized = profile.motorized,
+                        radarAllowed = effectiveRadarWarnings,
+                        laneAllowed = effectiveLaneWarnings,
+                    )
+                }
+                if (mapReady && mapError == null) {
+                    webView?.evaluateJavascript(
+                        "window.NvGps && window.NvGps.showRoute(${buildRouteJson(enrichedRoute, target, useMetric)}, false);",
+                        null,
+                    )
+                }
+            },
         ) { result ->
             if (requestId == routeRequestId) {
                 result.onSuccess { computed ->
