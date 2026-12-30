@@ -24,6 +24,10 @@ data class RouteOptions(
     val avoidTolls: Boolean = false,
     val avoidHighways: Boolean = false,
     val avoidFerries: Boolean = false,
+    val avoidUnpaved: Boolean = false,
+    val avoidTunnels: Boolean = false,
+    val shortest: Boolean = false,
+    val profile: VehicleProfile = VehicleProfile.CAR,
 )
 
 object NavigationApi {
@@ -145,15 +149,22 @@ object NavigationApi {
                     .put(JSONObject().put("lat", fromLatitude).put("lon", fromLongitude))
                     .put(JSONObject().put("lat", toLatitude).put("lon", toLongitude)),
             )
-            put("costing", "auto")
+            val costing = options.profile.costing
+            put("costing", costing)
             put("language", "es-ES")
             put("units", "kilometers")
             val costingOptions = JSONObject()
-            if (options.avoidTolls) costingOptions.put("use_tolls", 0.0)
-            if (options.avoidHighways) costingOptions.put("use_highways", 0.0)
-            if (options.avoidFerries) costingOptions.put("use_ferry", 0.0)
+            // Las opciones de evitación solo aplican a perfiles motorizados.
+            if (options.profile.motorized) {
+                if (options.avoidTolls) costingOptions.put("use_tolls", 0.0)
+                if (options.avoidHighways) costingOptions.put("use_highways", 0.0)
+                if (options.avoidFerries) costingOptions.put("use_ferry", 0.0)
+                if (options.avoidUnpaved) costingOptions.put("use_tracks", 0.0)
+                if (options.avoidTunnels) costingOptions.put("tunnel_penalty", 3600)
+            }
+            if (options.shortest) costingOptions.put("shortest", true)
             if (costingOptions.length() > 0) {
-                put("costing_options", JSONObject().put("auto", costingOptions))
+                put("costing_options", JSONObject().put(costing, costingOptions))
             }
         }.toString()
 
@@ -189,6 +200,8 @@ object NavigationApi {
             connection.disconnect()
         }
         val route = parseRoute(body)
+        // En bicicleta o a pie no se añaden radares, carriles ni límites de velocidad.
+        if (!options.profile.motorized) return route
         // Datos de vía y radares de OpenStreetMap: opcionales y con tiempo limitado.
         return runCatching { OsmRoadData.enrichSync(route) }.getOrElse { error ->
             Log.w(TAG, "No se pudieron obtener datos de vía de OSM: ${error.message}")

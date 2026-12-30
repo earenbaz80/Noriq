@@ -53,6 +53,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -157,6 +158,8 @@ fun SearchPanel(
     onImportGpx: (() -> Unit)? = null,
     favoriteKeys: Set<String> = emptySet(),
     onToggleFavorite: ((PlaceResult) -> Unit)? = null,
+    voiceListening: Boolean = false,
+    onVoiceClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val focusManager = LocalFocusManager.current
@@ -185,7 +188,10 @@ fun SearchPanel(
                 singleLine = true,
                 placeholder = {
                     Text(
-                        text = stringResource(R.string.search_placeholder),
+                        text = stringResource(
+                            if (voiceListening) R.string.search_voice_listening
+                            else R.string.search_placeholder,
+                        ),
                         fontSize = 14.sp,
                     )
                 },
@@ -198,14 +204,29 @@ fun SearchPanel(
                     )
                 },
                 trailingIcon = {
-                    if (query.isNotEmpty()) {
-                        IconButton(onClick = onClear, modifier = Modifier.pressSink()) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_close),
-                                contentDescription = stringResource(R.string.cd_clear_search),
-                                tint = UiTextSecondary,
-                                modifier = Modifier.size(20.dp),
-                            )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (query.isNotEmpty()) {
+                            IconButton(onClick = onClear, modifier = Modifier.pressSink()) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_close),
+                                    contentDescription = stringResource(R.string.cd_clear_search),
+                                    tint = UiTextSecondary,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+                        onVoiceClick?.let { voiceClick ->
+                            IconButton(onClick = voiceClick, modifier = Modifier.pressSink()) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_mic),
+                                    contentDescription = stringResource(
+                                        if (voiceListening) R.string.search_voice_listening
+                                        else R.string.search_voice,
+                                    ),
+                                    tint = if (voiceListening) RetroCoral else UiTextSecondary,
+                                    modifier = Modifier.size(21.dp),
+                                )
+                            }
                         }
                     }
                 },
@@ -1081,6 +1102,77 @@ private fun maneuverDistanceLabel(guidance: NavigationGuidance): String {
 }
 
 @Composable
+fun TachometerOverlay(
+    speedKmh: Float,
+    speedLimitKmh: Int?,
+    metric: Boolean = true,
+    overspeedAlert: Boolean = true,
+    modifier: Modifier = Modifier,
+) {
+    val speed = (if (metric) speedKmh else speedKmh / 1.609344f).roundToInt().coerceAtLeast(0)
+    val speedUnit = if (metric) "km/h" else "mph"
+    val overLimit = isOverspeed(speedKmh, speedLimitKmh, overspeedAlert)
+    val speedColor = if (overLimit) Color(0xFFFF5252) else UiTextPrimary
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        Column(horizontalAlignment = Alignment.End) {
+            Text(
+                text = speed.toString(),
+                color = speedColor,
+                style = TextStyle(
+                    shadow = OverlayTextShadow,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 44.sp,
+                    lineHeight = 44.sp,
+                ),
+            )
+            Text(
+                text = speedUnit,
+                color = speedColor,
+                style = TextStyle(
+                    shadow = OverlayTextShadow,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp,
+                ),
+            )
+        }
+        if (speedLimitKmh != null && speedLimitKmh > 0) {
+            Spacer(Modifier.width(10.dp))
+            val limitValue = if (metric) {
+                speedLimitKmh
+            } else {
+                (speedLimitKmh / 1.609344f).roundToInt()
+            }
+            Box(
+                modifier = Modifier.size(46.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Canvas(modifier = Modifier.matchParentSize()) {
+                    val radius = size.minDimension / 2f
+                    drawCircle(
+                        color = if (overLimit) Color(0xFFD32F2F) else Color.White,
+                        radius = radius,
+                    )
+                    drawCircle(
+                        color = if (overLimit) Color.White else UiTextPrimary,
+                        radius = radius - 2.dp.toPx(),
+                        style = Stroke(width = 3.5.dp.toPx()),
+                    )
+                }
+                Text(
+                    text = limitValue.toString(),
+                    color = if (overLimit) Color.White else UiTextPrimary,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp,
+                )
+            }
+        }
+    }
+}
+
+@Composable
 fun OverlayTextButton(
     label: String,
     onClick: () -> Unit,
@@ -1116,6 +1208,15 @@ fun EndNavigationButton(
         onClick = onClick,
         modifier = modifier.height(48.dp),
     )
+}
+
+internal fun isOverspeed(
+    speedKmh: Float,
+    speedLimitKmh: Int?,
+    alertEnabled: Boolean = true,
+): Boolean {
+    if (!alertEnabled || speedLimitKmh == null || speedLimitKmh <= 0) return false
+    return speedKmh.toDouble() > speedLimitKmh * 1.05 + 1.0
 }
 
 internal fun formatSpeedLimit(kmh: Int, metric: Boolean): String {

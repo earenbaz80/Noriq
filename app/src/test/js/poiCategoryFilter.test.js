@@ -1,0 +1,360 @@
+import { beforeAll, describe, expect, test } from 'bun:test';
+
+const ALL_CATEGORIES = 'food,fuel,parking,lodging,health,shopping,transit,leisure';
+
+const ORIGINAL_LAYERS = [
+    {
+        id: 'background',
+        type: 'background',
+        paint: { 'background-color': '#f8f4f0' },
+    },
+    {
+        id: 'park',
+        type: 'fill',
+        'source-layer': 'park',
+        paint: { 'fill-color': '#d8e8c8' },
+    },
+    {
+        id: 'road_minor',
+        type: 'line',
+        'source-layer': 'transportation',
+        paint: { 'line-color': '#fff' },
+    },
+    {
+        id: 'building',
+        type: 'fill',
+        'source-layer': 'building',
+        paint: { 'fill-color': 'hsl(35,8%,85%)', 'fill-outline-color': 'hsl(35,6%,79%)' },
+    },
+    {
+        id: 'poi_r20',
+        type: 'symbol',
+        'source-layer': 'poi',
+        filter: ['!=', ['get', 'class'], 'railway'],
+        layout: { visibility: 'visible' },
+        paint: { 'text-color': '#666', 'text-halo-color': 'rgba(255,255,255,0.8)' },
+    },
+    {
+        id: 'poi_r1',
+        type: 'symbol',
+        'source-layer': 'poi',
+        layout: { visibility: 'visible' },
+        paint: { 'text-color': '#666' },
+    },
+    {
+        id: 'label_city',
+        type: 'symbol',
+        'source-layer': 'place',
+        paint: { 'text-color': '#333' },
+    },
+];
+
+let MockMap;
+
+function clone(value) {
+    return value === undefined ? undefined : JSON.parse(JSON.stringify(value));
+}
+
+function setupDom() {
+    const context = {
+        beginPath() {},
+        moveTo() {},
+        lineTo() {},
+        closePath() {},
+        fill() {},
+        fillStyle: '',
+        getImageData() {
+            return { width: 16, height: 16, data: new Uint8Array(16 * 16 * 4) };
+        },
+    };
+    globalThis.document = {
+        body: { classList: { toggle() {}, add() {}, remove() {} } },
+        getElementById() {
+            return { addEventListener() {}, style: {} };
+        },
+        createElement(tag) {
+            if (tag === 'canvas') {
+                return { width: 0, height: 0, getContext: () => context };
+            }
+            return {
+                className: '',
+                textContent: '',
+                style: {},
+                setAttribute() {},
+                appendChild() {},
+                addEventListener() {},
+                classList: { add() {}, remove() {}, toggle() {} },
+            };
+        },
+    };
+}
+
+function setupMaplibre() {
+    MockMap = class {
+        constructor() {
+            this.handlers = {};
+            this.sources = {
+                openmaptiles: { type: 'vector', setData() {} },
+            };
+            this.layers = clone(ORIGINAL_LAYERS);
+            this.zoom = 14.6;
+            this.pitch = 55;
+            this.bearing = 0;
+            this.center = { lat: 19.4326, lng: -99.1332 };
+            this.maxPitch = 60;
+            this.padding = { top: 0, bottom: 0, left: 0, right: 0 };
+            this.terrain = null;
+            this.images = {};
+            MockMap.instance = this;
+        }
+        on(event, handler) {
+            (this.handlers[event] || (this.handlers[event] = [])).push(handler);
+        }
+        emit(event) {
+            (this.handlers[event] || []).forEach((handler) => handler({}));
+        }
+        getStyle() {
+            return {
+                sources: clone(this.sources),
+                layers: clone(this.layers),
+            };
+        }
+        getLayer(id) {
+            return this.layers.find((layer) => layer.id === id);
+        }
+        getSource(id) {
+            return this.sources[id];
+        }
+        addSource(id, spec) {
+            this.sources[id] = {
+                ...clone(spec),
+                setData() {},
+            };
+        }
+        removeSource(id) {
+            delete this.sources[id];
+        }
+        addLayer(layer) {
+            if (this.getLayer(layer.id)) return;
+            this.layers.push(clone(layer));
+        }
+        removeLayer(id) {
+            this.layers = this.layers.filter((layer) => layer.id !== id);
+        }
+        setLayoutProperty(id, prop, value) {
+            const layer = this.getLayer(id);
+            if (!layer) return;
+            layer.layout = layer.layout || {};
+            layer.layout[prop] = value;
+        }
+        getLayoutProperty(id, prop) {
+            const layer = this.getLayer(id);
+            return layer && layer.layout ? layer.layout[prop] : undefined;
+        }
+        setPaintProperty(id, prop, value) {
+            const layer = this.getLayer(id);
+            if (!layer) return;
+            layer.paint = layer.paint || {};
+            layer.paint[prop] = value;
+        }
+        getPaintProperty(id, prop) {
+            const layer = this.getLayer(id);
+            return layer && layer.paint ? layer.paint[prop] : undefined;
+        }
+        setFilter(id, filter) {
+            const layer = this.getLayer(id);
+            if (!layer) return;
+            if (filter === undefined || filter === null) delete layer.filter;
+            else layer.filter = clone(filter);
+        }
+        getFilter(id) {
+            const layer = this.getLayer(id);
+            return layer ? layer.filter : undefined;
+        }
+        hasImage(id) {
+            return !!this.images[id];
+        }
+        addImage(id, image) {
+            this.images[id] = image;
+        }
+        getZoom() {
+            return this.zoom;
+        }
+        getPitch() {
+            return this.pitch;
+        }
+        getBearing() {
+            return this.bearing;
+        }
+        getCenter() {
+            return this.center;
+        }
+        getMaxPitch() {
+            return this.maxPitch;
+        }
+        setMaxPitch(value) {
+            this.maxPitch = value;
+        }
+        isMoving() {
+            return false;
+        }
+        getPadding() {
+            return this.padding;
+        }
+        setPadding(value) {
+            this.padding = value;
+        }
+        setTerrain(value) {
+            this.terrain = value;
+        }
+        setProjection() {}
+        setSky() {}
+        setLight() {}
+        easeTo() {}
+        jumpTo() {}
+        fitBounds() {}
+        setStyle() {}
+        resize() {}
+    };
+    globalThis.maplibregl = {
+        Map: MockMap,
+        Marker: class {
+            setLngLat() {
+                return this;
+            }
+            addTo() {
+                return this;
+            }
+            remove() {}
+            getElement() {
+                return null;
+            }
+        },
+        LngLatBounds: class {
+            extend() {
+                return this;
+            }
+        },
+    };
+    globalThis.window = {
+        maplibregl: globalThis.maplibregl,
+        location: { href: 'https://appassets.androidplatform.net/assets/map/index.html' },
+        setTimeout: () => 1,
+        clearTimeout() {},
+        setInterval: () => 1,
+        clearInterval() {},
+        requestAnimationFrame: () => 1,
+        addEventListener() {},
+    };
+}
+
+function matchesFilter(expression, properties) {
+    if (typeof expression === 'boolean') return expression;
+    if (!Array.isArray(expression)) return false;
+    const [op, ...args] = expression;
+    if (op === 'all') return args.every((item) => matchesFilter(item, properties));
+    if (op === 'any') return args.some((item) => matchesFilter(item, properties));
+    if (op === '!') return !matchesFilter(args[0], properties);
+    if (op === 'get') return properties[args[0]];
+    if (op === 'literal') return args[0];
+    if (op === 'in') {
+        const needle = resolveValue(args[0], properties);
+        const haystack = resolveValue(args[1], properties);
+        return Array.isArray(haystack) && haystack.includes(needle);
+    }
+    if (op === '==') return resolveValue(args[0], properties) === resolveValue(args[1], properties);
+    if (op === '!=') return resolveValue(args[0], properties) !== resolveValue(args[1], properties);
+    throw new Error('Unsupported filter operator: ' + op);
+}
+
+function resolveValue(expression, properties) {
+    if (Array.isArray(expression)) {
+        const [op, ...args] = expression;
+        if (op === 'get') return properties[args[0]];
+        if (op === 'literal') return args[0];
+        throw new Error('Unsupported value operator: ' + op);
+    }
+    return expression;
+}
+
+function poiMatches(map, layerId, poiClass) {
+    return matchesFilter(map.getLayer(layerId).filter, { class: poiClass });
+}
+
+beforeAll(async () => {
+    setupDom();
+    setupMaplibre();
+    await import('../../main/assets/map/map.js');
+    MockMap.instance.emit('load');
+    expect(window.NvGps).toBeDefined();
+});
+
+describe('POI category filter with day and night themes', () => {
+    test('day mode filters POI classes and restores base filters when all categories are active', () => {
+        window.NvGps.setTheme('day');
+        window.NvGps.setPoiCategories('food');
+
+        const map = MockMap.instance;
+        expect(poiMatches(map, 'poi_r20', 'restaurant')).toBe(true);
+        expect(poiMatches(map, 'poi_r20', 'fuel')).toBe(false);
+        // Classes without a category stay visible; the layer base filter still applies.
+        expect(poiMatches(map, 'poi_r20', 'police')).toBe(true);
+        expect(poiMatches(map, 'poi_r20', 'railway')).toBe(false);
+        expect(poiMatches(map, 'poi_r1', 'restaurant')).toBe(true);
+        expect(poiMatches(map, 'poi_r1', 'fuel')).toBe(false);
+
+        window.NvGps.setPoiCategories('');
+        expect(poiMatches(map, 'poi_r20', 'restaurant')).toBe(false);
+        expect(poiMatches(map, 'poi_r1', 'fuel')).toBe(false);
+
+        window.NvGps.setPoiCategories(ALL_CATEGORIES);
+        expect(map.getLayer('poi_r20').filter).toEqual(['!=', ['get', 'class'], 'railway']);
+        expect(map.getLayer('poi_r1').filter).toBeUndefined();
+        expect(map.getPaintProperty('poi_r1', 'text-color')).toBe('#666');
+        expect(map.getPaintProperty('park', 'fill-color')).toBe('#d8e8c8');
+    });
+
+    test('night mode keeps the category filter and changes colors; day mode restores both', () => {
+        const map = MockMap.instance;
+        window.NvGps.setTheme('day');
+        window.NvGps.setPoiCategories('fuel');
+
+        const dayFilter20 = map.getLayer('poi_r20').filter;
+        const dayFilter1 = map.getLayer('poi_r1').filter;
+        expect(poiMatches(map, 'poi_r20', 'fuel')).toBe(true);
+        expect(poiMatches(map, 'poi_r20', 'restaurant')).toBe(false);
+
+        window.NvGps.setTheme('night');
+
+        expect(map.getLayer('poi_r20').filter).toEqual(dayFilter20);
+        expect(map.getLayer('poi_r1').filter).toEqual(dayFilter1);
+        expect(poiMatches(map, 'poi_r20', 'fuel')).toBe(true);
+        expect(poiMatches(map, 'poi_r20', 'restaurant')).toBe(false);
+        expect(poiMatches(map, 'poi_r1', 'fuel')).toBe(true);
+        expect(poiMatches(map, 'poi_r1', 'restaurant')).toBe(false);
+
+        expect(map.getPaintProperty('poi_r20', 'text-color')).not.toBe('#666');
+        expect(map.getPaintProperty('park', 'fill-color')).toBe('#163321');
+        expect(map.getPaintProperty('road_minor', 'line-color')).toBe('#7f8a99');
+
+        // The filter still works while night mode is active.
+        window.NvGps.setPoiCategories('leisure');
+        const nightLeisureFilter20 = clone(map.getLayer('poi_r20').filter);
+        const nightLeisureFilter1 = clone(map.getLayer('poi_r1').filter);
+        expect(poiMatches(map, 'poi_r20', 'restaurant')).toBe(false);
+        expect(poiMatches(map, 'poi_r20', 'park')).toBe(true);
+        expect(map.getPaintProperty('poi_r20', 'text-color')).not.toBe('#666');
+
+        window.NvGps.setTheme('day');
+        expect(map.getLayer('poi_r20').filter).toEqual(nightLeisureFilter20);
+        expect(map.getLayer('poi_r1').filter).toEqual(nightLeisureFilter1);
+        expect(poiMatches(map, 'poi_r20', 'park')).toBe(true);
+        expect(poiMatches(map, 'poi_r20', 'restaurant')).toBe(false);
+        expect(map.getPaintProperty('poi_r1', 'text-color')).toBe('#666');
+        expect(map.getPaintProperty('park', 'fill-color')).toBe('#d8e8c8');
+
+        window.NvGps.setPoiCategories(ALL_CATEGORIES);
+        expect(map.getLayer('poi_r20').filter).toEqual(['!=', ['get', 'class'], 'railway']);
+        expect(map.getLayer('poi_r1').filter).toBeUndefined();
+    });
+});

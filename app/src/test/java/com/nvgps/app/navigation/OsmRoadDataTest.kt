@@ -174,10 +174,24 @@ class OsmRoadDataTest {
     }
 
     @Test
+    fun appliesTrafficSignalsNearRoute() {
+        val data = OsmRoadResponse(
+            signals = listOf(
+                TrafficSignal(id = 701L, latitude = 40.00225, longitude = -3.7),
+                TrafficSignal(id = 702L, latitude = 40.05, longitude = -3.7),
+            ),
+        )
+        val result = OsmRoadData.apply(route(), data)
+        assertEquals(1, result.trafficSignals.size)
+        assertEquals(701L, result.trafficSignals.single().id)
+    }
+
+    @Test
     fun buildsQueryWithRouteBoxes() {
         val query = OsmRoadData.buildRoadQuery(route())
         assertTrue(query != null)
         assertTrue(query!!.contains("node[\"highway\"=\"speed_camera\"]"))
+        assertTrue(query.contains("node[\"highway\"=\"traffic_signals\"]"))
         assertTrue(query.contains("way[\"highway\"][\"maxspeed\"]"))
         assertTrue(query.contains("way[\"highway\"][\"turn:lanes\"]"))
         assertTrue(query.contains("out tags geom;"))

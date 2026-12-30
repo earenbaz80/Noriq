@@ -2,6 +2,7 @@ package com.nvgps.app
 
 import android.content.Context
 import com.nvgps.app.navigation.PlaceResult
+import com.nvgps.app.navigation.VehicleProfile
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -82,6 +83,30 @@ class AppSettings(context: Context) {
             prefs.edit().putBoolean(KEY_AVOID_FERRIES, value).apply()
         }
 
+    var avoidUnpaved: Boolean
+        get() = prefs.getBoolean(KEY_AVOID_UNPAVED, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_AVOID_UNPAVED, value).apply()
+        }
+
+    var avoidTunnels: Boolean
+        get() = prefs.getBoolean(KEY_AVOID_TUNNELS, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_AVOID_TUNNELS, value).apply()
+        }
+
+    var routeType: String
+        get() = normalizeRouteType(prefs.getString(KEY_ROUTE_TYPE, ROUTE_FASTEST))
+        set(value) {
+            prefs.edit().putString(KEY_ROUTE_TYPE, normalizeRouteType(value)).apply()
+        }
+
+    var vehicleProfile: String
+        get() = normalizeProfile(prefs.getString(KEY_VEHICLE_PROFILE, PROFILE_CAR))
+        set(value) {
+            prefs.edit().putString(KEY_VEHICLE_PROFILE, normalizeProfile(value)).apply()
+        }
+
     var timeFormat24h: Boolean
         get() = prefs.getBoolean(KEY_TIME_24H, true)
         set(value) {
@@ -92,6 +117,82 @@ class AppSettings(context: Context) {
         get() = normalizeUnits(prefs.getString(KEY_UNITS, UNITS_AUTO))
         set(value) {
             prefs.edit().putString(KEY_UNITS, normalizeUnits(value)).apply()
+        }
+
+    var mapTheme: String
+        get() = normalizeTheme(prefs.getString(KEY_MAP_THEME, THEME_AUTO))
+        set(value) {
+            prefs.edit().putString(KEY_MAP_THEME, normalizeTheme(value)).apply()
+        }
+
+    var showPois: Boolean
+        get() = prefs.getBoolean(KEY_SHOW_POIS, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_SHOW_POIS, value).apply()
+        }
+
+    var showHouseNumbers: Boolean
+        get() = prefs.getBoolean(KEY_SHOW_HOUSE_NUMBERS, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_SHOW_HOUSE_NUMBERS, value).apply()
+        }
+
+    var showRadarsOnMap: Boolean
+        get() = prefs.getBoolean(KEY_SHOW_RADARS, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_SHOW_RADARS, value).apply()
+        }
+
+    var showSpeedLimitsOnMap: Boolean
+        get() = prefs.getBoolean(KEY_SHOW_LIMITS, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_SHOW_LIMITS, value).apply()
+        }
+
+    var showTrafficSignals: Boolean
+        get() = prefs.getBoolean(KEY_SHOW_SIGNALS, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_SHOW_SIGNALS, value).apply()
+        }
+
+    var showTachometer: Boolean
+        get() = prefs.getBoolean(KEY_SHOW_TACHOMETER, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_SHOW_TACHOMETER, value).apply()
+        }
+
+    var locationMarker: String
+        get() = normalizeMarker(prefs.getString(KEY_LOCATION_MARKER, MARKER_DOT))
+        set(value) {
+            prefs.edit().putString(KEY_LOCATION_MARKER, normalizeMarker(value)).apply()
+        }
+
+    var overspeedAlert: Boolean
+        get() = prefs.getBoolean(KEY_OVERSPEED, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_OVERSPEED, value).apply()
+        }
+
+    var mapOrientation: String
+        get() = normalizeOrientation(prefs.getString(KEY_MAP_ORIENTATION, ORIENT_HEADING))
+        set(value) {
+            prefs.edit().putString(KEY_MAP_ORIENTATION, normalizeOrientation(value)).apply()
+        }
+
+    var showZoomButtons: Boolean
+        get() = prefs.getBoolean(KEY_SHOW_ZOOM_BUTTONS, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_SHOW_ZOOM_BUTTONS, value).apply()
+        }
+
+    var poiCategories: Set<String>
+        get() {
+            val stored = prefs.getStringSet(KEY_POI_CATEGORIES, null) ?: return POI_CATEGORIES
+            return stored.filter { it in POI_CATEGORIES }.toSet()
+        }
+        set(value) {
+            val normalized = value.filter { it in POI_CATEGORIES }.toSet()
+            prefs.edit().putStringSet(KEY_POI_CATEGORIES, normalized).apply()
         }
 
     fun loadFavorites(): List<PlaceResult> {
@@ -133,6 +234,30 @@ class AppSettings(context: Context) {
         const val UNITS_AUTO = "auto"
         const val UNITS_METRIC = "metric"
         const val UNITS_IMPERIAL = "imperial"
+        const val THEME_AUTO = "auto"
+        const val THEME_DAY = "day"
+        const val THEME_NIGHT = "night"
+        const val MARKER_DOT = "dot"
+        const val MARKER_CAR = "car"
+        const val MARKER_PERSON = "person"
+        const val ORIENT_NORTH = "north"
+        const val ORIENT_HEADING = "heading"
+        const val ROUTE_FASTEST = "fastest"
+        const val ROUTE_SHORTEST = "shortest"
+        const val PROFILE_CAR = "car"
+        const val PROFILE_MOTORCYCLE = "motorcycle"
+        const val PROFILE_BICYCLE = "bicycle"
+        const val PROFILE_PEDESTRIAN = "pedestrian"
+        private val POI_CATEGORIES = setOf(
+            "food",
+            "fuel",
+            "parking",
+            "lodging",
+            "health",
+            "shopping",
+            "transit",
+            "leisure",
+        )
 
         private const val PREFS_NAME = "noriq_settings"
         private const val KEY_LANGUAGE = "language"
@@ -150,6 +275,22 @@ class AppSettings(context: Context) {
         private const val KEY_AVOID_FERRIES = "avoid_ferries"
         private const val KEY_TIME_24H = "time_24h"
         private const val KEY_UNITS = "units_mode"
+        private const val KEY_MAP_THEME = "map_theme"
+        private const val KEY_SHOW_POIS = "show_pois"
+        private const val KEY_SHOW_HOUSE_NUMBERS = "show_house_numbers"
+        private const val KEY_SHOW_RADARS = "show_radars_map"
+        private const val KEY_SHOW_LIMITS = "show_limits_map"
+        private const val KEY_SHOW_SIGNALS = "show_signals_map"
+        private const val KEY_SHOW_TACHOMETER = "show_tachometer"
+        private const val KEY_LOCATION_MARKER = "location_marker"
+        private const val KEY_OVERSPEED = "overspeed_alert"
+        private const val KEY_MAP_ORIENTATION = "map_orientation"
+        private const val KEY_SHOW_ZOOM_BUTTONS = "show_zoom_buttons"
+        private const val KEY_AVOID_UNPAVED = "avoid_unpaved"
+        private const val KEY_AVOID_TUNNELS = "avoid_tunnels"
+        private const val KEY_ROUTE_TYPE = "route_type"
+        private const val KEY_VEHICLE_PROFILE = "vehicle_profile"
+        private const val KEY_POI_CATEGORIES = "poi_categories"
 
         fun normalizeLanguage(tag: String?): String =
             if (tag == LANGUAGE_ENGLISH) LANGUAGE_ENGLISH else LANGUAGE_SPANISH
@@ -159,6 +300,26 @@ class AppSettings(context: Context) {
             UNITS_IMPERIAL -> UNITS_IMPERIAL
             else -> UNITS_AUTO
         }
+
+        fun normalizeTheme(mode: String?): String = when (mode) {
+            THEME_DAY -> THEME_DAY
+            THEME_NIGHT -> THEME_NIGHT
+            else -> THEME_AUTO
+        }
+
+        fun normalizeMarker(mode: String?): String = when (mode) {
+            MARKER_CAR -> MARKER_CAR
+            MARKER_PERSON -> MARKER_PERSON
+            else -> MARKER_DOT
+        }
+
+        fun normalizeOrientation(mode: String?): String =
+            if (mode == ORIENT_NORTH) ORIENT_NORTH else ORIENT_HEADING
+
+        fun normalizeRouteType(mode: String?): String =
+            if (mode == ROUTE_SHORTEST) ROUTE_SHORTEST else ROUTE_FASTEST
+
+        fun normalizeProfile(mode: String?): String = VehicleProfile.fromKey(mode).key
 
         fun useMetric(unitsMode: String, countryMetric: Boolean?): Boolean = when (normalizeUnits(unitsMode)) {
             UNITS_METRIC -> true

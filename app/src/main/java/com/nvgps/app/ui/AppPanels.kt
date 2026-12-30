@@ -314,40 +314,62 @@ private fun SettingSwitchRow(
 }
 
 @Composable
-private fun UnitsOptions(
-    mode: String,
-    onSelect: (String) -> Unit,
-) {
-    val options = listOf(
-        AppSettings.UNITS_AUTO to stringResource(R.string.units_auto),
-        AppSettings.UNITS_METRIC to stringResource(R.string.units_metric),
-        AppSettings.UNITS_IMPERIAL to stringResource(R.string.units_imperial),
+private fun OptionHeading(title: String, body: String) {
+    Text(
+        text = title,
+        color = RetroInk,
+        fontSize = 14.sp,
+        fontWeight = FontWeight.SemiBold,
     )
-    Row(
+    Spacer(Modifier.height(2.dp))
+    Text(
+        text = body,
+        color = RetroMuted,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+    )
+    Spacer(Modifier.height(8.dp))
+}
+
+@Composable
+private fun OptionButtons(
+    options: List<Pair<String, String>>,
+    selectedValue: String,
+    onSelect: (String) -> Unit,
+    columns: Int = options.size,
+) {
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(bottom = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        options.forEach { (value, label) ->
-            val selected = AppSettings.normalizeUnits(mode) == value
-            Surface(
-                onClick = { onSelect(value) },
-                shape = PanelShape,
-                color = if (selected) RetroTeal else RetroSoft,
-                contentColor = if (selected) RetroOnAccent else RetroInk,
-                shadowElevation = 4.dp,
-                modifier = Modifier
-                    .weight(1f)
-                    .height(42.dp)
-                    .pressSink(),
+        options.chunked(columns.coerceAtLeast(1)).forEach { row ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    Text(
-                        text = label,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 13.sp,
-                    )
+                row.forEach { (value, label) ->
+                    val selected = value == selectedValue
+                    Surface(
+                        onClick = { onSelect(value) },
+                        shape = PanelShape,
+                        color = if (selected) RetroTeal else RetroSoft,
+                        contentColor = if (selected) RetroOnAccent else RetroInk,
+                        shadowElevation = 4.dp,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(42.dp)
+                            .pressSink(),
+                    ) {
+                        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            Text(
+                                text = label,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 13.sp,
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -365,6 +387,30 @@ fun SettingsPanel(
     onBuildings3DChange: (Boolean) -> Unit,
     reliefEnabled: Boolean,
     onReliefChange: (Boolean) -> Unit,
+    mapTheme: String,
+    onMapThemeChange: (String) -> Unit,
+    mapOrientation: String,
+    onMapOrientationChange: (String) -> Unit,
+    locationMarker: String,
+    onLocationMarkerChange: (String) -> Unit,
+    showZoomButtons: Boolean,
+    onShowZoomButtonsChange: (Boolean) -> Unit,
+    showPois: Boolean,
+    onShowPoisChange: (Boolean) -> Unit,
+    poiCategories: Set<String>,
+    onPoiCategoryChange: (String, Boolean) -> Unit,
+    showHouseNumbers: Boolean,
+    onShowHouseNumbersChange: (Boolean) -> Unit,
+    showRadarsOnMap: Boolean,
+    onShowRadarsOnMapChange: (Boolean) -> Unit,
+    showSpeedLimitsOnMap: Boolean,
+    onShowSpeedLimitsOnMapChange: (Boolean) -> Unit,
+    showTrafficSignals: Boolean,
+    onShowTrafficSignalsChange: (Boolean) -> Unit,
+    showTachometer: Boolean,
+    onShowTachometerChange: (Boolean) -> Unit,
+    overspeedAlert: Boolean,
+    onOverspeedAlertChange: (Boolean) -> Unit,
     radarWarnings: Boolean,
     onRadarWarningsChange: (Boolean) -> Unit,
     laneWarnings: Boolean,
@@ -379,6 +425,14 @@ fun SettingsPanel(
     onAvoidHighwaysChange: (Boolean) -> Unit,
     avoidFerries: Boolean,
     onAvoidFerriesChange: (Boolean) -> Unit,
+    avoidUnpaved: Boolean,
+    onAvoidUnpavedChange: (Boolean) -> Unit,
+    avoidTunnels: Boolean,
+    onAvoidTunnelsChange: (Boolean) -> Unit,
+    vehicleProfile: String,
+    onVehicleProfileChange: (String) -> Unit,
+    routeType: String,
+    onRouteTypeChange: (String) -> Unit,
     unitsMode: String,
     onUnitsModeChange: (String) -> Unit,
     timeFormat24h: Boolean,
@@ -403,6 +457,23 @@ fun SettingsPanel(
                 icon = painterResource(R.drawable.ic_settings),
                 title = stringResource(R.string.settings_title),
                 onClose = onClose,
+            )
+
+            SettingsSectionTitle(stringResource(R.string.settings_section_vehicle))
+            OptionHeading(
+                title = stringResource(R.string.settings_profile_title),
+                body = stringResource(R.string.settings_profile_body),
+            )
+            OptionButtons(
+                options = listOf(
+                    AppSettings.PROFILE_CAR to stringResource(R.string.profile_car),
+                    AppSettings.PROFILE_MOTORCYCLE to stringResource(R.string.profile_motorcycle),
+                    AppSettings.PROFILE_BICYCLE to stringResource(R.string.profile_bicycle),
+                    AppSettings.PROFILE_PEDESTRIAN to stringResource(R.string.profile_pedestrian),
+                ),
+                selectedValue = AppSettings.normalizeProfile(vehicleProfile),
+                onSelect = onVehicleProfileChange,
+                columns = 2,
             )
 
             SettingsSectionTitle(stringResource(R.string.settings_section_navigation))
@@ -436,8 +507,58 @@ fun SettingsPanel(
                 checked = keepScreenOn,
                 onCheckedChange = onKeepScreenOnChange,
             )
+            SettingSwitchRow(
+                title = stringResource(R.string.settings_tachometer_title),
+                body = stringResource(R.string.settings_tachometer_body),
+                checked = showTachometer,
+                onCheckedChange = onShowTachometerChange,
+            )
+            SettingSwitchRow(
+                title = stringResource(R.string.settings_overspeed_title),
+                body = stringResource(R.string.settings_overspeed_body),
+                checked = overspeedAlert,
+                onCheckedChange = onOverspeedAlertChange,
+            )
 
             SettingsSectionTitle(stringResource(R.string.settings_section_map))
+            OptionHeading(
+                title = stringResource(R.string.settings_theme_title),
+                body = stringResource(R.string.settings_theme_body),
+            )
+            OptionButtons(
+                options = listOf(
+                    AppSettings.THEME_DAY to stringResource(R.string.theme_day),
+                    AppSettings.THEME_NIGHT to stringResource(R.string.theme_night),
+                    AppSettings.THEME_AUTO to stringResource(R.string.theme_auto),
+                ),
+                selectedValue = AppSettings.normalizeTheme(mapTheme),
+                onSelect = onMapThemeChange,
+            )
+            OptionHeading(
+                title = stringResource(R.string.settings_orientation_title),
+                body = stringResource(R.string.settings_orientation_body),
+            )
+            OptionButtons(
+                options = listOf(
+                    AppSettings.ORIENT_HEADING to stringResource(R.string.orientation_heading),
+                    AppSettings.ORIENT_NORTH to stringResource(R.string.orientation_north),
+                ),
+                selectedValue = AppSettings.normalizeOrientation(mapOrientation),
+                onSelect = onMapOrientationChange,
+            )
+            OptionHeading(
+                title = stringResource(R.string.settings_marker_title),
+                body = stringResource(R.string.settings_marker_body),
+            )
+            OptionButtons(
+                options = listOf(
+                    AppSettings.MARKER_DOT to stringResource(R.string.marker_dot),
+                    AppSettings.MARKER_CAR to stringResource(R.string.marker_car),
+                    AppSettings.MARKER_PERSON to stringResource(R.string.marker_person),
+                ),
+                selectedValue = AppSettings.normalizeMarker(locationMarker),
+                onSelect = onLocationMarkerChange,
+            )
             SettingSwitchRow(
                 title = stringResource(R.string.settings_buildings_title),
                 body = stringResource(R.string.settings_buildings_body),
@@ -450,6 +571,68 @@ fun SettingsPanel(
                 checked = reliefEnabled,
                 onCheckedChange = onReliefChange,
             )
+            SettingSwitchRow(
+                title = stringResource(R.string.settings_zoom_buttons_title),
+                body = stringResource(R.string.settings_zoom_buttons_body),
+                checked = showZoomButtons,
+                onCheckedChange = onShowZoomButtonsChange,
+            )
+            SettingSwitchRow(
+                title = stringResource(R.string.settings_pois_title),
+                body = stringResource(R.string.settings_pois_body),
+                checked = showPois,
+                onCheckedChange = onShowPoisChange,
+            )
+            if (showPois) {
+                Text(
+                    text = stringResource(R.string.settings_poi_categories_title),
+                    color = RetroInk,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(top = 2.dp, bottom = 4.dp),
+                )
+                val categoryLabels = listOf(
+                    "food" to stringResource(R.string.poi_category_food),
+                    "fuel" to stringResource(R.string.poi_category_fuel),
+                    "parking" to stringResource(R.string.poi_category_parking),
+                    "lodging" to stringResource(R.string.poi_category_lodging),
+                    "health" to stringResource(R.string.poi_category_health),
+                    "shopping" to stringResource(R.string.poi_category_shopping),
+                    "transit" to stringResource(R.string.poi_category_transit),
+                    "leisure" to stringResource(R.string.poi_category_leisure),
+                )
+                categoryLabels.forEach { (key, label) ->
+                    SettingSwitchRow(
+                        title = label,
+                        checked = key in poiCategories,
+                        onCheckedChange = { enabled -> onPoiCategoryChange(key, enabled) },
+                    )
+                }
+            }
+            SettingSwitchRow(
+                title = stringResource(R.string.settings_housenumbers_title),
+                body = stringResource(R.string.settings_housenumbers_body),
+                checked = showHouseNumbers,
+                onCheckedChange = onShowHouseNumbersChange,
+            )
+            SettingSwitchRow(
+                title = stringResource(R.string.settings_map_radars_title),
+                body = stringResource(R.string.settings_map_radars_body),
+                checked = showRadarsOnMap,
+                onCheckedChange = onShowRadarsOnMapChange,
+            )
+            SettingSwitchRow(
+                title = stringResource(R.string.settings_map_limits_title),
+                body = stringResource(R.string.settings_map_limits_body),
+                checked = showSpeedLimitsOnMap,
+                onCheckedChange = onShowSpeedLimitsOnMapChange,
+            )
+            SettingSwitchRow(
+                title = stringResource(R.string.settings_map_signals_title),
+                body = stringResource(R.string.settings_map_signals_body),
+                checked = showTrafficSignals,
+                onCheckedChange = onShowTrafficSignalsChange,
+            )
 
             SettingsSectionTitle(stringResource(R.string.settings_section_route))
             Text(
@@ -458,6 +641,18 @@ fun SettingsPanel(
                 fontSize = 11.sp,
                 lineHeight = 15.sp,
                 modifier = Modifier.padding(bottom = 8.dp),
+            )
+            OptionHeading(
+                title = stringResource(R.string.settings_route_type_title),
+                body = stringResource(R.string.settings_route_type_body),
+            )
+            OptionButtons(
+                options = listOf(
+                    AppSettings.ROUTE_FASTEST to stringResource(R.string.route_type_fastest),
+                    AppSettings.ROUTE_SHORTEST to stringResource(R.string.route_type_shortest),
+                ),
+                selectedValue = AppSettings.normalizeRouteType(routeType),
+                onSelect = onRouteTypeChange,
             )
             SettingSwitchRow(
                 title = stringResource(R.string.settings_avoid_tolls_title),
@@ -474,24 +669,29 @@ fun SettingsPanel(
                 checked = avoidFerries,
                 onCheckedChange = onAvoidFerriesChange,
             )
+            SettingSwitchRow(
+                title = stringResource(R.string.settings_avoid_unpaved_title),
+                checked = avoidUnpaved,
+                onCheckedChange = onAvoidUnpavedChange,
+            )
+            SettingSwitchRow(
+                title = stringResource(R.string.settings_avoid_tunnels_title),
+                checked = avoidTunnels,
+                onCheckedChange = onAvoidTunnelsChange,
+            )
 
             SettingsSectionTitle(stringResource(R.string.settings_section_units))
-            Text(
-                text = stringResource(R.string.settings_units_title),
-                color = RetroInk,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
+            OptionHeading(
+                title = stringResource(R.string.settings_units_title),
+                body = stringResource(R.string.settings_units_body),
             )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = stringResource(R.string.settings_units_body),
-                color = RetroMuted,
-                fontSize = 12.sp,
-                lineHeight = 16.sp,
-            )
-            Spacer(Modifier.height(8.dp))
-            UnitsOptions(
-                mode = unitsMode,
+            OptionButtons(
+                options = listOf(
+                    AppSettings.UNITS_AUTO to stringResource(R.string.units_auto),
+                    AppSettings.UNITS_METRIC to stringResource(R.string.units_metric),
+                    AppSettings.UNITS_IMPERIAL to stringResource(R.string.units_imperial),
+                ),
+                selectedValue = AppSettings.normalizeUnits(unitsMode),
                 onSelect = onUnitsModeChange,
             )
             SettingSwitchRow(

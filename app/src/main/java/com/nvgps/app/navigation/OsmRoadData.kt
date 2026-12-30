@@ -27,6 +27,7 @@ data class OsmRoadResponse(
     val ways: List<OsmWay> = emptyList(),
     val cameras: List<SpeedCamera> = emptyList(),
     val junctions: List<OsmJunction> = emptyList(),
+    val signals: List<TrafficSignal> = emptyList(),
 )
 
 /**
@@ -44,6 +45,8 @@ object OsmRoadData {
     private const val BBOX_PADDING_DEGREES = 0.0015
     private const val WAY_MATCH_METERS = 32.0
     private const val CAMERA_MATCH_METERS = 42.0
+    private const val SIGNAL_MATCH_METERS = 28.0
+    private const val MAX_SIGNALS = 400
     private const val JUNCTION_MATCH_METERS = 50.0
     private const val APPROACH_METERS = 30.0
     private const val TOUCH_TOLERANCE_METERS = 22.0
@@ -59,7 +62,11 @@ object OsmRoadData {
             return route
         }
         val data = runCatching { parseResponse(body) }.getOrNull() ?: return route
-        if (data.ways.isEmpty() && data.cameras.isEmpty() && data.junctions.isEmpty()) return route
+        if (data.ways.isEmpty() && data.cameras.isEmpty() && data.junctions.isEmpty() &&
+            data.signals.isEmpty()
+        ) {
+            return route
+        }
         return apply(route, data)
     }
 
@@ -75,6 +82,7 @@ object OsmRoadData {
             "way[\"highway\"][\"destination:ref\"]",
             "node[\"highway\"=\"motorway_junction\"]",
             "node[\"highway\"=\"speed_camera\"]",
+            "node[\"highway\"=\"traffic_signals\"]",
         )
         val builder = StringBuilder("[out:json][timeout:8];\n(\n")
         for (chunk in chunks) {
@@ -154,6 +162,7 @@ object OsmRoadData {
         val ways = ArrayList<OsmWay>()
         val cameras = ArrayList<SpeedCamera>()
         val junctions = ArrayList<OsmJunction>()
+        val signals = ArrayList<TrafficSignal>()
         for (index in 0 until elements.length()) {
             val element = elements.optJSONObject(index) ?: continue
             val id = element.optLong("id", 0L)
@@ -200,11 +209,18 @@ object OsmRoadData {
                                 name = tags["name"].orNullIfBlank(),
                             ),
                         )
+                        "traffic_signals" -> signals.add(
+                            TrafficSignal(
+                                id = id,
+                                latitude = latitude,
+                                longitude = longitude,
+                            ),
+                        )
                     }
                 }
             }
         }
-        return OsmRoadResponse(ways, cameras, junctions)
+        return OsmRoadResponse(ways, cameras, junctions, signals)
     }
 
     private fun readTags(tagsObject: JSONObject?): Map<String, String> {
@@ -263,6 +279,11 @@ object OsmRoadData {
             )
         }
         val uniqueCameras = cameras.distinctBy { it.id }.sortedBy { it.routeProgressMeters }
+
+        val signals = data.signals.mapNotNull { signal ->
+            val nearest = index.nearest(signal.latitude, signal.longitude)
+            if (nearest.distanceMeters <= SIGNAL_MATCH_METERS) signal else null
+        }.distinctBy { it.id }.take(MAX_SIGNALS)
 
         val newSteps = ArrayList<RouteStep>(route.steps.size)
         for (stepIndex in route.steps.indices) {
@@ -333,6 +354,7 @@ object OsmRoadData {
         return route.copy(
             steps = newSteps,
             speedCameras = uniqueCameras,
+            trafficSignals = signals,
         )
     }
 

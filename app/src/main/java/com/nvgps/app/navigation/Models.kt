@@ -22,6 +22,13 @@ data class SpeedCamera(
     val routeProgressMeters: Double = 0.0,
 )
 
+/** Semáforo de OpenStreetMap (`highway=traffic_signals`). */
+data class TrafficSignal(
+    val id: Long,
+    val latitude: Double,
+    val longitude: Double,
+)
+
 data class RouteStep(
     val type: Int,
     val instruction: String,
@@ -46,4 +53,35 @@ data class RouteResult(
     val durationSeconds: Double,
     val isImported: Boolean = false,
     val speedCameras: List<SpeedCamera> = emptyList(),
+    val trafficSignals: List<TrafficSignal> = emptyList(),
 )
+
+/** Perfil de vehículo: define el costing de Valhalla y si aplican avisos de vehículo. */
+enum class VehicleProfile(
+    val key: String,
+    val costing: String,
+    val motorized: Boolean,
+) {
+    CAR("car", "auto", true),
+    MOTORCYCLE("motorcycle", "motorcycle", true),
+    BICYCLE("bicycle", "bicycle", false),
+    PEDESTRIAN("pedestrian", "pedestrian", false),
+    ;
+
+    companion object {
+        fun fromKey(key: String?): VehicleProfile =
+            entries.firstOrNull { it.key == key } ?: CAR
+    }
+}
+
+/** En bicicleta o a pie no aplican radares, avisos de carril ni límites de velocidad. */
+fun RouteResult.forVehicleProfile(profile: VehicleProfile): RouteResult {
+    if (profile.motorized) return this
+    return copy(
+        steps = steps.map { step ->
+            step.copy(speedLimitKmh = null, laneHint = null, signpost = null)
+        },
+        speedCameras = emptyList(),
+        trafficSignals = emptyList(),
+    )
+}

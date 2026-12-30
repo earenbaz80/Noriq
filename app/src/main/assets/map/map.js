@@ -60,6 +60,101 @@
     var is3D = true;
     var buildingsEnabled = true;
     var reliefEnabled = true;
+    var themeMode = 'auto';
+    var themeTimerId = null;
+    var nightActive = false;
+    var originalPaint = {};
+    var showPoisEnabled = true;
+    var poiCategories = null;
+    var originalPoiFilters = {};
+    var poiCategoryClasses = {
+        food: ['restaurant', 'fast_food', 'cafe', 'bar', 'beer', 'pub', 'bakery', 'ice_cream'],
+        fuel: ['fuel', 'charging_station'],
+        parking: ['parking', 'parking_garage', 'parking_entrance'],
+        lodging: ['lodging', 'hotel', 'motel', 'hostel', 'guest_house', 'camp_site', 'chalet'],
+        health: ['hospital', 'pharmacy', 'clinic', 'doctors', 'dentist', 'veterinary'],
+        shopping: [
+            'supermarket',
+            'grocery',
+            'convenience',
+            'shop',
+            'clothing_store',
+            'furniture',
+            'florist',
+            'gift',
+            'jewelry',
+            'computer',
+            'dry_cleaning',
+            'bicycle',
+            'bank',
+            'post'
+        ],
+        transit: ['bus', 'railway', 'tram_stop', 'ferry_terminal', 'harbor', 'marina', 'car', 'car_repair'],
+        leisure: [
+            'park',
+            'attraction',
+            'museum',
+            'cinema',
+            'theater',
+            'library',
+            'playground',
+            'stadium',
+            'swimming',
+            'zoo',
+            'aquarium',
+            'viewpoint',
+            'monument',
+            'art_gallery',
+            'castle',
+            'ruin',
+            'garden',
+            'information',
+            'religious',
+            'place_of_worship',
+            'campsite'
+        ]
+    };
+    var allPoiClasses = [];
+    Object.keys(poiCategoryClasses).forEach(function (key) {
+        allPoiClasses = allPoiClasses.concat(poiCategoryClasses[key]);
+    });
+    var mapOrientation = 'heading';
+    var showHouseNumbersEnabled = false;
+    var showRadarsOnMapEnabled = true;
+    var showSpeedLimitsOnMapEnabled = true;
+    var showTrafficSignalsEnabled = true;
+    var routeExtras = { cameras: [], speedLimits: [], signals: [] };
+    var radarMarkers = [];
+    var speedLimitMarkers = [];
+    var HOUSE_NUMBER_LAYER = 'nv-housenumber';
+    var PEAK_LAYER = 'nv-peak-label';
+    var PEAK_ICON = 'nv-peak-icon';
+    var SIGNAL_SOURCE = 'nv-signals';
+    var SIGNAL_LAYER = 'nv-signals-layer';
+    var locationMarkerStyle = 'dot';
+    var CAR_MARKER_SVG =
+        '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">' +
+        '<rect x="4.6" y="7" width="2" height="3.6" rx="1" fill="#2b2b2a"/>' +
+        '<rect x="17.4" y="7" width="2" height="3.6" rx="1" fill="#2b2b2a"/>' +
+        '<rect x="4.6" y="13.4" width="2" height="3.6" rx="1" fill="#2b2b2a"/>' +
+        '<rect x="17.4" y="13.4" width="2" height="3.6" rx="1" fill="#2b2b2a"/>' +
+        '<rect x="6.5" y="2.5" width="11" height="19" rx="3.2" fill="#2b2b2a"/>' +
+        '<rect x="8" y="6.5" width="8" height="3.2" rx="1" fill="#ffffff"/>' +
+        '<rect x="8" y="13.5" width="8" height="2.6" rx="1" fill="#d9d9d8"/>' +
+        '</svg>';
+    var PERSON_MARKER_SVG =
+        '<svg viewBox="0 0 24 34" width="26" height="36" aria-hidden="true">' +
+        '<g class="nv-walker__leg nv-walker__leg--back">' +
+        '<rect x="10.4" y="16.5" width="2.8" height="14" rx="1.4" fill="#6b6b6a"/></g>' +
+        '<g class="nv-walker__leg nv-walker__leg--front">' +
+        '<rect x="10.8" y="16.5" width="2.8" height="14" rx="1.4" fill="#2b2b2a"/></g>' +
+        '<g class="nv-walker__arm nv-walker__arm--back">' +
+        '<rect x="7.6" y="10.2" width="2.3" height="8.4" rx="1.15" fill="#6b6b6a"/></g>' +
+        '<rect x="8.6" y="8.6" width="6.8" height="11" rx="2.8" fill="#2b2b2a"/>' +
+        '<g class="nv-walker__arm nv-walker__arm--front">' +
+        '<rect x="14.1" y="10.2" width="2.3" height="8.4" rx="1.15" fill="#2b2b2a"/></g>' +
+        '<circle cx="12" cy="4.8" r="3.4" fill="#2b2b2a" stroke="#ffffff" stroke-width="1.4"/>' +
+        '</svg>';
     var isReady = false;
     var hasFailed = false;
     var loadTimeoutId = null;
@@ -133,23 +228,65 @@
         follow = !!enabled;
     }
 
+    function buildUserMarkerElement() {
+        var element = document.createElement('div');
+        element.className = 'nv-user-marker nv-user-marker--' + locationMarkerStyle;
+        element.setAttribute('aria-label', 'Tu ubicación');
+        if (locationMarkerStyle === 'car') {
+            var car = document.createElement('span');
+            car.className = 'nv-user-marker__car';
+            car.innerHTML = CAR_MARKER_SVG;
+            element.appendChild(car);
+        } else if (locationMarkerStyle === 'person') {
+            var person = document.createElement('span');
+            person.className = 'nv-user-marker__person';
+            person.innerHTML = PERSON_MARKER_SVG;
+            element.appendChild(person);
+        } else {
+            var pulse = document.createElement('span');
+            pulse.className = 'nv-user-marker__pulse';
+            var dot = document.createElement('span');
+            dot.className = 'nv-user-marker__dot';
+            element.appendChild(pulse);
+            element.appendChild(dot);
+        }
+        return element;
+    }
+
+    function applyUserMarkerStyle() {
+        if (!userMarker) return;
+        var element = userMarker.getElement();
+        if (!element) return;
+        var moving = !!lastLocation && lastLocation.speed > 0.3;
+        element.classList.toggle('is-moving', moving);
+        if (locationMarkerStyle === 'car') {
+            var heading = lastLocation && isValidHeading(lastLocation.heading)
+                ? lastLocation.heading
+                : 0;
+            try {
+                userMarker.setRotation(heading);
+            } catch (error) {
+                console.warn('No se pudo girar el coche', error);
+            }
+        } else {
+            try {
+                userMarker.setRotation(0);
+            } catch (error) {
+                console.warn('No se pudo orientar el marcador', error);
+            }
+        }
+    }
+
     function ensureUserMarker() {
         if (userMarker || !map) return;
-        var element = document.createElement('div');
-        element.className = 'nv-user-marker';
-        element.setAttribute('aria-label', 'Tu ubicación');
-
-        var pulse = document.createElement('span');
-        pulse.className = 'nv-user-marker__pulse';
-        var dot = document.createElement('span');
-        dot.className = 'nv-user-marker__dot';
-
-        element.appendChild(pulse);
-        element.appendChild(dot);
-
+        var element = buildUserMarkerElement();
+        var isCar = locationMarkerStyle === 'car';
+        var isPerson = locationMarkerStyle === 'person';
         userMarker = new maplibregl.Marker({
             element: element,
-            anchor: 'center'
+            anchor: isPerson ? 'bottom' : 'center',
+            rotationAlignment: isCar ? 'map' : 'viewport',
+            pitchAlignment: 'viewport'
         })
             .setLngLat(
                 lastLocation
@@ -157,6 +294,7 @@
                     : DEFAULT_CENTER
             )
             .addTo(map);
+        applyUserMarkerStyle();
     }
 
     function updateUserMarker() {
@@ -164,7 +302,34 @@
         ensureUserMarker();
         if (userMarker) {
             userMarker.setLngLat([lastLocation.longitude, lastLocation.latitude]);
+            applyUserMarkerStyle();
         }
+    }
+
+    function setLocationMarker(style) {
+        var normalized = style === 'car' ? 'car' : style === 'person' ? 'person' : 'dot';
+        if (normalized === locationMarkerStyle) return;
+        locationMarkerStyle = normalized;
+        if (!map) return;
+        if (userMarker) {
+            try {
+                userMarker.remove();
+            } catch (error) {
+                console.warn('No se pudo quitar el marcador anterior', error);
+            }
+            userMarker = null;
+        }
+        ensureUserMarker();
+        if (lastLocation) updateUserMarker();
+    }
+
+    function currentBearing() {
+        if (mapOrientation === 'north') return 0;
+        if (isValidHeading(navigationBearing)) return navigationBearing;
+        if (lastLocation && isMoving() && isValidHeading(lastLocation.heading)) {
+            return lastLocation.heading;
+        }
+        return 0;
     }
 
     function followCamera(animate) {
@@ -183,11 +348,7 @@
                     right: 0
                 }
             };
-            if (isValidHeading(navigationBearing)) {
-                navOptions.bearing = navigationBearing;
-            } else if (is3D && isMoving() && isValidHeading(lastLocation.heading)) {
-                navOptions.bearing = lastLocation.heading;
-            }
+            navOptions.bearing = currentBearing();
             map.easeTo(navOptions);
             return;
         }
@@ -199,8 +360,12 @@
             essential: true,
             padding: ZERO_PADDING
         };
-        if (is3D && isMoving() && isValidHeading(lastLocation.heading)) {
+        if (mapOrientation === 'north') {
+            options.bearing = 0;
+        } else if (isMoving() && isValidHeading(lastLocation.heading)) {
             options.bearing = lastLocation.heading;
+        } else if (is3D) {
+            options.bearing = 0;
         }
         map.easeTo(options);
     }
@@ -239,7 +404,7 @@
                 center: DEFAULT_CENTER,
                 zoom: Math.max(map.getZoom(), DEFAULT_ZOOM),
                 pitch: is3D ? PITCH_3D : PITCH_2D,
-                bearing: is3D ? DEFAULT_BEARING : 0,
+                bearing: mapOrientation === 'north' ? 0 : (is3D ? DEFAULT_BEARING : 0),
                 duration: 700,
                 essential: true,
                 padding: ZERO_PADDING
@@ -261,13 +426,7 @@
                     right: 0
                 }
             };
-            if (isValidHeading(navigationBearing)) {
-                navOptions.bearing = navigationBearing;
-            } else if (is3D && isMoving() && isValidHeading(lastLocation.heading)) {
-                navOptions.bearing = lastLocation.heading;
-            } else if (is3D) {
-                navOptions.bearing = 0;
-            }
+            navOptions.bearing = currentBearing();
             map.easeTo(navOptions);
             return;
         }
@@ -280,7 +439,9 @@
             essential: true,
             padding: ZERO_PADDING
         };
-        if (is3D && isMoving() && isValidHeading(lastLocation.heading)) {
+        if (mapOrientation === 'north') {
+            options.bearing = 0;
+        } else if (isMoving() && isValidHeading(lastLocation.heading)) {
             options.bearing = lastLocation.heading;
         } else if (is3D) {
             options.bearing = 0;
@@ -314,7 +475,7 @@
 
         map.easeTo({
             pitch: is3D ? PITCH_3D : PITCH_2D,
-            bearing: is3D ? map.getBearing() : 0,
+            bearing: mapOrientation === 'north' ? 0 : map.getBearing(),
             duration: 600,
             essential: true
         });
@@ -372,6 +533,29 @@
             duration: 500,
             essential: true
         });
+    }
+
+    function setMapOrientation(mode) {
+        mapOrientation = mode === 'north' ? 'north' : 'heading';
+        if (!map || !isReady) return;
+        if (follow && lastLocation) {
+            followCamera(true);
+        } else if (mapOrientation === 'north') {
+            resetNorth();
+        }
+    }
+
+    function zoomMap(method) {
+        if (!map || !isReady) return;
+        map[method]({ duration: 220 });
+    }
+
+    function zoomIn() {
+        zoomMap('zoomIn');
+    }
+
+    function zoomOut() {
+        zoomMap('zoomOut');
     }
 
     function hasViewportPadding() {
@@ -612,32 +796,7 @@
             map.setTerrain(null);
         }
 
-        try {
-            if (typeof map.setSky === 'function') {
-                map.setSky({
-                    'sky-color': '#D9D9D8',
-                    'horizon-color': '#EFEFEE',
-                    'fog-color': '#F5F5F4',
-                    'sky-horizon-blend': 0.55,
-                    'horizon-fog-blend': 0.6,
-                    'fog-ground-blend': 0.85
-                });
-            }
-        } catch (error) {
-            console.warn('Cielo 3D no disponible', error);
-        }
-
-        try {
-            if (typeof map.setLight === 'function') {
-                map.setLight({
-                    anchor: 'map',
-                    intensity: 0.25,
-                    position: [1.4, 210, 45]
-                });
-            }
-        } catch (error) {
-            console.warn('Luz 3D no disponible', error);
-        }
+        applySkyAndLight();
     }
 
     function onMapLoad() {
@@ -655,6 +814,7 @@
         isReady = true;
         ensureGlobeProjection();
         ensureWorldOverlay();
+        refreshStyleState();
         updateGlobeCentering();
         if (loadTimeoutId !== null) {
             window.clearTimeout(loadTimeoutId);
@@ -830,6 +990,8 @@
     function clearRoute() {
         routeData = null;
         routeVisible = false;
+        routeExtras = { cameras: [], speedLimits: [], signals: [] };
+        renderRouteExtras();
         if (destinationMarker) {
             destinationMarker.remove();
             destinationMarker = null;
@@ -873,6 +1035,12 @@
         };
         source.setData(routeData);
         routeVisible = true;
+        routeExtras = {
+            cameras: Array.isArray(parsed.cameras) ? parsed.cameras : [],
+            speedLimits: Array.isArray(parsed.speedLimits) ? parsed.speedLimits : [],
+            signals: Array.isArray(parsed.signals) ? parsed.signals : []
+        };
+        renderRouteExtras();
         if (parsed.destination) showDestination(parsed.destination);
         if (fit) fitRoute(coordinates);
     }
@@ -901,11 +1069,7 @@
                 right: 0
             }
         };
-        if (isValidHeading(navigationBearing)) {
-            options.bearing = navigationBearing;
-        } else if (is3D && lastLocation && isMoving() && isValidHeading(lastLocation.heading)) {
-            options.bearing = lastLocation.heading;
-        }
+        options.bearing = currentBearing();
         map.easeTo(options);
     }
 
@@ -922,10 +1086,7 @@
                 : map.getCenter(),
             zoom: FOLLOW_ZOOM,
             pitch: is3D ? PITCH_3D : PITCH_2D,
-            bearing:
-                is3D && lastLocation && isMoving() && isValidHeading(lastLocation.heading)
-                    ? lastLocation.heading
-                    : 0,
+            bearing: currentBearing(),
             duration: 700,
             essential: true,
             padding: ZERO_PADDING
@@ -948,6 +1109,7 @@
         }
         ensureWorldOverlay();
         applyBuildingVisibility();
+        refreshStyleState();
     }
 
     function setOfflineMode(enabled) {
@@ -1427,11 +1589,757 @@
         }
     }
 
+    function parseCssColor(value) {
+        if (typeof value !== 'string') return null;
+        var text = value.trim().toLowerCase();
+        var match = /^#([0-9a-f]{3,8})$/.exec(text);
+        if (match) {
+            var hex = match[1];
+            if (hex.length === 3) {
+                hex = hex[0] + hex[0] + hex[1] + hex[1] + hex[2] + hex[2];
+            }
+            if (hex.length !== 6 && hex.length !== 8) return null;
+            return {
+                r: parseInt(hex.substr(0, 2), 16),
+                g: parseInt(hex.substr(2, 2), 16),
+                b: parseInt(hex.substr(4, 2), 16),
+                a: hex.length === 8 ? parseInt(hex.substr(6, 2), 16) / 255 : 1,
+                format: hex.length === 8 ? 'hex8' : 'hex'
+            };
+        }
+        match = /^rgba?\(([^)]+)\)$/.exec(text);
+        if (match) {
+            var parts = match[1].split(',');
+            if (parts.length < 3) return null;
+            var r = Number(parts[0]);
+            var g = Number(parts[1]);
+            var b = Number(parts[2]);
+            if (!isFinite(r) || !isFinite(g) || !isFinite(b)) return null;
+            var a = parts.length > 3 ? Number(parts[3]) : 1;
+            return {
+                r: r,
+                g: g,
+                b: b,
+                a: isFinite(a) ? a : 1,
+                format: parts.length > 3 ? 'rgba' : 'rgb'
+            };
+        }
+        return null;
+    }
+
+    function rgbToHsl(r, g, b) {
+        r /= 255;
+        g /= 255;
+        b /= 255;
+        var max = Math.max(r, g, b);
+        var min = Math.min(r, g, b);
+        var h = 0;
+        var s = 0;
+        var l = (max + min) / 2;
+        if (max !== min) {
+            var d = max - min;
+            s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+            if (max === r) h = (g - b) / d + (g < b ? 6 : 0);
+            else if (max === g) h = (b - r) / d + 2;
+            else h = (r - g) / d + 4;
+            h /= 6;
+        }
+        return [h, s, l];
+    }
+
+    function hslToRgb(h, s, l) {
+        function hue(p, q, t) {
+            if (t < 0) t += 1;
+            if (t > 1) t -= 1;
+            if (t < 1 / 6) return p + (q - p) * 6 * t;
+            if (t < 1 / 2) return q;
+            if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
+            return p;
+        }
+        var r;
+        var g;
+        var b;
+        if (s === 0) {
+            r = g = b = l;
+        } else {
+            var q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+            var p = 2 * l - q;
+            r = hue(p, q, h + 1 / 3);
+            g = hue(p, q, h);
+            b = hue(p, q, h - 1 / 3);
+        }
+        return [Math.round(r * 255), Math.round(g * 255), Math.round(b * 255)];
+    }
+
+    function toNightColor(value) {
+        var color = parseCssColor(value);
+        if (!color) return value;
+        var hsl = rgbToHsl(color.r, color.g, color.b);
+        var lum = (0.2126 * color.r + 0.7152 * color.g + 0.0722 * color.b) / 255;
+        var outL;
+        var outS;
+        if (lum > 0.42) {
+            outL = 0.10 + (1 - lum) * 0.20;
+            outS = hsl[1] * 0.55;
+        } else {
+            outL = 0.90 - lum * 0.25;
+            outS = hsl[1] * 0.75;
+        }
+        var rgb = hslToRgb(hsl[0], outS, outL);
+        if (color.format === 'hex' || color.format === 'hex8') {
+            return '#' + rgb.map(function (channel) {
+                return ('0' + channel.toString(16)).slice(-2);
+            }).join('');
+        }
+        return 'rgba(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ',' + color.a + ')';
+    }
+
+    function transformColorValue(value, night) {
+        if (typeof value === 'string') return night ? toNightColor(value) : value;
+        if (Array.isArray(value)) {
+            return value.map(function (item) {
+                return transformColorValue(item, night);
+            });
+        }
+        if (value && typeof value === 'object') {
+            var result = {};
+            for (var key in value) {
+                if (Object.prototype.hasOwnProperty.call(value, key)) {
+                    result[key] = transformColorValue(value[key], night);
+                }
+            }
+            return result;
+        }
+        return value;
+    }
+
+    function isThemeLayerSkipped(id) {
+        return (
+            id === ROUTE_CASING_LAYER ||
+            id === ROUTE_LINE_LAYER ||
+            id === ZONE_FILL_LAYER ||
+            id === ZONE_LINE_LAYER ||
+            id === SIGNAL_LAYER
+        );
+    }
+
+    function computeNight() {
+        if (themeMode === 'night') return true;
+        if (themeMode === 'day') return false;
+        var hour = new Date().getHours();
+        return hour >= 20 || hour < 7;
+    }
+
+    function applySkyAndLight() {
+        if (!map) return;
+        try {
+            if (typeof map.setSky === 'function') {
+                map.setSky(
+                    nightActive
+                        ? {
+                              'sky-color': '#15171A',
+                              'horizon-color': '#1D2024',
+                              'fog-color': '#1B1D21',
+                              'sky-horizon-blend': 0.55,
+                              'horizon-fog-blend': 0.6,
+                              'fog-ground-blend': 0.85
+                          }
+                        : {
+                              'sky-color': '#D9D9D8',
+                              'horizon-color': '#EFEFEE',
+                              'fog-color': '#F5F5F4',
+                              'sky-horizon-blend': 0.55,
+                              'horizon-fog-blend': 0.6,
+                              'fog-ground-blend': 0.85
+                          }
+                );
+            }
+        } catch (error) {
+            console.warn('Cielo 3D no disponible', error);
+        }
+        try {
+            if (typeof map.setLight === 'function') {
+                map.setLight({
+                    anchor: 'map',
+                    intensity: nightActive ? 0.12 : 0.25,
+                    position: [1.4, 210, 45]
+                });
+            }
+        } catch (error) {
+            console.warn('Luz 3D no disponible', error);
+        }
+    }
+
+    function nightLandColor(id) {
+        if (id === 'park') return '#163321';
+        if (id.indexOf('park_outline') === 0) return '#2a5a3a';
+        if (id.indexOf('landcover_wood') === 0) return '#122a1b';
+        if (id.indexOf('landcover_grass') === 0) return '#17331f';
+        if (id.indexOf('landcover_ice') === 0) return '#2b3a47';
+        if (id.indexOf('landcover_wetland') === 0) return '#15303a';
+        if (id.indexOf('landcover_sand') === 0) return '#3a3527';
+        if (id.indexOf('landuse_residential') === 0) return '#1b222c';
+        if (id.indexOf('landuse_pitch') === 0) return '#1a3828';
+        if (id.indexOf('landuse_track') === 0) return '#1e2d38';
+        if (id.indexOf('landuse_cemetery') === 0) return '#1a2f26';
+        if (id.indexOf('landuse_hospital') === 0) return '#2d2433';
+        if (id.indexOf('landuse_school') === 0) return '#2d2b1d';
+        return '#19232d';
+    }
+
+    function nightRoadColor(id, prop) {
+        if (prop !== 'line-color' && prop !== 'fill-color') return null;
+        var casing = id.indexOf('casing') !== -1;
+        if (id.indexOf('rail') !== -1) {
+            if (casing) return '#1c222b';
+            return id.indexOf('hatching') !== -1 ? '#39424e' : '#434e5c';
+        }
+        if (id.indexOf('path') !== -1 || id.indexOf('pedestrian') !== -1) {
+            return casing ? '#1b2129' : '#6d7a88';
+        }
+        if (id.indexOf('motorway') !== -1) return casing ? '#3a2b18' : '#e0a052';
+        if (id.indexOf('trunk') !== -1 || id.indexOf('primary') !== -1) {
+            return casing ? '#332718' : '#cf9255';
+        }
+        if (id.indexOf('secondary') !== -1 || id.indexOf('tertiary') !== -1) {
+            return casing ? '#2c2418' : '#b89a6d';
+        }
+        if (id.indexOf('link') !== -1) return casing ? '#332718' : '#c99255';
+        if (
+            id.indexOf('minor') !== -1 ||
+            id.indexOf('service') !== -1 ||
+            id.indexOf('track') !== -1
+        ) {
+            return casing ? '#202630' : '#7f8a99';
+        }
+        return casing ? '#1b212b' : '#8a94a3';
+    }
+
+    function nightMappedColor(layer, prop) {
+        var id = layer.id || '';
+        var sourceLayer = layer['source-layer'] || '';
+        if (prop === 'text-halo-color') {
+            if (id.indexOf('water') !== -1 || sourceLayer === 'waterway') return '#0b1b2a';
+            if (id.indexOf('park') !== -1) return '#0f1c14';
+            return '#0f1319';
+        }
+        if (prop === 'text-color') {
+            if (
+                id.indexOf('water') !== -1 ||
+                sourceLayer === 'waterway' ||
+                sourceLayer === 'water_name'
+            ) {
+                return '#93c5ea';
+            }
+            if (id.indexOf('park') !== -1) return '#a9d9b1';
+            if (id === HOUSE_NUMBER_LAYER || sourceLayer === 'housenumber') return '#d0d6de';
+            if (id === PEAK_LAYER || sourceLayer === 'mountain_peak') return '#d3bd98';
+            return null;
+        }
+        if (prop === 'background-color') return '#141a22';
+        if (sourceLayer === 'building' || id === 'building' || id === 'building-3d') {
+            if (prop === 'fill-extrusion-color') return '#2c3541';
+            if (prop === 'fill-outline-color') return '#3b4552';
+            if (prop === 'fill-color') return '#242b35';
+            return null;
+        }
+        if (sourceLayer === 'water') return prop === 'fill-color' ? '#0c2a42' : null;
+        if (sourceLayer === 'waterway' || id.indexOf('waterway_') === 0) {
+            if (prop === 'line-color') {
+                return id.indexOf('tunnel') !== -1 ? '#234d73' : '#2f6d9e';
+            }
+            return null;
+        }
+        if (
+            sourceLayer === 'park' ||
+            sourceLayer === 'landcover' ||
+            sourceLayer === 'landuse' ||
+            id === 'park' ||
+            id.indexOf('landcover_') === 0 ||
+            id.indexOf('landuse_') === 0 ||
+            id.indexOf('park_') === 0
+        ) {
+            if (prop === 'fill-color' || prop === 'line-color') return nightLandColor(id);
+            return null;
+        }
+        if (sourceLayer === 'boundary' || id.indexOf('boundary') === 0) {
+            if (prop !== 'line-color') return null;
+            if (id.indexOf('disputed') !== -1) return '#6b4a52';
+            if (id.indexOf('boundary_3') === 0) return '#46566a';
+            return '#5d6f85';
+        }
+        if (sourceLayer === 'aeroway' || id.indexOf('aeroway') === 0) {
+            return prop === 'fill-color' ? '#1c232d' : '#586474';
+        }
+        if (
+            sourceLayer === 'transportation' ||
+            id.indexOf('road_') === 0 ||
+            id.indexOf('bridge_') === 0 ||
+            id.indexOf('tunnel_') === 0
+        ) {
+            return nightRoadColor(id, prop);
+        }
+        if (prop === 'hillshade-shadow-color') return '#070b11';
+        if (prop === 'hillshade-highlight-color') return '#3e4f63';
+        if (prop === 'hillshade-accent-color') return '#243141';
+        return null;
+    }
+
+    function nightPaintValue(layer, prop, original) {
+        var mapped = nightMappedColor(layer, prop);
+        if (mapped) return mapped;
+        if (typeof original === 'string' || Array.isArray(original)) {
+            return transformColorValue(original, true);
+        }
+        return original;
+    }
+
+    function applyTheme(night, force) {
+        night = !!night;
+        if (!map || !isReady) {
+            nightActive = night;
+            return;
+        }
+        if (!force && night === nightActive) return;
+        nightActive = night;
+        try {
+            document.body.classList.toggle('nv-night', nightActive);
+        } catch (error) {
+            console.warn('No se pudo marcar el tema nocturno', error);
+        }
+        var layers = (map.getStyle() && map.getStyle().layers) || [];
+        for (var i = 0; i < layers.length; i++) {
+            var layer = layers[i];
+            if (!layer.paint || isThemeLayerSkipped(layer.id)) continue;
+            var properties = Object.keys(layer.paint);
+            for (var p = 0; p < properties.length; p++) {
+                var prop = properties[p];
+                if (prop.indexOf('color') === -1) continue;
+                var store = originalPaint[layer.id] || (originalPaint[layer.id] = {});
+                if (!Object.prototype.hasOwnProperty.call(store, prop)) {
+                    store[prop] = layer.paint[prop];
+                }
+                var original = store[prop];
+                try {
+                    map.setPaintProperty(
+                        layer.id,
+                        prop,
+                        nightActive ? nightPaintValue(layer, prop, original) : original
+                    );
+                } catch (error) {
+                    console.warn('No se pudo cambiar el color de ' + layer.id, error);
+                }
+            }
+        }
+        applySkyAndLight();
+    }
+
+    function setTheme(mode) {
+        themeMode = mode === 'night' ? 'night' : mode === 'day' ? 'day' : 'auto';
+        if (themeTimerId !== null) {
+            window.clearInterval(themeTimerId);
+            themeTimerId = null;
+        }
+        if (themeMode === 'auto') {
+            themeTimerId = window.setInterval(function () {
+                if (map && isReady) applyTheme(computeNight(), false);
+            }, 60000);
+        }
+        applyTheme(computeNight(), true);
+    }
+
+    function applyPoiVisibility() {
+        if (!map || !isReady) return;
+        var layers = (map.getStyle() && map.getStyle().layers) || [];
+        for (var i = 0; i < layers.length; i++) {
+            var layer = layers[i];
+            if (layer['source-layer'] !== 'poi') continue;
+            try {
+                map.setLayoutProperty(layer.id, 'visibility', showPoisEnabled ? 'visible' : 'none');
+            } catch (error) {
+                console.warn('No se pudo cambiar la visibilidad de POI', error);
+            }
+        }
+    }
+
+    function normalizePoiCategories(list) {
+        var values = String(list || '').split(',');
+        var result = {};
+        for (var i = 0; i < values.length; i++) {
+            var key = values[i].trim();
+            if (poiCategoryClasses.hasOwnProperty(key)) result[key] = true;
+        }
+        return result;
+    }
+
+    function buildPoiCategoryExpression() {
+        if (poiCategories === null) return null;
+        var activeKeys = Object.keys(poiCategories);
+        if (activeKeys.length === 0) return ['==', ['get', 'class'], '__nv_no_poi__'];
+        var activeClasses = [];
+        for (var i = 0; i < activeKeys.length; i++) {
+            activeClasses = activeClasses.concat(poiCategoryClasses[activeKeys[i]] || []);
+        }
+        return [
+            'any',
+            ['in', ['get', 'class'], ['literal', activeClasses]],
+            ['!', ['in', ['get', 'class'], ['literal', allPoiClasses]]]
+        ];
+    }
+
+    function applyPoiCategoryFilter() {
+        if (!map || !isReady) return;
+        var layers = (map.getStyle() && map.getStyle().layers) || [];
+        var categoryExpression = buildPoiCategoryExpression();
+        for (var i = 0; i < layers.length; i++) {
+            var layer = layers[i];
+            if (layer['source-layer'] !== 'poi') continue;
+            if (!originalPoiFilters.hasOwnProperty(layer.id)) {
+                originalPoiFilters[layer.id] = layer.filter
+                    ? JSON.parse(JSON.stringify(layer.filter))
+                    : null;
+            }
+            var baseFilter = originalPoiFilters[layer.id];
+            var nextFilter;
+            if (categoryExpression === null) {
+                nextFilter = baseFilter;
+            } else if (baseFilter) {
+                nextFilter = ['all', baseFilter, categoryExpression];
+            } else {
+                nextFilter = categoryExpression;
+            }
+            try {
+                map.setFilter(layer.id, nextFilter || undefined);
+            } catch (error) {
+                console.warn('No se pudo filtrar los POI', error);
+            }
+        }
+    }
+
+    function setPois(enabled) {
+        showPoisEnabled = !!enabled;
+        applyPoiVisibility();
+    }
+
+    function setPoiCategories(categories) {
+        var normalized = normalizePoiCategories(categories);
+        var count = Object.keys(normalized).length;
+        var total = Object.keys(poiCategoryClasses).length;
+        poiCategories = count === total ? null : normalized;
+        applyPoiCategoryFilter();
+    }
+
+    function ensureHouseNumberLayer() {
+        if (!map || !isReady) return;
+        if (map.getLayer(HOUSE_NUMBER_LAYER)) return;
+        if (!map.getSource('openmaptiles')) return;
+        try {
+            map.addLayer({
+                id: HOUSE_NUMBER_LAYER,
+                type: 'symbol',
+                source: 'openmaptiles',
+                'source-layer': 'housenumber',
+                minzoom: 17,
+                layout: {
+                    'text-field': ['to-string', ['get', 'housenumber']],
+                    'text-font': ['Noto Sans Bold'],
+                    'text-size': ['interpolate', ['linear'], ['zoom'], 17, 10, 19, 13, 20, 14],
+                    'text-padding': 2,
+                    'text-anchor': 'center',
+                    'text-optional': true
+                },
+                paint: {
+                    'text-color': '#3A3A39',
+                    'text-halo-color': '#FFFFFF',
+                    'text-halo-width': 1.4
+                }
+            });
+        } catch (error) {
+            console.warn('No se pudieron añadir los números de casa', error);
+        }
+    }
+
+    function ensurePeakIcon() {
+        if (!map || map.hasImage(PEAK_ICON)) return;
+        try {
+            var size = 16;
+            var canvas = document.createElement('canvas');
+            canvas.width = size;
+            canvas.height = size;
+            var ctx = canvas.getContext('2d');
+            if (!ctx) return;
+            ctx.beginPath();
+            ctx.moveTo(8, 2);
+            ctx.lineTo(15, 14);
+            ctx.lineTo(1, 14);
+            ctx.closePath();
+            ctx.fillStyle = '#3A3D40';
+            ctx.fill();
+            ctx.beginPath();
+            ctx.moveTo(8, 2);
+            ctx.lineTo(11, 7.5);
+            ctx.lineTo(5, 7.5);
+            ctx.closePath();
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fill();
+            map.addImage(PEAK_ICON, ctx.getImageData(0, 0, size, size));
+        } catch (error) {
+            console.warn('No se pudo crear el icono de cumbre', error);
+        }
+    }
+
+    function ensurePeakLayer() {
+        if (!map || !isReady) return;
+        if (map.getLayer(PEAK_LAYER)) return;
+        if (!map.getSource('openmaptiles')) return;
+        ensurePeakIcon();
+        var beforeId = map.getLayer('label_other') ? 'label_other' : undefined;
+        try {
+            map.addLayer(
+                {
+                    id: PEAK_LAYER,
+                    type: 'symbol',
+                    source: 'openmaptiles',
+                    'source-layer': 'mountain_peak',
+                    minzoom: 10,
+                    maxzoom: 17,
+                    layout: {
+                        'icon-image': PEAK_ICON,
+                        'icon-size': 0.75,
+                        'icon-anchor': 'bottom',
+                        'text-field': ['coalesce', ['get', 'name'], ['get', 'name_en'], ''],
+                        'text-font': ['Noto Sans Regular'],
+                        'text-size': 11,
+                        'text-anchor': 'top',
+                        'text-offset': [0, 0.2],
+                        'text-padding': 2
+                    },
+                    paint: {
+                        'text-color': '#4A4A49',
+                        'text-halo-color': '#FFFFFF',
+                        'text-halo-width': 1.2
+                    }
+                },
+                beforeId
+            );
+        } catch (error) {
+            console.warn('No se pudo añadir la capa de cumbres', error);
+        }
+    }
+
+    function applyHouseNumberVisibility() {
+        if (!map || !isReady) return;
+        ensureHouseNumberLayer();
+        if (!map.getLayer(HOUSE_NUMBER_LAYER)) return;
+        try {
+            map.setLayoutProperty(
+                HOUSE_NUMBER_LAYER,
+                'visibility',
+                showHouseNumbersEnabled ? 'visible' : 'none'
+            );
+        } catch (error) {
+            console.warn('No se pudo cambiar la visibilidad de los números de casa', error);
+        }
+    }
+
+    function setHouseNumbers(enabled) {
+        showHouseNumbersEnabled = !!enabled;
+        applyHouseNumberVisibility();
+    }
+
+    function signalsFeatureCollection() {
+        var features = [];
+        var signals = routeExtras.signals || [];
+        for (var i = 0; i < signals.length && i < 400; i++) {
+            var signal = signals[i];
+            if (!signal || !isValidCoordinate(signal.lat) || !isValidCoordinate(signal.lon)) {
+                continue;
+            }
+            features.push({
+                type: 'Feature',
+                properties: {},
+                geometry: { type: 'Point', coordinates: [signal.lon, signal.lat] }
+            });
+        }
+        return { type: 'FeatureCollection', features: features };
+    }
+
+    function ensureSignalLayers() {
+        if (!map || !isReady) return;
+        if (!map.getSource(SIGNAL_SOURCE)) {
+            map.addSource(SIGNAL_SOURCE, {
+                type: 'geojson',
+                data: signalsFeatureCollection()
+            });
+        }
+        if (!map.getLayer(SIGNAL_LAYER)) {
+            var beforeId = findFirstSymbolLayerId();
+            try {
+                map.addLayer(
+                    {
+                        id: SIGNAL_LAYER,
+                        type: 'circle',
+                        source: SIGNAL_SOURCE,
+                        minzoom: 12,
+                        paint: {
+                            'circle-radius': [
+                                'interpolate',
+                                ['linear'],
+                                ['zoom'],
+                                12,
+                                3,
+                                16,
+                                6,
+                                19,
+                                9
+                            ],
+                            'circle-color': '#2B2B2A',
+                            'circle-stroke-color': '#FFFFFF',
+                            'circle-stroke-width': 2,
+                            'circle-opacity': 0.95
+                        }
+                    },
+                    beforeId || undefined
+                );
+            } catch (error) {
+                console.warn('No se pudieron añadir los semáforos', error);
+            }
+        }
+        applySignalsVisibility();
+    }
+
+    function applySignalsVisibility() {
+        if (!map || !isReady || !map.getLayer(SIGNAL_LAYER)) return;
+        try {
+            map.setLayoutProperty(
+                SIGNAL_LAYER,
+                'visibility',
+                showTrafficSignalsEnabled ? 'visible' : 'none'
+            );
+        } catch (error) {
+            console.warn('No se pudo cambiar la visibilidad de los semáforos', error);
+        }
+    }
+
+    function setTrafficSignalsVisible(enabled) {
+        showTrafficSignalsEnabled = !!enabled;
+        applySignalsVisibility();
+    }
+
+    function clearDomMarkers(list) {
+        for (var i = 0; i < list.length; i++) {
+            try {
+                list[i].remove();
+            } catch (error) {
+                console.warn('No se pudo quitar un marcador', error);
+            }
+        }
+        list.length = 0;
+    }
+
+    function renderRouteExtras() {
+        if (!map || !isReady) return;
+        clearDomMarkers(radarMarkers);
+        clearDomMarkers(speedLimitMarkers);
+        if (showRadarsOnMapEnabled) {
+            for (var i = 0; i < routeExtras.cameras.length && i < 200; i++) {
+                var camera = routeExtras.cameras[i];
+                if (!camera || !isValidCoordinate(camera.lat) || !isValidCoordinate(camera.lon)) {
+                    continue;
+                }
+                var radarElement = document.createElement('div');
+                radarElement.className = 'nv-radar-marker';
+                radarElement.textContent = 'RADAR';
+                if (camera.limit) radarElement.setAttribute('title', String(camera.limit));
+                var radarMarker = new maplibregl.Marker({
+                    element: radarElement,
+                    anchor: 'center'
+                })
+                    .setLngLat([camera.lon, camera.lat])
+                    .addTo(map);
+                radarMarkers.push(radarMarker);
+            }
+        }
+        if (showSpeedLimitsOnMapEnabled) {
+            for (var j = 0; j < routeExtras.speedLimits.length && j < 120; j++) {
+                var item = routeExtras.speedLimits[j];
+                if (
+                    !item ||
+                    !isValidCoordinate(item.lat) ||
+                    !isValidCoordinate(item.lon) ||
+                    !isValidCoordinate(item.limit)
+                ) {
+                    continue;
+                }
+                var limitElement = document.createElement('div');
+                limitElement.className = 'nv-speed-marker';
+                limitElement.textContent = String(Math.round(item.limit));
+                var limitMarker = new maplibregl.Marker({
+                    element: limitElement,
+                    anchor: 'center'
+                })
+                    .setLngLat([item.lon, item.lat])
+                    .addTo(map);
+                speedLimitMarkers.push(limitMarker);
+            }
+        }
+        ensureSignalLayers();
+        var signalSource = map.getSource(SIGNAL_SOURCE);
+        if (signalSource) signalSource.setData(signalsFeatureCollection());
+        applySignalsVisibility();
+    }
+
+    function setRadarMarkersVisible(enabled) {
+        showRadarsOnMapEnabled = !!enabled;
+        renderRouteExtras();
+    }
+
+    function setSpeedLimitMarkersVisible(enabled) {
+        showSpeedLimitsOnMapEnabled = !!enabled;
+        renderRouteExtras();
+    }
+
+    function refreshStyleState() {
+        if (!map || !isReady) return;
+        originalPaint = {};
+        originalPoiFilters = {};
+        ensureHouseNumberLayer();
+        ensurePeakLayer();
+        applyPoiVisibility();
+        applyPoiCategoryFilter();
+        applyHouseNumberVisibility();
+        ensureSignalLayers();
+        renderRouteExtras();
+        var styleLayers = (map.getStyle() && map.getStyle().layers) || [];
+        for (var si = 0; si < styleLayers.length; si++) {
+            var styleLayer = styleLayers[si];
+            if (styleLayer.layout && styleLayer.layout['fill-antialias'] === false) {
+                try {
+                    map.setLayoutProperty(styleLayer.id, 'fill-antialias', true);
+                } catch (error) {
+                    console.warn('No se pudo suavizar el relleno de ' + styleLayer.id, error);
+                }
+            }
+        }
+        applyTheme(computeNight(), true);
+    }
+
     window.NvGps = {
         setLocation: setLocation,
         set3D: set3D,
         setBuildings: setBuildings,
         setRelief: setRelief,
+        setTheme: setTheme,
+        setLocationMarker: setLocationMarker,
+        setPois: setPois,
+        setPoiCategories: setPoiCategories,
+        setMapOrientation: setMapOrientation,
+        zoomIn: zoomIn,
+        zoomOut: zoomOut,
+        setHouseNumbers: setHouseNumbers,
+        setRadarMarkersVisible: setRadarMarkersVisible,
+        setSpeedLimitMarkersVisible: setSpeedLimitMarkersVisible,
+        setTrafficSignalsVisible: setTrafficSignalsVisible,
         followUser: followUser,
         resetNorth: resetNorth,
         setFollow: setFollow,
@@ -1501,6 +2409,7 @@
                 }
                 ensureGlobeProjection();
                 ensureWorldOverlay();
+                refreshStyleState();
                 updateGlobeCentering();
                 if (lastLocation) updateUserMarker();
                 callHost('onMapReady');
