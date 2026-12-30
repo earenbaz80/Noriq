@@ -17,6 +17,7 @@ object OsmOverpass {
     private val ENDPOINTS = listOf(
         "https://overpass.private.coffee/api/interpreter",
         "https://overpass.openstreetmap.fr/api/interpreter",
+        "https://overpass.osm.ch/api/interpreter",
         "https://overpass-api.de/api/interpreter",
         "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
     )
