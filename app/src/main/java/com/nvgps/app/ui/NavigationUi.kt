@@ -2402,7 +2402,7 @@ private fun LaneGuidancePanel(
     }
 }
 
-private fun laneArrowIconRes(direction: LaneDirection): Int = when (direction) {
+internal fun laneArrowIconRes(direction: LaneDirection): Int = when (direction) {
     LaneDirection.LEFT -> R.drawable.ic_lane_left
     LaneDirection.SLIGHT_LEFT -> R.drawable.ic_lane_slight_left
     LaneDirection.SHARP_LEFT -> R.drawable.ic_lane_sharp_left
