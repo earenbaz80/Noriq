@@ -269,6 +269,51 @@ class OsmRoadDataTest {
     }
 
     @Test
+    fun ignoresNearbyParallelWayWhenBuildingSpeedLimitSigns() {
+        val base = route()
+        val singleStep = base.copy(
+            steps = listOf(
+                RouteStep(
+                    type = 0,
+                    instruction = "Sigue recto.",
+                    streetName = "Calle A",
+                    startDistanceMeters = 0.0,
+                    endDistanceMeters = total,
+                    lengthMeters = total,
+                    timeSeconds = 120.0,
+                ),
+                RouteStep(
+                    type = 4,
+                    instruction = "Llegada a tu destino.",
+                    streetName = null,
+                    startDistanceMeters = total,
+                    endDistanceMeters = total,
+                    lengthMeters = 0.0,
+                    timeSeconds = 0.0,
+                ),
+            ),
+        )
+        val routeWay = OsmWay(
+            id = 1L,
+            tags = mapOf("highway" to "primary", "maxspeed" to "50"),
+            nodes = listOf(start, mid, finish),
+        )
+        // Vía paralela a unos 8 m de la ruta: no debe crear una señal falsa.
+        val parallelWay = OsmWay(
+            id = 2L,
+            tags = mapOf("highway" to "residential", "maxspeed" to "30"),
+            nodes = listOf(
+                LatLng(40.0, -3.69990),
+                LatLng(40.0045, -3.69990),
+                LatLng(40.009, -3.69990),
+            ),
+        )
+        val result = OsmRoadData.apply(singleStep, OsmRoadResponse(ways = listOf(routeWay, parallelWay)))
+
+        assertEquals(listOf(50), result.speedLimitSigns.map { it.speedLimitKmh })
+    }
+
+    @Test
     fun keepsValhallaDataWhenAlreadyPresent() {
         val base = route().copy(
             steps = route().steps.mapIndexed { index, step ->

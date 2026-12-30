@@ -45,7 +45,8 @@ fun interface OfflineOsmProvider {
  * ruta se mantiene sin estos datos.
  */
 object OsmRoadData {
-    private const val ROUTE_BUDGET_MS = 7_000L
+    private const val ROUTE_BUDGET_MS = 30_000L
+    private const val ROUTE_READ_TIMEOUT_MS = 25_000
     private const val MAX_CHUNKS = 12
     private const val CHUNK_SPAN_DEGREES = 0.12
     private const val BBOX_PADDING_DEGREES = 0.0015
@@ -56,6 +57,8 @@ object OsmRoadData {
     private const val SIGNAL_MATCH_METERS = 28.0
     private const val MAX_SIGNALS = 400
     private const val SIGN_MIN_LENGTH_METERS = 2.0
+    private const val SIGN_MIN_MATCHED_FRACTION = 0.5
+    private const val SIGN_WAY_MAX_DISTANCE_METERS = 6.0
     private const val SIGN_BREAK_EPSILON_METERS = 0.5
     private const val MAX_SPEED_LIMIT_SIGNS = 240
     private const val JUNCTION_MATCH_METERS = 50.0
@@ -72,7 +75,7 @@ object OsmRoadData {
         val query = buildRoadQuery(route)
         val online = if (query != null) {
             try {
-                val body = OsmOverpass.query(query, ROUTE_BUDGET_MS)
+                val body = OsmOverpass.query(query, ROUTE_BUDGET_MS, ROUTE_READ_TIMEOUT_MS)
                 runCatching { parseResponse(body) }.getOrNull()
             } catch (error: Exception) {
                 android.util.Log.w("NvGpsOsm", "Sin datos de vía OSM: ${error.message}")
@@ -161,7 +164,7 @@ object OsmRoadData {
             "way[\"enforcement\"=\"average_speed\"]",
             "rel[\"type\"=\"enforcement\"][\"enforcement\"~\"average_speed|average speed|maxspeed|traffic_signals|traffic signals|red_light|redlight|red light|mobile_speed_camera|mobile speed camera\",i]",
         )
-        val builder = StringBuilder("[out:json][timeout:8];\n(\n")
+        val builder = StringBuilder("[out:json][timeout:20];\n(\n")
         for (chunk in chunks) {
             val bbox = "${chunk.south},${chunk.west},${chunk.north},${chunk.east}"
             for (filter in filters) {
@@ -609,15 +612,32 @@ object OsmRoadData {
             var minProgress = Double.MAX_VALUE
             var maxProgress = -Double.MAX_VALUE
             var matched = false
-            for (node in way.nodes) {
+            var maxNodeDistance = 0.0
+            var wayLength = 0.0
+            for (nodeIndex in way.nodes.indices) {
+                val node = way.nodes[nodeIndex]
+                if (nodeIndex > 0) wayLength += haversineMeters(way.nodes[nodeIndex - 1], node)
                 val nearest = index.nearest(node.latitude, node.longitude)
+                if (nearest.distanceMeters > maxNodeDistance) {
+                    maxNodeDistance = nearest.distanceMeters
+                }
                 if (nearest.distanceMeters <= WAY_MATCH_METERS) {
                     matched = true
                     if (nearest.progressMeters < minProgress) minProgress = nearest.progressMeters
                     if (nearest.progressMeters > maxProgress) maxProgress = nearest.progressMeters
                 }
             }
-            if (matched) matchedWays.add(MatchedWay(way, minProgress, maxProgress))
+            if (matched) {
+                matchedWays.add(
+                    MatchedWay(
+                        way = way,
+                        minProgress = minProgress,
+                        maxProgress = maxProgress,
+                        wayLengthMeters = wayLength,
+                        maxNodeDistanceMeters = maxNodeDistance,
+                    ),
+                )
+            }
         }
         val forwardById = HashMap<Long, Boolean>()
         for (matched in matchedWays) {
@@ -784,10 +804,15 @@ object OsmRoadData {
         val candidates = matchedWays.mapNotNull { matched ->
             val limit = speedLimitFor(matched.way, forwardById[matched.way.id] ?: true)
                 ?.takeIf { it > 0 } ?: return@mapNotNull null
+            if (matched.maxNodeDistanceMeters > SIGN_WAY_MAX_DISTANCE_METERS) return@mapNotNull null
             val start = matched.minProgress
             val end = matched.maxProgress
             if (!start.isFinite() || !end.isFinite()) return@mapNotNull null
-            if (end - start < SIGN_MIN_LENGTH_METERS) return@mapNotNull null
+            val minLength = maxOf(
+                SIGN_MIN_LENGTH_METERS,
+                matched.wayLengthMeters * SIGN_MIN_MATCHED_FRACTION,
+            )
+            if (end - start < minLength) return@mapNotNull null
             Candidate(start, end, limit)
         }.sortedBy { it.start }
         if (candidates.isEmpty()) return emptyList()
@@ -825,6 +850,8 @@ object OsmRoadData {
         val way: OsmWay,
         val minProgress: Double,
         val maxProgress: Double,
+        val wayLengthMeters: Double = 0.0,
+        val maxNodeDistanceMeters: Double = 0.0,
     ) {
         val centerProgress: Double get() = (minProgress + maxProgress) / 2.0
 
