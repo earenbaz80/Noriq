@@ -288,6 +288,27 @@ class OfflineOsmDataTest {
     }
 
     @Test
+    fun backfillReportsFinishedZonesForStatusUpdates() {
+        val ok = zone("ok")
+        val failed = zone("failed")
+        val finished = mutableListOf<Pair<String, Boolean>>()
+        val data = OfflineOsmData(
+            ways = listOf(OfflineSpeedWay(7L, listOf(start, mid), 50, 50)),
+        )
+
+        OfflineOsmBackfill.sync(
+            zones = listOf(ok, failed),
+            hasOsmRecord = { false },
+            fetch = { zone -> if (zone.id == "ok") data else null },
+            save = { _, _ -> },
+            markEmpty = { _ -> },
+            onZoneFinished = { zone, success -> finished.add(zone.id to success) },
+        )
+
+        assertEquals(listOf("ok" to true, "failed" to false), finished)
+    }
+
+    @Test
     fun legacyZoneKeepsCircleOrPolygonForOsmQueries() {
         val legacyCircle = zone("circle")
         val circleArea = legacyCircle.toArea()

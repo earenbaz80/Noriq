@@ -53,6 +53,7 @@ import com.nvgps.app.R
 import com.nvgps.app.offline.OfflineArea
 import com.nvgps.app.offline.OfflineAreaKind
 import com.nvgps.app.offline.OfflineDownloadUiState
+import com.nvgps.app.offline.OfflineOsmStatus
 import com.nvgps.app.offline.OfflinePlaceResult
 import com.nvgps.app.offline.OfflinePlan
 import com.nvgps.app.offline.OfflinePlanner
@@ -230,6 +231,7 @@ fun OfflinePanel(
     noticeIsWarning: Boolean,
     freeSpaceBytes: Long,
     wifiOnly: Boolean,
+    osmStatuses: Map<String, OfflineOsmStatus>,
     onToggleForceOffline: (Boolean) -> Unit,
     onToggleWifiOnly: (Boolean) -> Unit,
     onDownloadZone: () -> Unit,
@@ -474,6 +476,7 @@ fun OfflinePanel(
                     zones.forEachIndexed { index, zone ->
                         OfflineZoneRow(
                             zone = zone,
+                            osmStatus = osmStatuses[zone.id] ?: OfflineOsmStatus.PENDING,
                             onView = { onViewZone(zone) },
                             onDelete = { onDeleteZone(zone) },
                         )
@@ -490,6 +493,7 @@ fun OfflinePanel(
 @Composable
 private fun OfflineZoneRow(
     zone: OfflineZone,
+    osmStatus: OfflineOsmStatus,
     onView: () -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -546,6 +550,8 @@ private fun OfflineZoneRow(
                 color = OfflineUiTextSecondary,
                 fontWeight = FontWeight.Medium,
             )
+            Spacer(Modifier.height(4.dp))
+            OfflineOsmStatusLine(osmStatus)
         }
         TextButton(
             onClick = onView,
@@ -575,6 +581,40 @@ private fun OfflineZoneRow(
                 fontSize = 12.5.sp,
             )
         }
+    }
+}
+
+@Composable
+private fun OfflineOsmStatusLine(status: OfflineOsmStatus) {
+    when (status) {
+        OfflineOsmStatus.UPDATING -> Row(verticalAlignment = Alignment.CenterVertically) {
+            CircularProgressIndicator(
+                color = OfflineUiBlue,
+                strokeWidth = 1.6.dp,
+                modifier = Modifier.size(11.dp),
+            )
+            Spacer(Modifier.width(5.dp))
+            Text(
+                text = stringResource(R.string.offline_osm_updating),
+                fontSize = 10.5.sp,
+                color = OfflineUiBlue,
+                fontWeight = FontWeight.Medium,
+            )
+        }
+
+        OfflineOsmStatus.UPDATED -> Text(
+            text = stringResource(R.string.offline_osm_updated),
+            fontSize = 10.5.sp,
+            color = RetroSuccess,
+            fontWeight = FontWeight.Medium,
+        )
+
+        OfflineOsmStatus.PENDING -> Text(
+            text = stringResource(R.string.offline_osm_pending),
+            fontSize = 10.5.sp,
+            color = OfflineUiTextSecondary,
+            fontWeight = FontWeight.Medium,
+        )
     }
 }
 

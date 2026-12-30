@@ -239,6 +239,7 @@ fun NvGpsApp(
     val networkState = rememberNetworkState()
     val isOnline = networkState.online
     val isOnWifi = networkState.onWifi
+    val osmStatuses = OfflineOsmBackfill.statuses
     var offlineZones by remember { mutableStateOf(offlineStore.loadZones()) }
     var forceOffline by remember {
         mutableStateOf(offlineStore.isForceOffline() && offlineZones.isNotEmpty())
@@ -1297,6 +1298,10 @@ fun NvGpsApp(
         }
     }
 
+    LaunchedEffect(offlineZones, offlineStore) {
+        OfflineOsmBackfill.refresh(offlineStore)
+    }
+
     LaunchedEffect(isOnline, isOnWifi, offlineZones, wifiOnly, offlinePanelOpen) {
         if (!isOnline || offlineZones.isEmpty()) return@LaunchedEffect
         if (wifiOnly && !isOnWifi) return@LaunchedEffect
@@ -1861,6 +1866,7 @@ fun NvGpsApp(
                     noticeIsWarning = offlineNoticeIsWarning,
                     freeSpaceBytes = freeSpaceBytes,
                     wifiOnly = wifiOnly,
+                    osmStatuses = osmStatuses,
                     onToggleForceOffline = toggleForceOffline,
                     onToggleWifiOnly = toggleWifiOnly,
                     onDownloadZone = openPlacePicker,

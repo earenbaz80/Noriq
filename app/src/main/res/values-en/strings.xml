@@ -80,6 +80,9 @@
     <string name="offline_zones_title">Downloaded zones</string>
     <string name="offline_zones_empty">There are no downloaded zones yet.</string>
     <string name="offline_zone_details">Radius %1$s km · %2$s, %3$s</string>
+    <string name="offline_osm_updating">Updating OSM speed limits and cameras…</string>
+    <string name="offline_osm_updated">OSM speed limits and cameras updated</string>
+    <string name="offline_osm_pending">OSM speed limits and cameras pending</string>
     <string name="offline_view">View</string>
     <string name="offline_delete">Delete</string>
     <string name="offline_close">Close</string>
