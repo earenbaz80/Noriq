@@ -12,6 +12,7 @@ import com.nvgps.app.navigation.RouteStep
 import com.nvgps.app.navigation.SpeedCamera
 import com.nvgps.app.navigation.haversineMeters
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -220,6 +221,118 @@ class OfflineOsmDataTest {
         assertTrue(-3.7 > bounds.west && -3.7 < bounds.east)
         assertEquals(0.0898, bounds.north - bounds.south, 0.002)
     }
+
+    @Test
+    fun backfillsLegacyZonesWithoutOsmRecord() {
+        val legacy = zone("legacy")
+        val current = zone("current")
+        val records = mutableSetOf("current")
+        val saved = mutableListOf<Pair<String, OfflineOsmData>>()
+        val checked = mutableListOf<String>()
+        val osmData = OfflineOsmData(
+            ways = listOf(OfflineSpeedWay(7L, listOf(start, mid), 50, 50)),
+            cameras = listOf(SpeedCamera(99L, mid.latitude, mid.longitude, "Radar", 50)),
+        )
+
+        val updated = OfflineOsmBackfill.sync(
+            zones = listOf(legacy, current),
+            hasOsmRecord = { it in records },
+            fetch = { zone ->
+                assertEquals("legacy", zone.id)
+                osmData
+            },
+            save = { zone, data ->
+                records.add(zone.id)
+                saved.add(zone.id to data)
+            },
+            markEmpty = { zone ->
+                records.add(zone.id)
+                checked.add(zone.id)
+            },
+        )
+
+        assertEquals(listOf("legacy"), updated)
+        assertEquals(listOf("legacy" to osmData), saved)
+        assertTrue(checked.isEmpty())
+    }
+
+    @Test
+    fun backfillMarksEmptyZonesAndRetriesFailuresLater() {
+        val empty = zone("empty")
+        val failing = zone("failing")
+        val records = mutableSetOf<String>()
+        val saved = mutableListOf<String>()
+        val checked = mutableListOf<String>()
+
+        val updated = OfflineOsmBackfill.sync(
+            zones = listOf(empty, failing),
+            hasOsmRecord = { it in records },
+            fetch = { zone ->
+                if (zone.id == "empty") OfflineOsmData() else null
+            },
+            save = { zone, _ ->
+                records.add(zone.id)
+                saved.add(zone.id)
+            },
+            markEmpty = { zone ->
+                records.add(zone.id)
+                checked.add(zone.id)
+            },
+        )
+
+        assertEquals(listOf("empty"), updated)
+        assertEquals(listOf("empty"), checked)
+        assertTrue(saved.isEmpty())
+        assertTrue("empty" in records)
+        assertFalse("failing" in records)
+    }
+
+    @Test
+    fun legacyZoneKeepsCircleOrPolygonForOsmQueries() {
+        val legacyCircle = zone("circle")
+        val circleArea = legacyCircle.toArea()
+
+        assertEquals(OfflineAreaKind.CIRCLE, circleArea.kind)
+        assertEquals(legacyCircle.centerLat, circleArea.centerLat, 0.0)
+        assertEquals(legacyCircle.centerLon, circleArea.centerLon, 0.0)
+        assertEquals(legacyCircle.radiusKm, circleArea.radiusKm, 0.0)
+        assertTrue(circleArea.isValid)
+        assertNotNull(OfflinePlanner.boundsFor(circleArea))
+
+        val bounds = OfflineBounds(south = 39.9, west = -3.8, north = 40.1, east = -3.6)
+        val rings = listOf(
+            listOf(
+                OfflineCoord(-3.8, 39.9),
+                OfflineCoord(-3.6, 39.9),
+                OfflineCoord(-3.6, 40.1),
+                OfflineCoord(-3.8, 40.1),
+            ),
+        )
+        val legacyRegion = legacyCircle.copy(
+            id = "region",
+            kind = OfflineAreaKind.REGION,
+            radiusKm = 0.0,
+            bounds = bounds,
+            rings = rings,
+        )
+        val regionArea = legacyRegion.toArea()
+
+        assertTrue(regionArea.hasPolygon)
+        assertEquals(bounds, OfflinePlanner.boundsFor(regionArea))
+        assertEquals(rings, regionArea.rings)
+    }
+
+    private fun zone(id: String): OfflineZone = OfflineZone(
+        id = id,
+        name = "Zona $id",
+        centerLat = 40.0,
+        centerLon = -3.7,
+        radiusKm = 5.0,
+        createdAt = 0L,
+        sizeBytes = 0L,
+        tileCount = 0,
+        tiles = emptyList(),
+    )
 
     private val firstLeg = haversineMeters(start, mid)
     private val secondLeg = haversineMeters(mid, finish)

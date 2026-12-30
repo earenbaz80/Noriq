@@ -95,6 +95,17 @@ data class OfflineZone(
         return haversineKm(latitude, longitude, centerLat, centerLon) <= radiusKm
     }
 
+    /** Mismo contorno que la zona, para consultar o descargar datos OSM. */
+    fun toArea(): OfflineArea = OfflineArea(
+        kind = kind,
+        name = name,
+        centerLat = centerLat,
+        centerLon = centerLon,
+        radiusKm = radiusKm,
+        bounds = bounds,
+        rings = rings,
+    )
+
     /** Distancia en km hasta el borde de la zona (0 si está dentro). */
     fun distanceToEdgeKm(latitude: Double, longitude: Double): Double {
         if (!hasPolygon) {

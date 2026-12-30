@@ -169,12 +169,27 @@ class OfflineStore(context: Context) {
 
     fun deleteOsmData(zoneId: String) {
         synchronized(lock) {
-            val file = runCatching { fileFor("osm/$zoneId.dat") }.getOrNull() ?: return
-            if (file.exists()) {
-                file.delete()
-                deleteEmptyParents(file.parentFile)
+            listOf("osm/$zoneId.dat", "osm/$zoneId.checked").forEach { path ->
+                val file = runCatching { fileFor(path) }.getOrNull() ?: return@forEach
+                if (file.exists()) {
+                    file.delete()
+                    deleteEmptyParents(file.parentFile)
+                }
             }
         }
+    }
+
+    /** Indica si la zona ya tiene datos OSM o una consulta completada sin resultados. */
+    fun hasOsmRecord(zoneId: String): Boolean = synchronized(lock) {
+        val dataFile = runCatching { fileFor("osm/$zoneId.dat") }.getOrNull()
+        if (dataFile != null && dataFile.isFile && dataFile.length() > 0L) return@synchronized true
+        val checkedFile = runCatching { fileFor("osm/$zoneId.checked") }.getOrNull()
+        checkedFile != null && checkedFile.isFile
+    }
+
+    /** Marca que la zona ya se consultó y no tenía límites ni radares OSM. */
+    fun markOsmChecked(zoneId: String) {
+        writeBytes("osm/$zoneId.checked", ByteArray(0))
     }
 
     /** Carga los datos OSM guardados de las zonas que cubren una ruta, sin usar Internet. */

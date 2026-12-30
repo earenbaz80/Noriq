@@ -127,6 +127,7 @@ import com.nvgps.app.offline.OfflineAreaKind
 import com.nvgps.app.offline.OfflineDownloadManager
 import com.nvgps.app.offline.OfflineDownloadOutcome
 import com.nvgps.app.offline.OfflineDownloadUiState
+import com.nvgps.app.offline.OfflineOsmBackfill
 import com.nvgps.app.offline.OfflinePathHandler
 import com.nvgps.app.offline.OfflinePlaceApi
 import com.nvgps.app.offline.OfflinePlaceResult
@@ -138,6 +139,7 @@ import com.nvgps.app.offline.formatOfflineMegabytes
 import com.nvgps.app.offline.formatOfflineStorage
 import com.nvgps.app.offline.hasEnoughOfflineSpace
 import com.nvgps.app.offline.interiorPointFor
+import com.nvgps.app.offline.isOnWifiNetwork
 import com.nvgps.app.offline.nearestOfflineZoneOutside
 import com.nvgps.app.ui.theme.RetroCoral
 import com.nvgps.app.ui.theme.RetroCream
@@ -234,7 +236,9 @@ fun NvGpsApp(
     var startView by remember { mutableStateOf(settingsStore.startView) }
     var showStreetNames by remember { mutableStateOf(settingsStore.showStreetNames) }
     var showPlaceNames by remember { mutableStateOf(settingsStore.showPlaceNames) }
-    val isOnline = rememberIsOnline()
+    val networkState = rememberNetworkState()
+    val isOnline = networkState.online
+    val isOnWifi = networkState.onWifi
     var offlineZones by remember { mutableStateOf(offlineStore.loadZones()) }
     var forceOffline by remember {
         mutableStateOf(offlineStore.isForceOffline() && offlineZones.isNotEmpty())
@@ -1291,6 +1295,12 @@ fun NvGpsApp(
         ) {
             withContext(Dispatchers.IO) { offlineStore.cleanupTempFiles() }
         }
+    }
+
+    LaunchedEffect(isOnline, isOnWifi, offlineZones, wifiOnly, offlinePanelOpen) {
+        if (!isOnline || offlineZones.isEmpty()) return@LaunchedEffect
+        if (wifiOnly && !isOnWifi) return@LaunchedEffect
+        OfflineOsmBackfill.start(offlineStore)
     }
 
     LaunchedEffect(userLocation, mapReady, webView, navigationSession, activeProfile) {
@@ -2754,17 +2764,22 @@ private class MapJsHost(
     }
 }
 
+private data class NetworkState(
+    val online: Boolean,
+    val onWifi: Boolean,
+)
+
 @Composable
-private fun rememberIsOnline(): Boolean {
+private fun rememberNetworkState(): NetworkState {
     val context = LocalContext.current
-    val online = remember { mutableStateOf(isNetworkOnline(context)) }
+    val state = remember { mutableStateOf(readNetworkState(context)) }
     DisposableEffect(context) {
         val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
         if (manager == null) {
             onDispose { }
         } else {
             val mainHandler = Handler(Looper.getMainLooper())
-            val refresh = { online.value = isNetworkOnline(context) }
+            val refresh = { state.value = readNetworkState(context) }
             val callback = object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) {
                     refresh()
@@ -2801,8 +2816,13 @@ private fun rememberIsOnline(): Boolean {
             }
         }
     }
-    return online.value
+    return state.value
 }
+
+private fun readNetworkState(context: Context): NetworkState = NetworkState(
+    online = isNetworkOnline(context),
+    onWifi = isOnWifiNetwork(context),
+)
 
 private fun isNetworkOnline(context: Context): Boolean {
     val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
