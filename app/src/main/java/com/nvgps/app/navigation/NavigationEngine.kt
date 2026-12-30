@@ -80,6 +80,7 @@ class NavigationSession(
     private var finalSpoken = false
     private var immediateSpoken = false
     private var laneSpoken = false
+    private var lastSpeedLimitKmh: Int? = null
     private var offRouteCount = 0
     private var startSnapDistance = 0.0
     private val cameras: List<SpeedCamera> = route.speedCameras
@@ -116,6 +117,7 @@ class NavigationSession(
         finalSpoken = false
         immediateSpoken = false
         laneSpoken = false
+        lastSpeedLimitKmh = null
         offRouteCount = 0
         alertedCameras.clear()
         insideAverageZoneId = null
@@ -125,6 +127,7 @@ class NavigationSession(
         progressMeters = match.progressMeters
         startSnapDistance = match.distanceMeters
         advanceUpcoming()
+        lastSpeedLimitKmh = effectiveSpeedLimitKmh()
 
         val announcements = ArrayList<NavigationAnnouncement>()
         if (isArrivedNow()) {
@@ -182,6 +185,7 @@ class NavigationSession(
             queueUpcomingAnnouncement(announcements)
             queueRadarAnnouncement(announcements)
             queueAverageZoneAnnouncement(announcements)
+            queueSpeedLimitAnnouncement(announcements)
         }
         return NavigationUpdate(buildGuidance(match, offRoute), announcements)
     }
@@ -325,6 +329,41 @@ class NavigationSession(
                 ),
             )
         }
+    }
+
+    private fun effectiveSpeedLimitKmh(): Int? =
+        activeAverageZone()?.speedLimitKmh ?: currentRoadSpeedLimitKmh()
+
+    private fun currentRoadSpeedLimitKmh(): Int? {
+        if (arrived || route.steps.isEmpty()) return null
+        val step = route.steps.getOrNull(upcomingIndex)
+        val isFinal = upcomingIndex >= route.steps.lastIndex
+        val speedLimitStep = if (isFinal && step?.type == 4 && upcomingIndex > 0) {
+            route.steps[upcomingIndex - 1]
+        } else {
+            step
+        }
+        return speedLimitStep?.speedLimitKmh
+    }
+
+    private fun queueSpeedLimitAnnouncement(announcements: MutableList<NavigationAnnouncement>) {
+        if (arrived) return
+        val zoneLimit = activeAverageZone()?.speedLimitKmh
+        val detected = zoneLimit ?: currentRoadSpeedLimitKmh()
+        if (detected == null) {
+            lastSpeedLimitKmh = null
+            return
+        }
+        if (detected == lastSpeedLimitKmh) return
+        lastSpeedLimitKmh = detected
+        // La entrada en un tramo de velocidad media ya tiene su propio aviso.
+        if (zoneLimit != null) return
+        announcements.add(
+            NavigationAnnouncement(
+                text = templates.speedLimit(detected),
+                phase = VoicePhase.SPEED_LIMIT,
+            ),
+        )
     }
 
     private fun buildGuidance(match: RouteMatch, offRoute: Boolean): NavigationGuidance {

@@ -138,13 +138,13 @@
     var showSpeedLimitsOnMapEnabled = true;
     var showTrafficSignalsEnabled = true;
     var routeExtras = { cameras: [], speedLimits: [], signals: [] };
+    var mapExtras = { cameras: [], speedLimits: [], signals: [] };
     var radarMarkers = [];
     var speedLimitMarkers = [];
+    var signalMarkers = [];
     var HOUSE_NUMBER_LAYER = 'nv-housenumber';
     var PEAK_LAYER = 'nv-peak-label';
     var PEAK_ICON = 'nv-peak-icon';
-    var SIGNAL_SOURCE = 'nv-signals';
-    var SIGNAL_LAYER = 'nv-signals-layer';
     var locationMarkerStyle = 'arrow';
     var LOCATION_MARKER_STYLES = [
         'arrow',
@@ -2362,8 +2362,7 @@
             id === ROUTE_CASING_LAYER ||
             id === ROUTE_LINE_LAYER ||
             id === ZONE_FILL_LAYER ||
-            id === ZONE_LINE_LAYER ||
-            id === SIGNAL_LAYER
+            id === ZONE_LINE_LAYER
         );
     }
 
@@ -2836,83 +2835,9 @@
         applyHouseNumberVisibility();
     }
 
-    function signalsFeatureCollection() {
-        var features = [];
-        var signals = routeExtras.signals || [];
-        for (var i = 0; i < signals.length && i < 400; i++) {
-            var signal = signals[i];
-            if (!signal || !isValidCoordinate(signal.lat) || !isValidCoordinate(signal.lon)) {
-                continue;
-            }
-            features.push({
-                type: 'Feature',
-                properties: {},
-                geometry: { type: 'Point', coordinates: [signal.lon, signal.lat] }
-            });
-        }
-        return { type: 'FeatureCollection', features: features };
-    }
-
-    function ensureSignalLayers() {
-        if (!map || !isReady) return;
-        if (!map.getSource(SIGNAL_SOURCE)) {
-            map.addSource(SIGNAL_SOURCE, {
-                type: 'geojson',
-                data: signalsFeatureCollection()
-            });
-        }
-        if (!map.getLayer(SIGNAL_LAYER)) {
-            var beforeId = findFirstSymbolLayerId();
-            try {
-                map.addLayer(
-                    {
-                        id: SIGNAL_LAYER,
-                        type: 'circle',
-                        source: SIGNAL_SOURCE,
-                        minzoom: 12,
-                        paint: {
-                            'circle-radius': [
-                                'interpolate',
-                                ['linear'],
-                                ['zoom'],
-                                12,
-                                3,
-                                16,
-                                6,
-                                19,
-                                9
-                            ],
-                            'circle-color': '#2B2B2A',
-                            'circle-stroke-color': '#FFFFFF',
-                            'circle-stroke-width': 2,
-                            'circle-opacity': 0.95
-                        }
-                    },
-                    beforeId || undefined
-                );
-            } catch (error) {
-                console.warn('No se pudieron añadir los semáforos', error);
-            }
-        }
-        applySignalsVisibility();
-    }
-
-    function applySignalsVisibility() {
-        if (!map || !isReady || !map.getLayer(SIGNAL_LAYER)) return;
-        try {
-            map.setLayoutProperty(
-                SIGNAL_LAYER,
-                'visibility',
-                showTrafficSignalsEnabled ? 'visible' : 'none'
-            );
-        } catch (error) {
-            console.warn('No se pudo cambiar la visibilidad de los semáforos', error);
-        }
-    }
-
     function setTrafficSignalsVisible(enabled) {
         showTrafficSignalsEnabled = !!enabled;
-        applySignalsVisibility();
+        renderRouteExtras();
     }
 
     function clearDomMarkers(list) {
@@ -2926,16 +2851,36 @@
         list.length = 0;
     }
 
+    function mergedExtras(key, max) {
+        var seen = {};
+        var out = [];
+        var lists = [routeExtras[key], mapExtras[key]];
+        for (var li = 0; li < lists.length && out.length < max; li++) {
+            var list = lists[li];
+            if (!Array.isArray(list)) continue;
+            for (var i = 0; i < list.length && out.length < max; i++) {
+                var item = list[i];
+                if (!item || !isValidCoordinate(item.lat) || !isValidCoordinate(item.lon)) {
+                    continue;
+                }
+                var dedup = Math.round(item.lat * 100000) + ',' + Math.round(item.lon * 100000);
+                if (seen[dedup]) continue;
+                seen[dedup] = true;
+                out.push(item);
+            }
+        }
+        return out;
+    }
+
     function renderRouteExtras() {
         if (!map || !isReady) return;
         clearDomMarkers(radarMarkers);
         clearDomMarkers(speedLimitMarkers);
+        clearDomMarkers(signalMarkers);
         if (showRadarsOnMapEnabled) {
-            for (var i = 0; i < routeExtras.cameras.length && i < 200; i++) {
-                var camera = routeExtras.cameras[i];
-                if (!camera || !isValidCoordinate(camera.lat) || !isValidCoordinate(camera.lon)) {
-                    continue;
-                }
+            var cameras = mergedExtras('cameras', 200);
+            for (var i = 0; i < cameras.length; i++) {
+                var camera = cameras[i];
                 var radarElement = document.createElement('div');
                 radarElement.className = 'nv-radar-marker';
                 radarElement.textContent = 'RADAR';
@@ -2950,16 +2895,10 @@
             }
         }
         if (showSpeedLimitsOnMapEnabled) {
-            for (var j = 0; j < routeExtras.speedLimits.length && j < 120; j++) {
-                var item = routeExtras.speedLimits[j];
-                if (
-                    !item ||
-                    !isValidCoordinate(item.lat) ||
-                    !isValidCoordinate(item.lon) ||
-                    !isValidCoordinate(item.limit)
-                ) {
-                    continue;
-                }
+            var speedLimits = mergedExtras('speedLimits', 120);
+            for (var j = 0; j < speedLimits.length; j++) {
+                var item = speedLimits[j];
+                if (!isValidCoordinate(item.limit)) continue;
                 var limitElement = document.createElement('div');
                 limitElement.className = 'nv-speed-marker';
                 limitElement.textContent = String(Math.round(item.limit));
@@ -2972,10 +2911,26 @@
                 speedLimitMarkers.push(limitMarker);
             }
         }
-        ensureSignalLayers();
-        var signalSource = map.getSource(SIGNAL_SOURCE);
-        if (signalSource) signalSource.setData(signalsFeatureCollection());
-        applySignalsVisibility();
+        if (showTrafficSignalsEnabled) {
+            var signals = mergedExtras('signals', 250);
+            for (var k = 0; k < signals.length; k++) {
+                var signal = signals[k];
+                var signalElement = document.createElement('div');
+                signalElement.className = 'nv-signal-marker';
+                signalElement.setAttribute('aria-label', 'Semáforo');
+                signalElement.innerHTML =
+                    '<span class="nv-signal-dot nv-signal-dot--red"></span>' +
+                    '<span class="nv-signal-dot nv-signal-dot--amber"></span>' +
+                    '<span class="nv-signal-dot nv-signal-dot--green"></span>';
+                var signalMarker = new maplibregl.Marker({
+                    element: signalElement,
+                    anchor: 'center'
+                })
+                    .setLngLat([signal.lon, signal.lat])
+                    .addTo(map);
+                signalMarkers.push(signalMarker);
+            }
+        }
     }
 
     function setRadarMarkersVisible(enabled) {
@@ -2985,6 +2940,24 @@
 
     function setSpeedLimitMarkersVisible(enabled) {
         showSpeedLimitsOnMapEnabled = !!enabled;
+        renderRouteExtras();
+    }
+
+    function setMapExtras(extrasArg) {
+        var extras = extrasArg;
+        if (typeof extras === 'string') {
+            try {
+                extras = JSON.parse(extras);
+            } catch (error) {
+                extras = {};
+            }
+        }
+        extras = extras || {};
+        mapExtras = {
+            cameras: Array.isArray(extras.cameras) ? extras.cameras.slice(0, 200) : [],
+            speedLimits: Array.isArray(extras.speedLimits) ? extras.speedLimits.slice(0, 120) : [],
+            signals: Array.isArray(extras.signals) ? extras.signals.slice(0, 250) : []
+        };
         renderRouteExtras();
     }
 
@@ -3098,7 +3071,6 @@
         applyHouseNumberVisibility();
         applyLabelVisibility();
         applyBuildingVisibility();
-        ensureSignalLayers();
         renderRouteExtras();
         var styleLayers = (map.getStyle() && map.getStyle().layers) || [];
         for (var si = 0; si < styleLayers.length; si++) {
@@ -3134,6 +3106,7 @@
         setRadarMarkersVisible: setRadarMarkersVisible,
         setSpeedLimitMarkersVisible: setSpeedLimitMarkersVisible,
         setTrafficSignalsVisible: setTrafficSignalsVisible,
+        setMapExtras: setMapExtras,
         setCruiseMarkers: setCruiseMarkers,
         followUser: followUser,
         resetNorth: resetNorth,

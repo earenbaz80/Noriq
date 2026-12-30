@@ -125,6 +125,82 @@ class NavigationEngineTest {
     }
 
     @Test
+    fun announcesSpeedLimitChangesDuringNavigation() {
+        val p0 = LatLng(40.0, -3.7)
+        val p1 = LatLng(40.003, -3.7)
+        val p2 = LatLng(40.006, -3.7)
+        val p3 = LatLng(40.009, -3.7)
+        val d1 = haversineMeters(p0, p1)
+        val d2 = d1 + haversineMeters(p1, p2)
+        val d3 = d2 + haversineMeters(p2, p3)
+        val speedRoute = RouteResult(
+            geometry = listOf(p0, p1, p2, p3),
+            steps = listOf(
+                RouteStep(
+                    type = 0,
+                    instruction = "Sal de la calle A.",
+                    streetName = "Calle A",
+                    startDistanceMeters = 0.0,
+                    endDistanceMeters = 0.0,
+                    lengthMeters = 0.0,
+                    timeSeconds = 0.0,
+                ),
+                RouteStep(
+                    type = 10,
+                    instruction = "Gira a la derecha en la calle B.",
+                    streetName = "Calle B",
+                    startDistanceMeters = d1,
+                    endDistanceMeters = d2,
+                    lengthMeters = d2 - d1,
+                    timeSeconds = 30.0,
+                    speedLimitKmh = 50,
+                ),
+                RouteStep(
+                    type = 10,
+                    instruction = "Gira a la izquierda en la calle C.",
+                    streetName = "Calle C",
+                    startDistanceMeters = d2,
+                    endDistanceMeters = d3,
+                    lengthMeters = d3 - d2,
+                    timeSeconds = 30.0,
+                    speedLimitKmh = 30,
+                ),
+                RouteStep(
+                    type = 4,
+                    instruction = "Llegada a tu destino.",
+                    streetName = null,
+                    startDistanceMeters = d3,
+                    endDistanceMeters = d3,
+                    lengthMeters = 0.0,
+                    timeSeconds = 0.0,
+                ),
+            ),
+            distanceMeters = d3,
+            durationSeconds = 60.0,
+        )
+        fun pointAt(meters: Double): LatLng {
+            val fraction = (meters / d3).coerceIn(0.0, 1.0)
+            return LatLng(p0.latitude + (p3.latitude - p0.latitude) * fraction, -3.7)
+        }
+
+        val session = NavigationSession(speedRoute, templates = templates)
+        val begin = session.begin(p0.latitude, p0.longitude, 5f)
+        assertEquals(50, begin.guidance.speedLimitKmh)
+        assertFalse(begin.announcements.any { it.phase == VoicePhase.SPEED_LIMIT })
+
+        val changedPoint = pointAt(d1 + 15.0)
+        val changed = session.update(changedPoint.latitude, changedPoint.longitude, 5f)
+        assertEquals(30, changed.guidance.speedLimitKmh)
+        val speedMsg = changed.announcements.singleOrNull { it.phase == VoicePhase.SPEED_LIMIT }
+        assertNotNull(speedMsg)
+        assertEquals("Límite 30 km/h.", speedMsg!!.text)
+
+        val repeatedPoint = pointAt(d1 + 80.0)
+        val repeated = session.update(repeatedPoint.latitude, repeatedPoint.longitude, 5f)
+        assertFalse(repeated.announcements.any { it.phase == VoicePhase.SPEED_LIMIT })
+    }
+
+    @Test
     fun beginUsesCustomOpeningMessage() {
         val session = NavigationSession(route(), "Ruta recalculada.", templates)
         val update = session.begin(start.latitude, start.longitude, 5f)

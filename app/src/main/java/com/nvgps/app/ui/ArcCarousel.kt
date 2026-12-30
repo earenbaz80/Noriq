@@ -96,6 +96,7 @@ fun BottomArcCarousel(
     onSearch: () -> Unit,
     onFavorites: () -> Unit,
     onSettings: () -> Unit,
+    onCruise: () -> Unit,
     onProfileSelected: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -108,7 +109,7 @@ fun BottomArcCarousel(
         )
     }
     val normalizedProfile = AppSettings.normalizeProfile(activeProfile)
-    val initialCenter = 3 + profileOrder.indexOf(normalizedProfile).coerceAtLeast(0)
+    val initialCenter = 4 + profileOrder.indexOf(normalizedProfile).coerceAtLeast(0)
 
     val items = listOf(
         ArcCarouselItem(
@@ -131,6 +132,13 @@ fun BottomArcCarousel(
             description = stringResource(R.string.cd_search),
             icon = painterResource(R.drawable.ic_search),
             tint = RetroTeal,
+        ),
+        ArcCarouselItem(
+            key = "cruise",
+            label = stringResource(R.string.cruise_start),
+            description = stringResource(R.string.cruise_title),
+            icon = painterResource(R.drawable.ic_cruise),
+            tint = RetroCoral,
         ),
         ArcCarouselItem(
             key = "car",
@@ -310,6 +318,7 @@ fun BottomArcCarousel(
                                 "search" -> onSearch()
                                 "favorites" -> onFavorites()
                                 "settings" -> onSettings()
+                                "cruise" -> onCruise()
                             }
                         }
                     }

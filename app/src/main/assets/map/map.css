@@ -335,6 +335,41 @@ body.nv-night .nv-world-label {
     pointer-events: none;
 }
 
+.nv-signal-marker {
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-evenly;
+    width: 14px;
+    height: 30px;
+    padding: 2px 0;
+    border-radius: 5px;
+    border: 1.5px solid #ffffff;
+    background: #20262d;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+    pointer-events: none;
+}
+
+.nv-signal-dot {
+    display: block;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+}
+
+.nv-signal-dot--red {
+    background: #ef4444;
+}
+
+.nv-signal-dot--amber {
+    background: #f5b942;
+}
+
+.nv-signal-dot--green {
+    background: #2ecc71;
+}
+
 @keyframes nv-pulse {
     0% {
         transform: scale(0.65);

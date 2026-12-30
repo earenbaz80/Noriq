@@ -53,6 +53,8 @@
     <string name="nav_rerouting">Recalculando ruta…</string>
     <string name="nav_remaining">Quedan %1$s · %2$s</string>
     <string name="nav_eta">Llegada %1$s</string>
+    <string name="nav_sidebar_remaining">Restante</string>
+    <string name="nav_sidebar_eta">Llegada</string>
     <string name="nav_finish">Finalizar</string>
     <string name="nav_back_to_route">Volver a la ruta</string>
     <string name="cruise_start">Crucero</string>
@@ -242,7 +244,7 @@
     <string name="profile_bicycle">Bicicleta</string>
     <string name="profile_pedestrian">A pie</string>
     <string name="settings_section_units">Unidades y hora</string>
-    <string name="settings_section_video">Vídeo</string>
+    <string name="settings_section_app">Aplicación</string>
     <string name="settings_radar_title">Avisos de radar</string>
     <string name="settings_radar_body">Aviso en pantalla y por voz al acercarse a un radar.</string>
     <string name="settings_lane_title">Avisos de carril</string>
@@ -255,7 +257,6 @@
     <string name="settings_buildings_body">Muestra los edificios con volumen en el mapa.</string>
     <string name="settings_relief_title">Relieve 3D</string>
     <string name="settings_relief_body">Relieve Copernicus y sombreado del terreno.</string>
-    <string name="settings_route_note">Se aplican al calcular la ruta. El resultado depende del servicio de rutas.</string>
     <string name="settings_route_type_title">Tipo de ruta</string>
     <string name="settings_route_type_body">Elige la ruta más rápida o la más corta. Se aplica al calcular la ruta.</string>
     <string name="route_type_fastest">Más rápida</string>
@@ -321,11 +322,11 @@
     <string name="settings_housenumbers_title">Números de casa</string>
     <string name="settings_housenumbers_body">Muestra el número de portal al acercar el mapa.</string>
     <string name="settings_map_radars_title">Radares en el mapa</string>
-    <string name="settings_map_radars_body">Muestra en el mapa los radares de OpenStreetMap de la ruta.</string>
-    <string name="settings_map_limits_title">Límites de velocidad en el mapa</string>
-    <string name="settings_map_limits_body">Muestra señales con el límite de cada tramo de la ruta.</string>
+    <string name="settings_map_radars_body">Muestra los radares de OpenStreetMap cerca de la zona visible.</string>
+    <string name="settings_map_limits_title">Señales de límite en el mapa</string>
+    <string name="settings_map_limits_body">Muestra señales con el límite de las vías cercanas.</string>
     <string name="settings_map_signals_title">Semáforos en el mapa</string>
-    <string name="settings_map_signals_body">Muestra los semáforos de OpenStreetMap de la ruta.</string>
+    <string name="settings_map_signals_body">Muestra los semáforos de OpenStreetMap cerca de la zona visible.</string>
     <string name="settings_tachometer_title">Velocímetro en el mapa</string>
     <string name="settings_tachometer_body">Muestra la velocidad actual y el límite en la pantalla de mapa.</string>
     <string name="settings_overspeed_title">Aviso de exceso de velocidad</string>

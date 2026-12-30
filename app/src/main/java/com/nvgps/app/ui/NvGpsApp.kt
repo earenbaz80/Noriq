@@ -116,6 +116,9 @@ import com.nvgps.app.navigation.OfflineOsmProvider
 import com.nvgps.app.navigation.OsmOverpass
 import com.nvgps.app.navigation.OsmRoadData
 import com.nvgps.app.navigation.OsmRoadResponse
+import com.nvgps.app.navigation.OsmWay
+import com.nvgps.app.navigation.SpeedCamera
+import com.nvgps.app.navigation.TrafficSignal
 import com.nvgps.app.navigation.NavigationSession
 import com.nvgps.app.navigation.PlaceResult
 import com.nvgps.app.navigation.RouteOptions
@@ -285,6 +288,7 @@ fun NvGpsApp(
     var is3D by remember { mutableStateOf(settingsStore.startView != AppSettings.START_VIEW_2D) }
     var isFollowing by remember { mutableStateOf(true) }
     var mapCenter by remember { mutableStateOf<LatLng?>(null) }
+    var mapOsmFeatures by remember { mutableStateOf<OsmRoadResponse?>(null) }
     var mapBearing by remember { mutableStateOf(0f) }
 
     var searchOpen by remember { mutableStateOf(false) }
@@ -333,6 +337,10 @@ fun NvGpsApp(
         downloadState is OfflineDownloadUiState.Failed
     val panelOverlayActive = offlineOverlayActive || favoritesOpen || settingsOpen
     val destinationName = destination?.name.orEmpty()
+    val mapFeatureAnchor = mapCenter ?: userLocation?.let { LatLng(it.latitude, it.longitude) }
+        ?: LatLng(40.4168, -3.7038)
+    val mapFeatureLatCell = (mapFeatureAnchor.latitude * 100.0).roundToInt()
+    val mapFeatureLonCell = (mapFeatureAnchor.longitude * 100.0).roundToInt()
     val latestLocation = rememberUpdatedState(userLocation)
     val offlineOutside = if (
         offlineActive && mapReady && mapError == null && !panelOverlayActive && !searchOpen
@@ -1628,6 +1636,7 @@ fun NvGpsApp(
             val allowed = when (announcement.phase) {
                 VoicePhase.RADAR, VoicePhase.AVERAGE_SPEED_ZONE -> effectiveRadarWarnings
                 VoicePhase.LANE -> effectiveLaneWarnings
+                VoicePhase.SPEED_LIMIT -> motorizedVehicle
                 else -> true
             }
             if (!allowed) return@forEach
@@ -1786,6 +1795,42 @@ fun NvGpsApp(
         }
     }
 
+    LaunchedEffect(
+        mapReady,
+        mapFeatureLatCell,
+        mapFeatureLonCell,
+        isOnline,
+        offlineActive,
+        offlineZones,
+    ) {
+        if (!mapReady) return@LaunchedEffect
+        delay(500L)
+        val center = LatLng(mapFeatureLatCell / 100.0, mapFeatureLonCell / 100.0)
+        val localZones = offlineZones
+        val useOnline = isOnline && !offlineActive
+        val response = withContext(Dispatchers.IO) {
+            val offline = offlineStore.loadOsmDataForGeometry(listOf(center), localZones)
+                ?.toOsmRoadResponse()
+            val online = if (useOnline) fetchMapOsmData(center.latitude, center.longitude) else null
+            when {
+                online != null && online.hasMapFeatures() -> online
+                offline != null && offline.hasMapFeatures() -> offline
+                else -> online ?: offline
+            }
+        }
+        mapOsmFeatures = response
+    }
+
+    LaunchedEffect(mapOsmFeatures, motorizedVehicle, useMetric, mapReady, webView) {
+        if (!mapReady || mapError != null) return@LaunchedEffect
+        val extras = mapOsmFeatures?.let { buildMapExtrasJson(it, useMetric, motorizedVehicle) }
+            ?: JSONObject()
+        webView?.evaluateJavascript(
+            "window.NvGps && window.NvGps.setMapExtras($extras);",
+            null,
+        )
+    }
+
     LaunchedEffect(showScale, useMetric, mapReady, webView) {
         if (mapReady && mapError == null) {
             val unit = if (useMetric) "metric" else "imperial"
@@ -1915,7 +1960,14 @@ fun NvGpsApp(
                     .align(Alignment.TopStart)
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .padding(horizontal = if (isNavigating || cruiseActive) 8.dp else 14.dp)
+                    .padding(
+                        start = if (isNavigating || cruiseActive) 8.dp else 14.dp,
+                        end = when {
+                            isNavigating -> 94.dp
+                            cruiseActive -> 8.dp
+                            else -> 14.dp
+                        },
+                    )
                     .padding(top = if (isNavigating || cruiseActive) 6.dp else 10.dp),
             ) {
                 if (isNavigating) {
@@ -2008,6 +2060,20 @@ fun NvGpsApp(
                     )
                 }
             }
+        }
+
+        if (isNavigating && !hudMode && mapReady && mapError == null) {
+            NavigationSidebar(
+                guidance = guidance,
+                destinationName = destinationName,
+                routeTotalDistanceMeters = navigationSession?.route?.distanceMeters,
+                use24h = timeFormat24h,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .padding(top = 6.dp, end = 6.dp, bottom = 6.dp),
+            )
         }
 
         if (zoneSelecting) {
@@ -2173,6 +2239,7 @@ fun NvGpsApp(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
+                    .statusBarsPadding()
                     .navigationBarsPadding()
                     .padding(horizontal = 14.dp)
                     .padding(bottom = 10.dp),
@@ -2418,10 +2485,10 @@ fun NvGpsApp(
             if (isNavigating) {
                 Column(
                     modifier = Modifier
-                        .align(Alignment.BottomEnd)
+                        .align(Alignment.BottomStart)
                         .navigationBarsPadding()
-                        .padding(end = 10.dp, bottom = 12.dp),
-                    horizontalAlignment = Alignment.End,
+                        .padding(start = 8.dp, bottom = 12.dp),
+                    horizontalAlignment = Alignment.Start,
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     if (dashcamRecording) {
@@ -2440,22 +2507,49 @@ fun NvGpsApp(
                             rotationDegrees = mapBearing,
                             onClick = resetNorth,
                             description = stringResource(R.string.cd_compass),
-                            size = 56.dp,
+                            size = 42.dp,
                             labels = cardinalLabels,
                             is3D = is3D,
                         )
                     }
-                    OverlayControlButton(
-                        icon = painterResource(R.drawable.ic_my_location),
-                        contentDescription = stringResource(R.string.cd_recenter),
-                        onClick = recenter,
-                        size = 56.dp,
-                    )
-                    OverlayTextButton(
-                        label = stringResource(R.string.nav_hud),
-                        onClick = { hudMode = true },
-                    )
-                    EndNavigationButton(onClick = { finishNavigation() })
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        NavigationRoundButton(
+                            onClick = { finishNavigation() },
+                            description = stringResource(R.string.nav_finish),
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_close),
+                                contentDescription = null,
+                                tint = RetroCoral,
+                                modifier = Modifier.size(21.dp),
+                            )
+                        }
+                        NavigationRoundButton(
+                            onClick = { hudMode = true },
+                            description = stringResource(R.string.nav_hud),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.nav_hud),
+                                color = RetroInk,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 10.5.sp,
+                            )
+                        }
+                        NavigationRoundButton(
+                            onClick = recenter,
+                            description = stringResource(R.string.cd_recenter),
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_my_location),
+                                contentDescription = null,
+                                tint = RetroTeal,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
                 }
             } else if (cruiseActive) {
                 Column(
@@ -2537,6 +2631,7 @@ fun NvGpsApp(
                         onSearch = openSearch,
                         onFavorites = showFavorites,
                         onSettings = showSettings,
+                        onCruise = { startCruise() },
                         onProfileSelected = selectVehicleProfile,
                         modifier = Modifier.align(Alignment.BottomCenter),
                     )
@@ -2555,21 +2650,33 @@ fun NvGpsApp(
         val tachometerVisible = showTachometer && mapReady && mapError == null && !hudMode &&
             !searchOpen && !panelOverlayActive && !zoneSelecting && !placePickerOpen && !previewActive
         if (tachometerVisible) {
-            TachometerOverlay(
-                speedKmh = ((userLocation?.speed ?: 0f).coerceAtLeast(0f)) * 3.6f,
-                speedLimitKmh = if (cruiseActive && !isNavigating) {
-                    cruiseGuidance?.speedLimitKmh
-                } else {
-                    guidance?.speedLimitKmh
-                },
-                metric = useMetric,
-                overspeedAlert = overspeedAlert,
-                overspeedMarginPercent = AppSettings.overspeedMarginPercent(overspeedMargin),
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .navigationBarsPadding()
-                    .padding(start = 16.dp, bottom = 16.dp),
-            )
+            val currentSpeedKmh = ((userLocation?.speed ?: 0f).coerceAtLeast(0f)) * 3.6f
+            val marginPercent = AppSettings.overspeedMarginPercent(overspeedMargin)
+            if (isNavigating) {
+                NavigationSpeedCapsule(
+                    speedKmh = currentSpeedKmh,
+                    speedLimitKmh = guidance?.speedLimitKmh,
+                    metric = useMetric,
+                    overspeedAlert = overspeedAlert,
+                    overspeedMarginPercent = marginPercent,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(bottom = 62.dp),
+                )
+            } else {
+                TachometerOverlay(
+                    speedKmh = currentSpeedKmh,
+                    speedLimitKmh = if (cruiseActive) cruiseGuidance?.speedLimitKmh else guidance?.speedLimitKmh,
+                    metric = useMetric,
+                    overspeedAlert = overspeedAlert,
+                    overspeedMarginPercent = marginPercent,
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .navigationBarsPadding()
+                        .padding(start = 16.dp, bottom = 16.dp),
+                )
+            }
         }
 
         if (hudMode && isNavigating) {
@@ -3133,8 +3240,17 @@ private fun Context.findActivity(): ComponentActivity? = when (this) {
     else -> null
 }
 
-private fun fetchCruiseOsmData(latitude: Double, longitude: Double): OsmRoadResponse? {
-    val latDelta = 0.025
+private fun fetchCruiseOsmData(latitude: Double, longitude: Double): OsmRoadResponse? =
+    fetchOsmAround(latitude, longitude, 0.025)
+
+private fun fetchMapOsmData(latitude: Double, longitude: Double): OsmRoadResponse? =
+    fetchOsmAround(latitude, longitude, 0.015)
+
+private fun fetchOsmAround(
+    latitude: Double,
+    longitude: Double,
+    latDelta: Double,
+): OsmRoadResponse? {
     val cosLat = cos(Math.toRadians(latitude)).coerceAtLeast(0.2)
     val lonDelta = (latDelta / cosLat).coerceAtMost(0.2)
     val query = OsmRoadData.buildRoadQueryForBounds(
@@ -3146,7 +3262,7 @@ private fun fetchCruiseOsmData(latitude: Double, longitude: Double): OsmRoadResp
     return runCatching {
         OsmRoadData.parseResponse(OsmOverpass.query(query, 7_000L))
     }.onFailure { error ->
-        Log.w(TAG, "Sin datos OSM para el modo crucero: ${error.message}")
+        Log.w(TAG, "Sin datos OSM del mapa: ${error.message}")
     }.getOrNull()
 }
 
@@ -3155,23 +3271,8 @@ private fun buildRouteJson(route: RouteResult, destination: PlaceResult, metric:
     sampleRoutePoints(route.geometry, MAX_ROUTE_POINTS).forEach { point ->
         points.put(JSONArray().put(point.longitude).put(point.latitude))
     }
-    val cameras = JSONArray()
-    route.speedCameras.take(200).forEach { camera ->
-        val item = JSONObject()
-            .put("lat", camera.latitude)
-            .put("lon", camera.longitude)
-        camera.speedLimitKmh?.let { limit -> item.put("limit", limit) }
-        camera.name?.let { name -> item.put("name", name) }
-        cameras.put(item)
-    }
-    val signals = JSONArray()
-    route.trafficSignals.take(400).forEach { signal ->
-        signals.put(
-            JSONObject()
-                .put("lat", signal.latitude)
-                .put("lon", signal.longitude),
-        )
-    }
+    val cameras = camerasJson(route.speedCameras)
+    val signals = signalsJson(route.trafficSignals)
     return JSONObject()
         .put("points", points)
         .put("cameras", cameras)
@@ -3186,6 +3287,68 @@ private fun buildRouteJson(route: RouteResult, destination: PlaceResult, metric:
                 .put("label", destination.name),
         )
         .toString()
+}
+
+private fun camerasJson(cameras: List<SpeedCamera>): JSONArray {
+    val result = JSONArray()
+    cameras.take(200).forEach { camera ->
+        val item = JSONObject()
+            .put("lat", camera.latitude)
+            .put("lon", camera.longitude)
+        camera.speedLimitKmh?.let { limit -> item.put("limit", limit) }
+        camera.name?.let { name -> item.put("name", name) }
+        result.put(item)
+    }
+    return result
+}
+
+private fun signalsJson(signals: List<TrafficSignal>): JSONArray {
+    val result = JSONArray()
+    signals.take(400).forEach { signal ->
+        result.put(
+            JSONObject()
+                .put("lat", signal.latitude)
+                .put("lon", signal.longitude),
+        )
+    }
+    return result
+}
+
+private fun OsmRoadResponse.hasMapFeatures(): Boolean =
+    ways.isNotEmpty() || cameras.isNotEmpty() || signals.isNotEmpty()
+
+private fun buildMapExtrasJson(
+    response: OsmRoadResponse,
+    metric: Boolean,
+    motorized: Boolean,
+): JSONObject = JSONObject()
+    .put("cameras", if (motorized) camerasJson(response.cameras) else JSONArray())
+    .put("speedLimits", if (motorized) buildAreaSpeedLimitMarkers(response.ways, metric) else JSONArray())
+    .put("signals", signalsJson(response.signals))
+
+/** Señales de límite de las vías OSM cercanas, separadas para no saturar el mapa. */
+private fun buildAreaSpeedLimitMarkers(ways: List<OsmWay>, metric: Boolean): JSONArray {
+    val markers = JSONArray()
+    val placed = ArrayList<LatLng>()
+    for (way in ways) {
+        if (way.nodes.size < 2) continue
+        val limit = OsmRoadData.parseSpeedLimitKmh(
+            way.tags["maxspeed"] ?: way.tags["maxspeed:forward"] ?: way.tags["maxspeed:backward"],
+        )?.takeIf { it > 0 } ?: continue
+        val point = way.nodes[way.nodes.size / 2]
+        if (!point.latitude.isFinite() || !point.longitude.isFinite()) continue
+        if (placed.any { haversineMeters(it, point) < 80.0 }) continue
+        placed.add(point)
+        val displayLimit = if (metric) limit else (limit / 1.609344f).roundToInt()
+        markers.put(
+            JSONObject()
+                .put("lat", point.latitude)
+                .put("lon", point.longitude)
+                .put("limit", displayLimit),
+        )
+        if (markers.length() >= 120) break
+    }
+    return markers
 }
 
 /** Señales de límite en el inicio de cada tramo con límite distinto al anterior. */

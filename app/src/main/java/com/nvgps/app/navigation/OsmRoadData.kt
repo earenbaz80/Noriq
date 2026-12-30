@@ -129,6 +129,7 @@ object OsmRoadData {
         val bbox = "$south,$west,$north,$east"
         return "[out:json][timeout:20];\n(\n" +
             "  way[\"highway\"][\"maxspeed\"]($bbox);\n" +
+            "  node[\"highway\"=\"traffic_signals\"]($bbox);\n" +
             "  node[\"highway\"=\"speed_camera\"]($bbox);\n" +
             "  node[\"highway\"=\"traffic_signals\"][\"enforcement\"]($bbox);\n" +
             "  node[\"highway\"=\"traffic_signals\"][\"speed_camera\"]($bbox);\n" +

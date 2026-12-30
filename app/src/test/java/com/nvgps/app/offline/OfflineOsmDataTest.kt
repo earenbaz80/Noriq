@@ -12,6 +12,7 @@ import com.nvgps.app.navigation.RouteResult
 import com.nvgps.app.navigation.RouteStep
 import com.nvgps.app.navigation.SpeedCamera
 import com.nvgps.app.navigation.SpeedCameraType
+import com.nvgps.app.navigation.TrafficSignal
 import com.nvgps.app.navigation.haversineMeters
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -52,6 +53,31 @@ class OfflineOsmDataTest {
         assertNotNull(decoded)
         assertEquals(data.ways, decoded!!.ways)
         assertEquals(data.cameras, decoded.cameras)
+    }
+
+    @Test
+    fun encodesAndDecodesTrafficSignals() {
+        val data = OfflineOsmData(
+            signals = listOf(
+                TrafficSignal(701L, 40.002, -3.7),
+                TrafficSignal(702L, 40.006, -3.7),
+            ),
+        )
+        val decoded = OfflineOsmCodec.decode(OfflineOsmCodec.encode(data))
+        assertNotNull(decoded)
+        assertEquals(data.signals, decoded!!.signals)
+
+        val stored = OfflineOsmData.fromOsmResponse(
+            OsmRoadResponse(
+                signals = listOf(
+                    TrafficSignal(701L, 40.002, -3.7),
+                    TrafficSignal(0L, 40.003, -3.7),
+                    TrafficSignal(703L, 200.0, -3.7),
+                ),
+            ),
+        )
+        assertEquals(listOf(701L), stored.signals.map { it.id })
+        assertEquals(701L, stored.toOsmRoadResponse().signals.single().id)
     }
 
     @Test

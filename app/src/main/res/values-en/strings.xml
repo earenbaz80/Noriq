@@ -53,6 +53,8 @@
     <string name="nav_rerouting">Recalculating route…</string>
     <string name="nav_remaining">%1$s left · %2$s</string>
     <string name="nav_eta">Arrival %1$s</string>
+    <string name="nav_sidebar_remaining">Remaining</string>
+    <string name="nav_sidebar_eta">Arrival</string>
     <string name="nav_finish">Finish</string>
     <string name="nav_back_to_route">Back to route</string>
     <string name="cruise_start">Cruise</string>
@@ -242,7 +244,7 @@
     <string name="profile_bicycle">Bicycle</string>
     <string name="profile_pedestrian">On foot</string>
     <string name="settings_section_units">Units and time</string>
-    <string name="settings_section_video">Video</string>
+    <string name="settings_section_app">App</string>
     <string name="settings_radar_title">Speed camera alerts</string>
     <string name="settings_radar_body">On-screen and voice alert when approaching a speed camera.</string>
     <string name="settings_lane_title">Lane alerts</string>
@@ -255,7 +257,6 @@
     <string name="settings_buildings_body">Show extruded buildings on the map.</string>
     <string name="settings_relief_title">3D terrain</string>
     <string name="settings_relief_body">Copernicus elevation and terrain shading.</string>
-    <string name="settings_route_note">Applied when calculating the route. The result depends on the routing service.</string>
     <string name="settings_route_type_title">Route type</string>
     <string name="settings_route_type_body">Choose the fastest or the shortest route. Applied when calculating the route.</string>
     <string name="route_type_fastest">Fastest</string>
@@ -321,11 +322,11 @@
     <string name="settings_housenumbers_title">House numbers</string>
     <string name="settings_housenumbers_body">Show building numbers when zoomed in.</string>
     <string name="settings_map_radars_title">Speed cameras on the map</string>
-    <string name="settings_map_radars_body">Show OpenStreetMap speed cameras along the route.</string>
-    <string name="settings_map_limits_title">Speed limits on the map</string>
-    <string name="settings_map_limits_body">Show a sign with the limit of each route section.</string>
+    <string name="settings_map_radars_body">Show OpenStreetMap speed cameras near the visible map area.</string>
+    <string name="settings_map_limits_title">Speed limit signs on the map</string>
+    <string name="settings_map_limits_body">Show signs with the speed limit of nearby roads.</string>
     <string name="settings_map_signals_title">Traffic lights on the map</string>
-    <string name="settings_map_signals_body">Show OpenStreetMap traffic lights along the route.</string>
+    <string name="settings_map_signals_body">Show OpenStreetMap traffic lights near the visible map area.</string>
     <string name="settings_tachometer_title">Speedometer on the map</string>
     <string name="settings_tachometer_body">Show current speed and speed limit on the map screen.</string>
     <string name="settings_overspeed_title">Speeding alert</string>

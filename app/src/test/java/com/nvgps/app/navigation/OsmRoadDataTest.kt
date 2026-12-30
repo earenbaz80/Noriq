@@ -270,6 +270,7 @@ class OsmRoadDataTest {
     fun buildsZoneQueryForSpeedLimitsAndCameras() {
         val query = OsmRoadData.buildRoadQueryForBounds(40.0, -3.8, 40.1, -3.6)
         assertTrue(query.contains("way[\"highway\"][\"maxspeed\"](40.0,-3.8,40.1,-3.6)"))
+        assertTrue(query.contains("node[\"highway\"=\"traffic_signals\"](40.0,-3.8,40.1,-3.6)"))
         assertTrue(query.contains("node[\"highway\"=\"speed_camera\"](40.0,-3.8,40.1,-3.6)"))
         assertTrue(query.contains("node[\"highway\"=\"traffic_signals\"][\"enforcement\"](40.0,-3.8,40.1,-3.6)"))
         assertTrue(query.contains("node[\"highway\"=\"traffic_signals\"][\"speed_camera\"](40.0,-3.8,40.1,-3.6)"))
