@@ -40,6 +40,13 @@ class NavigationEngineTest {
                 verbalSuccinct = "Gira a la derecha.",
                 speedLimitKmh = 50,
                 laneHint = "derecha",
+                laneGuide = LaneGuide(
+                    lanes = listOf(
+                        LaneInfo(listOf(LaneDirection.LEFT)),
+                        LaneInfo(listOf(LaneDirection.THROUGH, LaneDirection.RIGHT)),
+                    ),
+                    recommendedIndex = 1,
+                ),
                 signpost = "M-30",
             ),
             RouteStep(
@@ -80,6 +87,8 @@ class NavigationEngineTest {
         assertEquals(12, update.guidance.maneuverType)
         assertEquals(50, update.guidance.speedLimitKmh)
         assertEquals("derecha", update.guidance.laneHint)
+        assertEquals(1, update.guidance.laneGuide?.recommendedIndex)
+        assertEquals(2, update.guidance.laneGuide?.lanes?.size)
         assertEquals("M-30", update.guidance.signpost)
         assertEquals(firstLeg, update.guidance.distanceToManeuverMeters, 1.0)
         assertEquals(total, update.guidance.remainingDistanceMeters, 1.0)
@@ -95,6 +104,24 @@ class NavigationEngineTest {
         assertEquals(VoicePhase.EARLY, earlyMsg.phase)
         assertFalse(earlyMsg.flush)
         assertTrue(earlyMsg.text.startsWith("En 500 metros, gira a la derecha en la calle B."))
+    }
+
+    @Test
+    fun keepsTextAndVoiceLaneHintWithoutVisualGuide() {
+        val base = route()
+        val steps = base.steps.mapIndexed { index, step ->
+            if (index == 1) step.copy(laneGuide = null) else step
+        }
+        val session = NavigationSession(base.copy(steps = steps), templates = templates)
+        val begin = session.begin(start.latitude, start.longitude, 5f)
+        assertEquals("derecha", begin.guidance.laneHint)
+        assertNull(begin.guidance.laneGuide)
+
+        val preparePoint = pointAtDistance(150.0)
+        val prepare = session.update(preparePoint.latitude, preparePoint.longitude, 5f)
+        val laneMsg = prepare.announcements.firstOrNull { it.phase == VoicePhase.LANE }
+        assertNotNull(laneMsg)
+        assertEquals("Carril: derecha", laneMsg!!.text)
     }
 
     @Test

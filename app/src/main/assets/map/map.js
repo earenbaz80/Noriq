@@ -27,18 +27,26 @@
     var DEFAULT_CENTER = [-3.7038, 40.4168];
     var DEFAULT_ZOOM = 14.6;
     var DEFAULT_BEARING = -18;
-    var PITCH_3D = 55;
+    var PITCH_3D = 58;
     var PITCH_2D = 0;
     var MAX_PITCH = 60;
     var GLOBE_CENTER_MAX_ZOOM = 3;
-    var TERRAIN_EXAGGERATION = 0.45;
+    var TERRAIN_EXAGGERATION = 0.8;
     var FOLLOW_ZOOM = 16.5;
     var MIN_SPEED_FOR_HEADING = 1.5;
     var ROUTE_SOURCE = 'nv-route';
     var ROUTE_CASING_LAYER = 'nv-route-casing';
     var ROUTE_LINE_LAYER = 'nv-route-line';
+    var ROUTE_ARROW_SOURCE = 'nv-route-arrows';
+    var ROUTE_ARROW_LAYER = 'nv-route-arrows-layer';
+    var ROUTE_CHEVRON_IMAGE = 'nv-route-chevron';
+    var ROUTE_ARROW_INTERVAL_MS = 120;
+    var ROUTE_ARROW_SPACING_METERS = 65;
+    var ROUTE_ARROW_MAX_COUNT = 48;
+    var ROUTE_ARROW_PERIOD_SECONDS = 2.2;
+    var ROUTE_NAV_LOOKAHEAD_METERS = 1400;
     var NAV_ZOOM = 17.2;
-    var NAV_PITCH = 55;
+    var NAV_PITCH = 57;
     var NAV_PADDING_TOP = 156;
     var ROUTE_FIT_PADDING = { top: 64, bottom: 300, left: 36, right: 36 };
     var ZERO_PADDING = { top: 0, bottom: 0, left: 0, right: 0 };
@@ -487,8 +495,13 @@
     var routeVisible = false;
     var navigationMode = false;
     var navigationBearing = null;
-    var hiddenExtrusionLayers = [];
     var routeData = null;
+    var routeGeometry = null;
+    var routeCumulative = [];
+    var routeTotalMeters = 0;
+    var routeArrowTimerId = null;
+    var routeArrowStartTime = 0;
+    var routeTurnMarkers = [];
     var zoneSelection = null;
     var zoneCircleFrameId = null;
     var bearingFrameId = null;
@@ -838,12 +851,15 @@
         for (var i = 0; i < layers.length; i++) {
             var layer = layers[i];
             if (layer.type !== 'fill-extrusion') continue;
-            var hideByRoute = hiddenExtrusionLayers.indexOf(layer.id) !== -1;
-            map.setLayoutProperty(
-                layer.id,
-                'visibility',
-                !buildingsEnabled || hideByRoute ? 'none' : 'visible'
-            );
+            try {
+                map.setLayoutProperty(
+                    layer.id,
+                    'visibility',
+                    buildingsEnabled ? 'visible' : 'none'
+                );
+            } catch (error) {
+                console.warn('No se pudo cambiar la visibilidad de ' + layer.id, error);
+            }
         }
     }
 
@@ -1110,10 +1126,10 @@
                     type: 'hillshade',
                     source: HILLSHADE_SOURCE,
                     paint: {
-                        'hillshade-exaggeration': 0.32,
-                        'hillshade-shadow-color': '#5E5E5D',
+                        'hillshade-exaggeration': 0.45,
+                        'hillshade-shadow-color': '#5A5D5A',
                         'hillshade-highlight-color': '#ffffff',
-                        'hillshade-accent-color': '#A8A8A7',
+                        'hillshade-accent-color': '#A1A5A0',
                         'hillshade-illumination-direction': 315
                     }
                 },
@@ -1201,26 +1217,6 @@
         return findFirstSymbolLayerId();
     }
 
-    // Los edificios extruidos se dibujan en la pasada 3D por encima de la ruta
-    // y la ocultan en calles densas. Los ocultamos mientras haya una ruta.
-    function hideExtrusionLayers() {
-        if (!map || !isReady) return;
-        var layers = (map.getStyle() && map.getStyle().layers) || [];
-        for (var i = 0; i < layers.length; i++) {
-            var layer = layers[i];
-            if (layer.type !== 'fill-extrusion') continue;
-            if (hiddenExtrusionLayers.indexOf(layer.id) === -1) {
-                hiddenExtrusionLayers.push(layer.id);
-            }
-        }
-        applyBuildingVisibility();
-    }
-
-    function restoreExtrusionLayers() {
-        hiddenExtrusionLayers = [];
-        applyBuildingVisibility();
-    }
-
     function ensureRouteLayers() {
         if (!map || !isReady) return;
         if (!map.getSource(ROUTE_SOURCE)) {
@@ -1282,6 +1278,300 @@
                 beforeLayer || undefined
             );
         }
+        ensureRouteArrowLayer();
+    }
+
+    function routeDistanceMeters(a, b) {
+        var earthRadius = 6371008.8;
+        var lat1 = a[1] * Math.PI / 180;
+        var lat2 = b[1] * Math.PI / 180;
+        var dLat = lat2 - lat1;
+        var dLon = (b[0] - a[0]) * Math.PI / 180;
+        var sinLat = Math.sin(dLat / 2);
+        var sinLon = Math.sin(dLon / 2);
+        var h = sinLat * sinLat + Math.cos(lat1) * Math.cos(lat2) * sinLon * sinLon;
+        return 2 * earthRadius * Math.asin(Math.min(1, Math.sqrt(h)));
+    }
+
+    function routeBearingDegrees(a, b) {
+        var lat1 = a[1] * Math.PI / 180;
+        var lat2 = b[1] * Math.PI / 180;
+        var dLon = (b[0] - a[0]) * Math.PI / 180;
+        var y = Math.sin(dLon) * Math.cos(lat2);
+        var x = Math.cos(lat1) * Math.sin(lat2) -
+            Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLon);
+        var degrees = Math.atan2(y, x) * 180 / Math.PI;
+        return (degrees + 360) % 360;
+    }
+
+    function prepareRouteGeometry(coordinates) {
+        routeGeometry = [];
+        routeCumulative = [0];
+        routeTotalMeters = 0;
+        for (var i = 0; i < coordinates.length; i++) {
+            var point = coordinates[i];
+            if (
+                !point ||
+                !isValidCoordinate(point[0]) ||
+                !isValidCoordinate(point[1])
+            ) {
+                continue;
+            }
+            if (routeGeometry.length > 0) {
+                var previous = routeGeometry[routeGeometry.length - 1];
+                if (previous[0] === point[0] && previous[1] === point[1]) continue;
+                routeTotalMeters += routeDistanceMeters(previous, point);
+                routeCumulative.push(routeTotalMeters);
+            }
+            routeGeometry.push([point[0], point[1]]);
+        }
+        if (routeGeometry.length < 2) {
+            routeGeometry = null;
+            routeCumulative = [];
+            routeTotalMeters = 0;
+        }
+    }
+
+    function pointAlongRoute(distance) {
+        if (!routeGeometry || routeGeometry.length < 2 || routeTotalMeters <= 0) return null;
+        var target = Math.max(0, Math.min(routeTotalMeters, distance));
+        var low = 0;
+        var high = routeCumulative.length - 1;
+        while (low < high) {
+            var mid = (low + high) >> 1;
+            if (routeCumulative[mid] < target) low = mid + 1;
+            else high = mid;
+        }
+        var end = Math.max(1, low);
+        var start = end - 1;
+        var span = routeCumulative[end] - routeCumulative[start];
+        var t = span <= 0 ? 0 : (target - routeCumulative[start]) / span;
+        var a = routeGeometry[start];
+        var b = routeGeometry[end];
+        return {
+            lon: a[0] + (b[0] - a[0]) * t,
+            lat: a[1] + (b[1] - a[1]) * t,
+            bearing: routeBearingDegrees(a, b)
+        };
+    }
+
+    function nearestRouteProgress(longitude, latitude) {
+        if (!routeGeometry || routeGeometry.length === 0) return 0;
+        var cosLat = Math.cos(latitude * Math.PI / 180);
+        var bestIndex = 0;
+        var bestDistance = Number.POSITIVE_INFINITY;
+        for (var i = 0; i < routeGeometry.length; i++) {
+            var dx = (routeGeometry[i][0] - longitude) * cosLat;
+            var dy = routeGeometry[i][1] - latitude;
+            var distance = dx * dx + dy * dy;
+            if (distance < bestDistance) {
+                bestDistance = distance;
+                bestIndex = i;
+            }
+        }
+        return routeCumulative[bestIndex] || 0;
+    }
+
+    function ensureRouteArrowImage() {
+        if (!map || map.hasImage(ROUTE_CHEVRON_IMAGE)) return;
+        try {
+            var size = 36;
+            var canvas = document.createElement('canvas');
+            canvas.width = size;
+            canvas.height = size;
+            var ctx = canvas.getContext('2d');
+            if (!ctx) return;
+            ctx.beginPath();
+            ctx.moveTo(18, 4);
+            ctx.lineTo(31, 30);
+            ctx.lineTo(18, 23);
+            ctx.lineTo(5, 30);
+            ctx.closePath();
+            ctx.fillStyle = '#FFFFFF';
+            ctx.strokeStyle = '#0F8B8D';
+            ctx.lineWidth = 3;
+            ctx.lineJoin = 'round';
+            ctx.fill();
+            ctx.stroke();
+            map.addImage(ROUTE_CHEVRON_IMAGE, ctx.getImageData(0, 0, size, size));
+        } catch (error) {
+            console.warn('No se pudo crear la flecha de ruta', error);
+        }
+    }
+
+    function ensureRouteArrowLayer() {
+        if (!map || !isReady) return;
+        if (!map.getSource(ROUTE_ARROW_SOURCE)) {
+            map.addSource(ROUTE_ARROW_SOURCE, {
+                type: 'geojson',
+                data: { type: 'FeatureCollection', features: [] }
+            });
+        }
+        ensureRouteArrowImage();
+        if (!map.getLayer(ROUTE_ARROW_LAYER)) {
+            var beforeLayer = findRouteBeforeLayerId();
+            try {
+                map.addLayer(
+                    {
+                        id: ROUTE_ARROW_LAYER,
+                        type: 'symbol',
+                        source: ROUTE_ARROW_SOURCE,
+                        layout: {
+                            'icon-image': ROUTE_CHEVRON_IMAGE,
+                            'icon-size': [
+                                'interpolate',
+                                ['linear'],
+                                ['zoom'],
+                                12,
+                                0.5,
+                                16,
+                                0.72,
+                                19,
+                                0.95
+                            ],
+                            'icon-rotate': ['get', 'bearing'],
+                            'icon-rotation-alignment': 'map',
+                            'icon-pitch-alignment': 'map',
+                            'icon-allow-overlap': true,
+                            'icon-ignore-placement': true,
+                            'symbol-placement': 'point'
+                        },
+                        paint: { 'icon-opacity': 0.98 }
+                    },
+                    beforeLayer || undefined
+                );
+            } catch (error) {
+                console.warn('No se pudo añadir la flecha animada de ruta', error);
+            }
+        }
+    }
+
+    function updateRouteArrows() {
+        if (document.hidden || !routeVisible || !map || !isReady || !routeGeometry || routeGeometry.length < 2) return;
+        var source = map.getSource(ROUTE_ARROW_SOURCE);
+        if (!source) return;
+        var spacing = ROUTE_ARROW_SPACING_METERS;
+        var windowStart = 0;
+        var windowEnd = routeTotalMeters;
+        if (navigationMode && lastLocation) {
+            var progress = nearestRouteProgress(lastLocation.longitude, lastLocation.latitude);
+            windowStart = Math.max(0, progress - 40);
+            windowEnd = Math.min(routeTotalMeters, progress + ROUTE_NAV_LOOKAHEAD_METERS);
+        } else if (routeTotalMeters > spacing * ROUTE_ARROW_MAX_COUNT) {
+            spacing = routeTotalMeters / ROUTE_ARROW_MAX_COUNT;
+        }
+        if (windowEnd - windowStart < 1) return;
+        var elapsedSeconds = (Date.now() - routeArrowStartTime) / 1000;
+        var offset = (elapsedSeconds * spacing / ROUTE_ARROW_PERIOD_SECONDS) % spacing;
+        var features = [];
+        for (
+            var distance = windowStart + offset;
+            distance <= windowEnd && features.length < ROUTE_ARROW_MAX_COUNT;
+            distance += spacing
+        ) {
+            var point = pointAlongRoute(distance);
+            if (!point) continue;
+            features.push({
+                type: 'Feature',
+                properties: { bearing: point.bearing },
+                geometry: { type: 'Point', coordinates: [point.lon, point.lat] }
+            });
+        }
+        source.setData({ type: 'FeatureCollection', features: features });
+    }
+
+    function startRouteArrowAnimation() {
+        routeArrowStartTime = Date.now();
+        updateRouteArrows();
+        if (routeArrowTimerId === null) {
+            routeArrowTimerId = window.setInterval(updateRouteArrows, ROUTE_ARROW_INTERVAL_MS);
+        }
+    }
+
+    function stopRouteArrowAnimation() {
+        if (routeArrowTimerId !== null) {
+            window.clearInterval(routeArrowTimerId);
+            routeArrowTimerId = null;
+        }
+    }
+
+    function clearRouteTurns() {
+        clearDomMarkers(routeTurnMarkers);
+    }
+
+    function routeTurnList(providedTurns) {
+        var turns = [];
+        if (Array.isArray(providedTurns)) {
+            for (var i = 0; i < providedTurns.length && turns.length < 40; i++) {
+                var item = providedTurns[i];
+                if (!item || !isValidCoordinate(item.lat) || !isValidCoordinate(item.lon)) continue;
+                turns.push({
+                    lon: item.lon,
+                    lat: item.lat,
+                    bearing: isValidCoordinate(item.bearing) ? item.bearing : 0
+                });
+            }
+        }
+        if (turns.length > 0) return turns;
+        if (!routeGeometry || routeGeometry.length < 3) return turns;
+        var lastTurnDistance = -1000;
+        for (var index = 1; index < routeGeometry.length - 1; index++) {
+            var incomingLength = routeCumulative[index] - routeCumulative[index - 1];
+            var outgoingLength = routeCumulative[index + 1] - routeCumulative[index];
+            if (incomingLength < 3 || outgoingLength < 3) continue;
+            var incoming = routeBearingDegrees(routeGeometry[index - 1], routeGeometry[index]);
+            var outgoing = routeBearingDegrees(routeGeometry[index], routeGeometry[index + 1]);
+            var delta = Math.abs(((outgoing - incoming + 540) % 360) - 180);
+            var progress = routeCumulative[index];
+            if (
+                delta < 28 ||
+                progress < 8 ||
+                routeTotalMeters - progress < 8 ||
+                progress - lastTurnDistance < 25
+            ) {
+                continue;
+            }
+            turns.push({
+                lon: routeGeometry[index][0],
+                lat: routeGeometry[index][1],
+                bearing: outgoing
+            });
+            lastTurnDistance = progress;
+            if (turns.length >= 40) break;
+        }
+        return turns;
+    }
+
+    function renderRouteTurns(providedTurns) {
+        clearRouteTurns();
+        if (!map || !isReady) return;
+        var turns = routeTurnList(providedTurns);
+        for (var i = 0; i < turns.length; i++) {
+            var turn = turns[i];
+            var element = document.createElement('div');
+            element.className = 'nv-turn-marker';
+            element.setAttribute('aria-label', 'Giro');
+            var pulse = document.createElement('span');
+            pulse.className = 'nv-turn-marker__pulse';
+            var badge = document.createElement('span');
+            badge.className = 'nv-turn-marker__badge';
+            badge.innerHTML =
+                '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+                '<path d="M12 4 L19 19 L12 15.5 L5 19 Z" fill="#FFFFFF"/>' +
+                '</svg>';
+            element.appendChild(pulse);
+            element.appendChild(badge);
+            var marker = new maplibregl.Marker({
+                element: element,
+                anchor: 'center',
+                rotationAlignment: 'map',
+                pitchAlignment: 'map'
+            })
+                .setLngLat([turn.lon, turn.lat])
+                .setRotation(turn.bearing)
+                .addTo(map);
+            routeTurnMarkers.push(marker);
+        }
     }
 
     function showDestination(destination) {
@@ -1340,11 +1630,19 @@
             destinationMarker.remove();
             destinationMarker = null;
         }
-        restoreExtrusionLayers();
+        stopRouteArrowAnimation();
+        routeGeometry = null;
+        routeCumulative = [];
+        routeTotalMeters = 0;
+        clearRouteTurns();
         if (!map) return;
         var source = map.getSource(ROUTE_SOURCE);
         if (source) {
             source.setData({ type: 'FeatureCollection', features: [] });
+        }
+        var arrowSource = map.getSource(ROUTE_ARROW_SOURCE);
+        if (arrowSource) {
+            arrowSource.setData({ type: 'FeatureCollection', features: [] });
         }
     }
 
@@ -1368,7 +1666,6 @@
             clearRoute();
             return;
         }
-        hideExtrusionLayers();
         ensureRouteLayers();
         var source = map.getSource(ROUTE_SOURCE);
         if (!source) return;
@@ -1379,12 +1676,15 @@
         };
         source.setData(routeData);
         routeVisible = true;
+        prepareRouteGeometry(coordinates);
         routeExtras = {
             cameras: Array.isArray(parsed.cameras) ? parsed.cameras : [],
             speedLimits: Array.isArray(parsed.speedLimits) ? parsed.speedLimits : [],
             signals: Array.isArray(parsed.signals) ? parsed.signals : []
         };
         renderRouteExtras();
+        renderRouteTurns(parsed.turns);
+        startRouteArrowAnimation();
         if (parsed.destination) showDestination(parsed.destination);
         if (fit) fitRoute(coordinates);
     }
@@ -1395,8 +1695,8 @@
         callHost('onFollowChanged', true);
         updateWorldLabelVisibility();
         if (!map || !isReady) return;
-        hideExtrusionLayers();
         ensureRouteLayers();
+        updateRouteArrows();
         var center = lastLocation
             ? [lastLocation.longitude, lastLocation.latitude]
             : map.getCenter();
@@ -1439,13 +1739,12 @@
     }
 
     function restoreAfterStyleLoad() {
-        hiddenExtrusionLayers = [];
         if (routeData) {
-            hideExtrusionLayers();
             ensureRouteLayers();
             var source = map.getSource(ROUTE_SOURCE);
             if (source) source.setData(routeData);
             routeVisible = true;
+            startRouteArrowAnimation();
         }
         if (zoneSelection) {
             ensureZoneLayers();
@@ -2082,20 +2381,20 @@
                 map.setSky(
                     nightActive
                         ? {
-                              'sky-color': '#15171A',
-                              'horizon-color': '#1D2024',
-                              'fog-color': '#1B1D21',
+                              'sky-color': '#0D131A',
+                              'horizon-color': '#18222D',
+                              'fog-color': '#161C23',
                               'sky-horizon-blend': 0.55,
-                              'horizon-fog-blend': 0.6,
+                              'horizon-fog-blend': 0.65,
                               'fog-ground-blend': 0.85
                           }
                         : {
-                              'sky-color': '#D9D9D8',
-                              'horizon-color': '#EFEFEE',
-                              'fog-color': '#F5F5F4',
-                              'sky-horizon-blend': 0.55,
-                              'horizon-fog-blend': 0.6,
-                              'fog-ground-blend': 0.85
+                              'sky-color': '#9ECBEA',
+                              'horizon-color': '#DCEAF4',
+                              'fog-color': '#EEF2F4',
+                              'sky-horizon-blend': 0.5,
+                              'horizon-fog-blend': 0.68,
+                              'fog-ground-blend': 0.9
                           }
                 );
             }
@@ -2106,7 +2405,7 @@
             if (typeof map.setLight === 'function') {
                 map.setLight({
                     anchor: 'map',
-                    intensity: nightActive ? 0.12 : 0.25,
+                    intensity: nightActive ? 0.24 : 0.55,
                     position: [1.4, 210, 45]
                 });
             }
@@ -2183,7 +2482,19 @@
         }
         if (prop === 'background-color') return '#141a22';
         if (sourceLayer === 'building' || id === 'building' || id === 'building-3d') {
-            if (prop === 'fill-extrusion-color') return '#2c3541';
+            if (prop === 'fill-extrusion-color') {
+                return [
+                    'interpolate',
+                    ['linear'],
+                    ['coalesce', ['get', 'render_height'], 0],
+                    0,
+                    '#29323D',
+                    30,
+                    '#323F4D',
+                    60,
+                    '#3A4A5B'
+                ];
+            }
             if (prop === 'fill-outline-color') return '#3b4552';
             if (prop === 'fill-color') return '#242b35';
             return null;
@@ -2677,6 +2988,105 @@
         renderRouteExtras();
     }
 
+    function setCruiseMarkers(camerasArg) {
+        var list = camerasArg;
+        if (typeof list === 'string') {
+            try {
+                list = JSON.parse(list);
+            } catch (error) {
+                list = [];
+            }
+        }
+        routeExtras.cameras = Array.isArray(list) ? list.slice(0, 200) : [];
+        routeExtras.speedLimits = [];
+        routeExtras.signals = [];
+        renderRouteExtras();
+    }
+
+    function setStylePaint(layerId, prop, value) {
+        if (!map.getLayer(layerId)) return;
+        try {
+            map.setPaintProperty(layerId, prop, value);
+        } catch (error) {
+            console.warn('No se pudo aplicar ' + prop + ' a ' + layerId, error);
+        }
+    }
+
+    function applyRealisticMapStyle() {
+        if (!map || !isReady) return;
+        var layers = (map.getStyle() && map.getStyle().layers) || [];
+        var buildingColor = [
+            'interpolate',
+            ['linear'],
+            ['coalesce', ['get', 'render_height'], 0],
+            0,
+            '#E2D5C2',
+            12,
+            '#D8C6B0',
+            30,
+            '#CCB79F',
+            60,
+            '#B9BEC4'
+        ];
+        for (var i = 0; i < layers.length; i++) {
+            var layer = layers[i];
+            if (layer.type !== 'fill-extrusion') continue;
+            setStylePaint(layer.id, 'fill-extrusion-color', buildingColor);
+            setStylePaint(layer.id, 'fill-extrusion-opacity', 0.95);
+            setStylePaint(layer.id, 'fill-extrusion-vertical-gradient', true);
+            setStylePaint(layer.id, 'fill-extrusion-height', [
+                '*',
+                ['coalesce', ['get', 'render_height'], 0],
+                1.12
+            ]);
+            setStylePaint(layer.id, 'fill-extrusion-base', [
+                '*',
+                ['coalesce', ['get', 'render_min_height'], 0],
+                1.12
+            ]);
+        }
+        setStylePaint('background', 'background-color', '#E8E3DA');
+        setStylePaint('building', 'fill-color', '#E1D4C2');
+        setStylePaint('building', 'fill-outline-color', 'rgba(118, 105, 91, 0.55)');
+        setStylePaint('park', 'fill-color', '#CFE2B4');
+        setStylePaint('park', 'fill-opacity', 0.78);
+        setStylePaint('park', 'fill-outline-color', 'rgba(95, 150, 80, 0.5)');
+        setStylePaint('park_outline', 'line-color', 'rgba(98, 147, 83, 0.5)');
+        setStylePaint('landcover_wood', 'fill-color', '#A5C78E');
+        setStylePaint('landcover_wood', 'fill-opacity', 0.55);
+        setStylePaint('landcover_grass', 'fill-color', '#BAD59F');
+        setStylePaint('landcover_grass', 'fill-opacity', 0.45);
+        setStylePaint('landuse_residential', 'fill-color', [
+            'interpolate',
+            ['linear'],
+            ['zoom'],
+            9,
+            'hsla(35, 20%, 84%, 0.78)',
+            12,
+            'hsla(35, 24%, 89%, 0.55)'
+        ]);
+        setStylePaint('landuse_pitch', 'fill-color', '#D3DFBD');
+        setStylePaint('landuse_track', 'fill-color', '#D3DFBD');
+        setStylePaint('landuse_cemetery', 'fill-color', '#D6E1C3');
+        setStylePaint('landuse_hospital', 'fill-color', '#F5E4E7');
+        setStylePaint('landuse_school', 'fill-color', '#EAE5C6');
+        setStylePaint('water', 'fill-color', '#8CC3E0');
+        setStylePaint('waterway_river', 'line-color', '#78B1D3');
+        setStylePaint('waterway_other', 'line-color', '#78B1D3');
+        setStylePaint('road_minor', 'line-color', '#FFFDF8');
+        setStylePaint('road_secondary_tertiary', 'line-color', '#F8EBC2');
+        setStylePaint('road_trunk_primary', 'line-color', '#F9E3A6');
+        setStylePaint('road_motorway', 'line-color', [
+            'interpolate',
+            ['linear'],
+            ['zoom'],
+            5,
+            '#F0A050',
+            6,
+            '#F5B76D'
+        ]);
+    }
+
     function refreshStyleState() {
         if (!map || !isReady) return;
         originalPaint = {};
@@ -2687,6 +3097,7 @@
         applyPoiCategoryFilter();
         applyHouseNumberVisibility();
         applyLabelVisibility();
+        applyBuildingVisibility();
         ensureSignalLayers();
         renderRouteExtras();
         var styleLayers = (map.getStyle() && map.getStyle().layers) || [];
@@ -2700,6 +3111,7 @@
                 }
             }
         }
+        applyRealisticMapStyle();
         applyTheme(computeNight(), true);
     }
 
@@ -2722,6 +3134,7 @@
         setRadarMarkersVisible: setRadarMarkersVisible,
         setSpeedLimitMarkersVisible: setSpeedLimitMarkersVisible,
         setTrafficSignalsVisible: setTrafficSignalsVisible,
+        setCruiseMarkers: setCruiseMarkers,
         followUser: followUser,
         resetNorth: resetNorth,
         setFollow: setFollow,

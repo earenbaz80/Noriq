@@ -251,6 +251,54 @@ body.nv-night .nv-world-label {
     text-shadow: 0 0 3px #111214, 0 0 3px #111214, 0 0 4px #111214;
 }
 
+.nv-turn-marker {
+    position: relative;
+    width: 36px;
+    height: 36px;
+    pointer-events: none;
+}
+
+.nv-turn-marker__pulse {
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    border: 2.5px solid rgba(232, 85, 62, 0.85);
+    animation: nv-turn-pulse 1.6s ease-out infinite;
+}
+
+.nv-turn-marker__badge {
+    position: absolute;
+    inset: 4px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    border: 2px solid #ffffff;
+    background: #e8553e;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+}
+
+.nv-turn-marker__badge svg {
+    display: block;
+    width: 18px;
+    height: 18px;
+}
+
+@keyframes nv-turn-pulse {
+    0% {
+        transform: scale(0.8);
+        opacity: 0.9;
+    }
+    70% {
+        transform: scale(1.7);
+        opacity: 0;
+    }
+    100% {
+        transform: scale(1.7);
+        opacity: 0;
+    }
+}
+
 .nv-radar-marker {
     box-sizing: border-box;
     padding: 2px 6px;

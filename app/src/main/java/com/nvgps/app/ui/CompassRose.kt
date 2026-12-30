@@ -10,7 +10,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
@@ -21,7 +20,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nvgps.app.ui.theme.RetroCoral
 import com.nvgps.app.ui.theme.RetroNavy
-import com.nvgps.app.ui.theme.RetroTeal
 import com.nvgps.app.ui.theme.plainClickable
 import com.nvgps.app.ui.theme.pressSink
 import kotlin.math.cos
@@ -29,7 +27,7 @@ import kotlin.math.sin
 
 /**
  * Brújula con puntos cardinales. Gira con el rumbo del mapa y, al pulsarla,
- * vuelve al norte.
+ * vuelve al norte. No tiene fondo ni borde; en mapas 3D se dibuja en perspectiva.
  */
 @Composable
 fun CompassRose(
@@ -39,6 +37,7 @@ fun CompassRose(
     modifier: Modifier = Modifier,
     size: Dp = 54.dp,
     labels: List<String> = listOf("N", "E", "S", "O"),
+    is3D: Boolean = false,
 ) {
     Box(
         modifier = modifier
@@ -53,75 +52,83 @@ fun CompassRose(
             val cy = this.size.height / 2f
             val radius = this.size.minDimension / 2f
             val dark = RetroNavy
-            val light = Color.White
-            val ringRadius = radius - 2.dp.toPx()
+            val coral = RetroCoral
+            val verticalScale = if (is3D) 0.68f else 1f
 
-            // Esfera de papel con sombra, aro turquesa y aguja coral para leerse en mapa claro y oscuro.
-            drawCircle(
-                color = Color.Black.copy(alpha = 0.28f),
-                radius = ringRadius,
-                center = Offset(cx, cy + 2.dp.toPx()),
-            )
-            drawCircle(
-                color = Color.White.copy(alpha = 0.94f),
-                radius = ringRadius,
-                center = Offset(cx, cy),
-            )
-            drawCircle(
-                color = RetroTeal,
-                radius = ringRadius,
-                center = Offset(cx, cy),
-                style = Stroke(width = 2.dp.toPx()),
-            )
-
-            fun polar(degrees: Float, distance: Float): Offset {
-                val radians = Math.toRadians((degrees - 90).toDouble())
+            fun point(degrees: Float, degreesOffset: Float, distance: Float): Offset {
+                val radians = Math.toRadians((degrees + degreesOffset - 90f).toDouble())
                 return Offset(
                     cx + cos(radians).toFloat() * distance,
-                    cy + sin(radians).toFloat() * distance,
+                    cy + sin(radians).toFloat() * distance * verticalScale,
                 )
             }
 
-            // Aguja: mitad norte coral y mitad sur índigo.
             val rotation = -rotationDegrees
-            val needleLength = radius * 0.36f
-            val needleWidth = radius * 0.13f
-            val northTip = polar(rotation, needleLength)
-            val southTip = polar(rotation + 180f, needleLength * 0.78f)
-            val left = polar(rotation - 90f, needleWidth)
-            val right = polar(rotation + 90f, needleWidth)
+            val needleLength = radius * 0.42f
+            val southLength = needleLength * 0.78f
+            val needleWidth = radius * (if (is3D) 0.24f else 0.18f)
+            val northTip = point(rotation, 0f, needleLength)
+            val southTip = point(rotation, 180f, southLength)
+            val eastTip = point(rotation, 90f, needleWidth)
+            val westTip = point(rotation, -90f, needleWidth)
+            val center = Offset(cx, cy)
 
-            val south = Path().apply {
-                moveTo(cx, cy)
-                lineTo(southTip.x, southTip.y)
-                lineTo(left.x, left.y)
+            fun diamond(tipN: Offset, tipS: Offset, tipE: Offset, tipW: Offset): Path =
+                Path().apply {
+                    moveTo(tipN.x, tipN.y)
+                    lineTo(tipE.x, tipE.y)
+                    lineTo(tipS.x, tipS.y)
+                    lineTo(tipW.x, tipW.y)
+                    close()
+                }
+
+            fun triangle(a: Offset, b: Offset, c: Offset): Path = Path().apply {
+                moveTo(a.x, a.y)
+                lineTo(b.x, b.y)
+                lineTo(c.x, c.y)
                 close()
             }
-            drawPath(south, color = dark.copy(alpha = 0.92f))
-            drawPath(
-                south,
-                color = light,
-                style = Stroke(width = 0.8.dp.toPx()),
+
+            // Sombra suave para separar la aguja del mapa claro u oscuro.
+            val shadowOffset = if (is3D) radius * 0.13f else radius * 0.055f
+            val shadow = diamond(
+                Offset(northTip.x, northTip.y + shadowOffset),
+                Offset(southTip.x, southTip.y + shadowOffset),
+                Offset(eastTip.x, eastTip.y + shadowOffset),
+                Offset(westTip.x, westTip.y + shadowOffset),
+            )
+            drawPath(shadow, color = Color.Black.copy(alpha = 0.26f))
+
+            if (is3D) {
+                // Canto de la aguja para dar volumen sobre el plano inclinado.
+                val depth = radius * 0.11f
+                val base = diamond(
+                    Offset(northTip.x, northTip.y + depth),
+                    Offset(southTip.x, southTip.y + depth),
+                    Offset(eastTip.x, eastTip.y + depth),
+                    Offset(westTip.x, westTip.y + depth),
+                )
+                drawPath(base, color = dark.copy(alpha = 0.92f))
+
+                // Cuatro caras con distinta luz: norte coral y sur azul índigo.
+                drawPath(triangle(northTip, westTip, center), color = Color(0xFFFF7D68))
+                drawPath(triangle(northTip, eastTip, center), color = coral)
+                drawPath(triangle(southTip, westTip, center), color = Color(0xFF2C406B))
+                drawPath(triangle(southTip, eastTip, center), color = dark)
+            } else {
+                // Aguja plana de dos mitades.
+                drawPath(triangle(northTip, eastTip, westTip), color = coral)
+                drawPath(triangle(southTip, eastTip, westTip), color = dark)
+            }
+
+            drawCircle(
+                color = if (is3D) Color.White.copy(alpha = 0.85f) else dark,
+                radius = if (is3D) 1.5.dp.toPx() else 1.2.dp.toPx(),
+                center = center,
             )
 
-            val north = Path().apply {
-                moveTo(cx, cy)
-                lineTo(northTip.x, northTip.y)
-                lineTo(right.x, right.y)
-                close()
-            }
-            val northShadow = Path().apply {
-                moveTo(cx, cy + 1.5.dp.toPx())
-                lineTo(northTip.x, northTip.y + 1.5.dp.toPx())
-                lineTo(right.x, right.y + 1.5.dp.toPx())
-                close()
-            }
-            drawPath(northShadow, color = Color.Black.copy(alpha = 0.3f))
-            drawPath(north, color = RetroCoral)
-            drawPath(north, color = light, style = Stroke(width = 0.8.dp.toPx()))
-
-            // Puntos cardinales.
-            val labelRadius = radius * 0.70f
+            // Puntos cardinales, sin fondo para que se lea sobre el mapa.
+            val labelRadius = radius * 0.74f
             val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
                 textAlign = android.graphics.Paint.Align.CENTER
                 typeface = android.graphics.Typeface.DEFAULT_BOLD
@@ -129,15 +136,15 @@ fun CompassRose(
             drawIntoCanvas { canvas ->
                 val native = canvas.nativeCanvas
                 labels.forEachIndexed { index, label ->
-                    val point = polar(rotation + index * 90f, labelRadius)
+                    val p = point(rotation, index * 90f, labelRadius)
                     paint.textSize = (if (index == 0) 12.sp else 9.sp).toPx()
                     val metrics = paint.fontMetrics
-                    val baseline = point.y - (metrics.ascent + metrics.descent) / 2f
-                    val shadowOffset = 1.3.dp.toPx()
+                    val baseline = p.y - (metrics.ascent + metrics.descent) / 2f
+                    val shadowOffset = (if (is3D) 1.5.dp else 1.1.dp).toPx()
                     paint.color = Color.White.copy(alpha = 0.85f).toArgb()
-                    native.drawText(label, point.x, baseline + shadowOffset, paint)
-                    paint.color = (if (index == 0) RetroCoral else dark).toArgb()
-                    native.drawText(label, point.x, baseline, paint)
+                    native.drawText(label, p.x, baseline + shadowOffset, paint)
+                    paint.color = (if (index == 0) coral else dark).toArgb()
+                    native.drawText(label, p.x, baseline, paint)
                 }
             }
         }

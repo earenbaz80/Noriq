@@ -1266,33 +1266,3 @@ private fun AttributionLink(
         modifier = Modifier.clickable(onClick = onClick),
     )
 }
-
-@Composable
-fun LanguagePanel(
-    language: String,
-    onLanguageSelect: (String) -> Unit,
-    onClose: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Surface(
-        shape = PanelShape,
-        color = RetroCream,
-        shadowElevation = 12.dp,
-        modifier = modifier.fillMaxWidth(),
-    ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            PanelHeader(
-                icon = painterResource(R.drawable.ic_language),
-                title = stringResource(R.string.language_title),
-                onClose = onClose,
-                accent = RetroSky,
-                accentSoft = RetroSkySoft,
-            )
-            Spacer(Modifier.height(12.dp))
-            LanguageOptions(
-                language = language,
-                onLanguageSelect = onLanguageSelect,
-            )
-        }
-    }
-}

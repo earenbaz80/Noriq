@@ -64,6 +64,7 @@ class OfflineDownloader(context: Context, private val store: OfflineStore) {
     fun start(
         area: OfflineArea,
         listener: Listener,
+        updateZoneId: String? = null,
     ) {
         if (running) {
             listener.onError("Ya hay una descarga en curso.")
@@ -77,7 +78,7 @@ class OfflineDownloader(context: Context, private val store: OfflineStore) {
             try {
                 // Limpia temporales de descargas interrumpidas antes de empezar.
                 store.cleanupTempFiles()
-                val zone = downloadZone(area, listener)
+                val zone = downloadZone(area, listener, updateZoneId)
                 mainHandler.post { listener.onDone(zone) }
             } catch (_: DownloadCancelledException) {
                 mainHandler.post { listener.onDone(null) }
@@ -105,9 +106,16 @@ class OfflineDownloader(context: Context, private val store: OfflineStore) {
     private fun downloadZone(
         area: OfflineArea,
         listener: Listener,
+        updateZoneId: String?,
     ): OfflineZone {
         throwIfCancelled()
         postProgress(listener, 0, 0, 0L)
+        val updatingZone = updateZoneId?.let { id ->
+            store.loadZones().firstOrNull { it.id == id }
+                ?: throw DownloadException("La zona ya no está descargada. No se puede actualizar.")
+        }
+        val updating = updatingZone != null
+        val updatePrefix = updatingZone?.let { "${OfflineStore.UPDATE_TEMP_DIR}/${it.id}/" }
 
         val styleText = fetchText(ONLINE_STYLE_URL)
         val tileJsonText = fetchText(PLANET_TILEJSON_URL)
@@ -145,8 +153,10 @@ class OfflineDownloader(context: Context, private val store: OfflineStore) {
 
         val items = ArrayList<DownloadItem>()
         fun enqueue(url: String, relativePath: String, required: Boolean) {
-            val target = store.fileFor(relativePath)
-            if (target.isFile && target.length() > 0L) return
+            if (!updating) {
+                val target = store.fileFor(relativePath)
+                if (target.isFile && target.length() > 0L) return
+            }
             items.add(DownloadItem(url, relativePath, required))
         }
 
@@ -180,33 +190,64 @@ class OfflineDownloader(context: Context, private val store: OfflineStore) {
         var savedPlaceIndexId: String? = null
         var savedOsmZoneId: String? = null
         try {
-            store.writeBytes("style.json", localStyle.toString(2).toByteArray(Charsets.UTF_8))
+            val stylePath = updatePrefix?.let { "${it}style.json" } ?: "style.json"
+            store.writeBytes(stylePath, localStyle.toString(2).toByteArray(Charsets.UTF_8))
             val total = items.size
             postProgress(listener, 0, total, 0L)
             if (items.isNotEmpty()) {
-                runDownloads(items, listener, createdFiles)
+                runDownloads(items, listener, createdFiles, updatePrefix)
             }
             throwIfCancelled()
 
             // Límites de velocidad y radares OSM para que los avisos sigan funcionando sin conexión.
             val osmData = fetchZoneOsmData(area)
             throwIfCancelled()
-
-            val sizeBytes = plan.tiles.sumOf { tile ->
-                runCatching { store.fileFor(tile.relativePath).length() }.getOrDefault(0L)
+            if (updating && osmData == null) {
+                throw DownloadException("No se pudieron actualizar los límites y radares OSM. Inténtalo de nuevo.")
             }
-            val existingZones = store.loadZones()
+
+            val existingZones = if (updating) emptyList() else store.loadZones()
             val now = System.currentTimeMillis()
-            val zoneId = "zone-$now"
-            val zoneName = area.name.ifBlank { nextZoneName(existingZones) }
+            val zoneId = updatingZone?.id ?: "zone-$now"
+            val zoneName = updatingZone?.name ?: area.name.ifBlank { nextZoneName(existingZones) }
             // El índice de lugares se crea con las teselas vectoriales ya descargadas.
             val indexedPlaces = runCatching {
-                OfflineTileIndex.build(store, plan, zoneName)
+                OfflineTileIndex.build(store, plan, zoneName, updatePrefix.orEmpty())
             }.getOrElse { error ->
                 Log.w(TAG, "No se pudo crear el índice de lugares sin conexión", error)
                 emptyList()
             }
             throwIfCancelled()
+            if (updatingZone != null && osmData != null) {
+                store.commitStagedFiles(updatePrefix.orEmpty())
+                if (indexedPlaces.isEmpty()) {
+                    store.markPlaceChecked(zoneId)
+                } else {
+                    store.savePlaceIndex(zoneId, indexedPlaces)
+                }
+                if (osmData.isEmpty) {
+                    store.markOsmChecked(zoneId)
+                } else {
+                    store.saveOsmData(zoneId, osmData)
+                }
+                val newTiles = plan.tiles.map { it.relativePath }
+                val sizeBytes = plan.tiles.sumOf { tile ->
+                    runCatching { store.fileFor(tile.relativePath).length() }.getOrDefault(0L)
+                }
+                val zone = updatingZone.copy(
+                    updatedAt = now,
+                    sizeBytes = sizeBytes,
+                    tileCount = plan.tileCount,
+                    tiles = newTiles,
+                    placeCount = indexedPlaces.size,
+                )
+                store.updateZone(zone)
+                store.cleanupFailedDownload(updatingZone.tiles.filter { it !in newTiles })
+                return zone
+            }
+            val sizeBytes = plan.tiles.sumOf { tile ->
+                runCatching { store.fileFor(tile.relativePath).length() }.getOrDefault(0L)
+            }
             if (indexedPlaces.isEmpty()) {
                 store.markPlaceChecked(zoneId)
             } else {
@@ -228,6 +269,7 @@ class OfflineDownloader(context: Context, private val store: OfflineStore) {
                 centerLon = area.centerLon,
                 radiusKm = area.radiusKm,
                 createdAt = now,
+                updatedAt = now,
                 sizeBytes = sizeBytes,
                 tileCount = plan.tileCount,
                 tiles = plan.tiles.map { it.relativePath },
@@ -241,6 +283,11 @@ class OfflineDownloader(context: Context, private val store: OfflineStore) {
             savedOsmZoneId = null
             return zone
         } catch (error: Throwable) {
+            if (updating) {
+                // La zona existente y sus archivos no se tocan si la actualización no termina.
+                store.cleanupTempFiles()
+                throw error
+            }
             savedPlaceIndexId?.let { zoneId -> store.deletePlaceIndex(zoneId) }
             savedOsmZoneId?.let { zoneId -> store.deleteOsmData(zoneId) }
             if (error is DownloadPausedException) {
@@ -270,6 +317,7 @@ class OfflineDownloader(context: Context, private val store: OfflineStore) {
         items: List<DownloadItem>,
         listener: Listener,
         createdFiles: MutableList<File>,
+        stagingPrefix: String?,
     ) {
         val total = items.size
         val nextIndex = AtomicInteger(0)
@@ -286,7 +334,7 @@ class OfflineDownloader(context: Context, private val store: OfflineStore) {
                 val item = items[index]
                 try {
                     throwIfCancelled()
-                    val written = downloadItem(item)
+                    val written = downloadItem(item, stagingPrefix)
                     if (written != null) {
                         createdFiles.add(written.first)
                         bytes.addAndGet(written.second)
@@ -325,10 +373,13 @@ class OfflineDownloader(context: Context, private val store: OfflineStore) {
         failure.get()?.let { throw it }
     }
 
-    private fun downloadItem(item: DownloadItem): Pair<File, Long>? {
+    private fun downloadItem(
+        item: DownloadItem,
+        stagingPrefix: String?,
+    ): Pair<File, Long>? {
         throwIfCancelled()
         throwIfPaused()
-        val target = store.fileFor(item.relativePath)
+        val target = store.fileFor((stagingPrefix ?: "") + item.relativePath)
         target.parentFile?.mkdirs()
         val temp = File(target.parentFile, target.name + ".part")
         var connection: HttpURLConnection? = null

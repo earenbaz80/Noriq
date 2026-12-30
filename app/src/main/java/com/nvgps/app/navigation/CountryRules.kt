@@ -22,7 +22,47 @@ data class CountryRules(
     val timeZones: List<String> = emptyList(),
     val daylightSaving: Boolean = false,
     val phonePrefix: String? = null,
+    /**
+     * Si se permiten avisos de radares o cámaras de velocidad por GPS/base de datos
+     * (no detectores físicos ni inhibidores). Solo se bloquea con una norma vigente
+     * que alcance la función de aviso; [radarAlertsSource] guarda la fuente:
+     * - `de`: §23 Abs. 1c StVO prohíbe operar o llevar listo un dispositivo que
+     *   indique controles de tráfico; incluye esas funciones en otros equipos
+     *   (teléfono/navegador). https://www.gesetze-im-internet.de/stvo_2013/__23.html
+     * - `fr`: art. R413-15 Code de la route prohíbe usar «avertisseurs de radar» y
+     *   llevar dispositivos que detecten o perturben controles; incluye GPS y
+     *   móviles con avisos de radar.
+     *   https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000006842737
+     * - `ch`: art. 57b LCR prohíbe dispositivos que dificulten o perturben los
+     *   controles; la guía de la OFROU/ASTRA incluye GPS y móviles con POI de
+     *   radares.
+     *   https://fedlex.data.admin.ch/filestore/fedlex.data.admin.ch/eli/cc/1959/679_705_685/20120101/fr/pdf-a/fedlex-data-admin-ch-eli-cc-1959-679_705_685-20120101-fr-pdf-a.pdf
+     * - `ie`: S.I. No. 50/1991 define «speed meter detector» como cualquier
+     *   dispositivo capaz de indicar la existencia de aparatos de control de
+     *   velocidad y prohíbe llevarlo en el vehículo; el texto no excluye avisos
+     *   por GPS. https://www.irishstatutebook.ie/eli/1991/si/50/made/en/print
+     * Austria queda permitida: §98a KFG solo prohíbe equipos que influyan o
+     * perturben los controles (bloqueadores activos); ORF/ÖAMTC confirman que las
+     * apps pasivas de aviso son legales.
+     *   https://www.jusline.at/gesetz/kfg/paragraf/98a
+     *   https://help.orf.at/stories/3216960
+     * Resto: no se verificó una norma nacional que prohíba la app en sí. Las
+     * restricciones conocidas son sobre detectores/inhibidores físicos o
+     * excepciones subnacionales (EE. UU.: Virginia, DC y vehículos comerciales;
+     * Canadá: provincias; Australia: detectores). IETL (18-08-2022) confirma GPS
+     * con POI permitido en BE, DK, GB, IT, NL, NO, PT, SE y ES, entre otros:
+     * https://www.ietl.net/news-details/radar-warning-apps-in-road-traffic-ban-with-backdoors.html
+     * Esto no es asesoría legal; revisar la norma local antes de conducir.
+     */
+    val radarAlertsAllowed: Boolean = true,
+    /** Norma oficial que limita los avisos por GPS; obligatoria si [radarAlertsAllowed] es false. */
+    val radarAlertsSource: String? = null,
 ) {
+    init {
+        require(radarAlertsAllowed || !radarAlertsSource.isNullOrBlank()) {
+            "radarAlertsAllowed=false requiere radarAlertsSource en $code"
+        }
+    }
     val speedUnit: String get() = if (metric) "km/h" else "mph"
 
     /** Huso de la capital; los demás del país están en [timeZones]. */
@@ -68,6 +108,8 @@ data class CountryRules(
             timeZones: List<String> = emptyList(),
             dst: Boolean = true,
             prefix: String? = null,
+            radarAlerts: Boolean = true,
+            radarSource: String? = null,
         ) = CountryRules(
             code = code,
             name = name,
@@ -81,6 +123,8 @@ data class CountryRules(
             timeZones = timeZones,
             daylightSaving = dst,
             phonePrefix = prefix,
+            radarAlertsAllowed = radarAlerts,
+            radarAlertsSource = radarSource,
         )
 
         val WORLD = CountryRules(
@@ -96,14 +140,15 @@ data class CountryRules(
             timeZones = emptyList(),
             daylightSaving = false,
             phonePrefix = null,
+            radarAlertsAllowed = true,
         )
 
         private val BY_CODE: Map<String, CountryRules> = listOf(
             limits("es", "España", urban = 50, rural = 90, motorway = 120, emergency = "112", alcohol = 0.5, timeZones = listOf("Europe/Madrid", "Atlantic/Canary"), prefix = "+34"),
             limits("us", "Estados Unidos", metric = false, urban = 40, rural = 72, motorway = 113, emergency = "911", alcohol = 0.8, timeZones = listOf("America/New_York", "America/Chicago", "America/Denver", "America/Los_Angeles", "America/Anchorage", "Pacific/Honolulu"), prefix = "+1"),
             limits("gb", "Reino Unido", metric = false, urban = 48, rural = 97, motorway = 113, emergency = "999", alcohol = 0.8, timeZones = listOf("Europe/London"), prefix = "+44"),
-            limits("fr", "Francia", urban = 50, rural = 80, motorway = 130, emergency = "112", alcohol = 0.5, timeZones = listOf("Europe/Paris", "America/Martinique", "Indian/Reunion", "Pacific/Tahiti"), prefix = "+33"),
-            limits("de", "Alemania", urban = 50, rural = 100, motorway = 130, emergency = "112", alcohol = 0.5, timeZones = listOf("Europe/Berlin"), prefix = "+49"),
+            limits("fr", "Francia", urban = 50, rural = 80, motorway = 130, emergency = "112", alcohol = 0.5, timeZones = listOf("Europe/Paris", "America/Martinique", "Indian/Reunion", "Pacific/Tahiti"), prefix = "+33", radarAlerts = false, radarSource = "https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000006842737"),
+            limits("de", "Alemania", urban = 50, rural = 100, motorway = 130, emergency = "112", alcohol = 0.5, timeZones = listOf("Europe/Berlin"), prefix = "+49", radarAlerts = false, radarSource = "https://www.gesetze-im-internet.de/stvo_2013/__23.html"),
             limits("it", "Italia", urban = 50, rural = 90, motorway = 130, emergency = "112", alcohol = 0.5, timeZones = listOf("Europe/Rome"), prefix = "+39"),
             limits("pt", "Portugal", urban = 50, rural = 90, motorway = 120, emergency = "112", alcohol = 0.5, timeZones = listOf("Europe/Lisbon", "Atlantic/Azores"), prefix = "+351"),
             limits("mx", "México", urban = 40, rural = 80, motorway = 110, emergency = "911", alcohol = 0.8, timeZones = listOf("America/Mexico_City", "America/Cancun", "America/Chihuahua", "America/Mazatlan", "America/Tijuana"), dst = false, prefix = "+52"),
@@ -113,9 +158,9 @@ data class CountryRules(
             limits("br", "Brasil", urban = 40, rural = 70, motorway = 110, emergency = "190", alcohol = 0.0, timeZones = listOf("America/Sao_Paulo", "America/Manaus", "America/Cuiaba", "America/Rio_Branco", "America/Noronha"), dst = false, prefix = "+55"),
             limits("nl", "Países Bajos", urban = 50, rural = 80, motorway = 100, emergency = "112", alcohol = 0.5, timeZones = listOf("Europe/Amsterdam"), prefix = "+31"),
             limits("be", "Bélgica", urban = 50, rural = 70, motorway = 120, emergency = "112", alcohol = 0.5, timeZones = listOf("Europe/Brussels"), prefix = "+32"),
-            limits("ch", "Suiza", urban = 50, rural = 80, motorway = 120, emergency = "112", alcohol = 0.5, timeZones = listOf("Europe/Zurich"), prefix = "+41"),
+            limits("ch", "Suiza", urban = 50, rural = 80, motorway = 120, emergency = "112", alcohol = 0.5, timeZones = listOf("Europe/Zurich"), prefix = "+41", radarAlerts = false, radarSource = "https://fedlex.data.admin.ch/filestore/fedlex.data.admin.ch/eli/cc/1959/679_705_685/20120101/fr/pdf-a/fedlex-data-admin-ch-eli-cc-1959-679_705_685-20120101-fr-pdf-a.pdf"),
             limits("at", "Austria", urban = 50, rural = 100, motorway = 130, emergency = "112", alcohol = 0.5, timeZones = listOf("Europe/Vienna"), prefix = "+43"),
-            limits("ie", "Irlanda", urban = 50, rural = 80, motorway = 120, emergency = "999", alcohol = 0.5, timeZones = listOf("Europe/Dublin"), prefix = "+353"),
+            limits("ie", "Irlanda", urban = 50, rural = 80, motorway = 120, emergency = "999", alcohol = 0.5, timeZones = listOf("Europe/Dublin"), prefix = "+353", radarAlerts = false, radarSource = "https://www.irishstatutebook.ie/eli/1991/si/50/made/en/print"),
             limits("se", "Suecia", urban = 50, rural = 70, motorway = 110, emergency = "112", alcohol = 0.2, timeZones = listOf("Europe/Stockholm"), prefix = "+46"),
             limits("no", "Noruega", urban = 50, rural = 80, motorway = 110, emergency = "112", alcohol = 0.2, timeZones = listOf("Europe/Oslo"), prefix = "+47"),
             limits("dk", "Dinamarca", urban = 50, rural = 80, motorway = 130, emergency = "112", alcohol = 0.5, timeZones = listOf("Europe/Copenhagen"), prefix = "+45"),

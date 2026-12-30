@@ -40,6 +40,10 @@ class VehicleProfileTest {
             timeSeconds = 20.0,
             speedLimitKmh = 50,
             laneHint = "Derecha",
+            laneGuide = LaneGuide(
+                lanes = listOf(LaneInfo(listOf(LaneDirection.RIGHT))),
+                recommendedIndex = 0,
+            ),
             signpost = "Centro",
         )
         val route = RouteResult(
@@ -55,12 +59,14 @@ class VehicleProfileTest {
         assertEquals(1, carRoute.speedCameras.size)
         assertEquals(50, carRoute.steps.first().speedLimitKmh)
         assertEquals("Derecha", carRoute.steps.first().laneHint)
+        assertEquals(0, carRoute.steps.first().laneGuide?.recommendedIndex)
 
         val bicycleRoute = route.forVehicleProfile(VehicleProfile.BICYCLE)
         assertTrue(bicycleRoute.speedCameras.isEmpty())
         assertTrue(bicycleRoute.trafficSignals.isEmpty())
         assertEquals(null, bicycleRoute.steps.first().speedLimitKmh)
         assertEquals(null, bicycleRoute.steps.first().laneHint)
+        assertEquals(null, bicycleRoute.steps.first().laneGuide)
         assertEquals(null, bicycleRoute.steps.first().signpost)
         assertEquals(route.distanceMeters, bicycleRoute.distanceMeters, 0.0)
         assertEquals(route.durationSeconds, bicycleRoute.durationSeconds, 0.0)

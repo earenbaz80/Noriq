@@ -2,6 +2,7 @@ package com.nvgps.app.navigation
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -27,7 +28,7 @@ class OsmRoadDataTest {
                 timeSeconds = 60.0,
             ),
             RouteStep(
-                type = 12,
+                type = 10,
                 instruction = "Gira a la derecha.",
                 streetName = "Calle B",
                 startDistanceMeters = firstLeg,
@@ -72,6 +73,77 @@ class OsmRoadDataTest {
         assertNull(OsmRoadData.parseTurnLanes("none"))
         assertNull(OsmRoadData.parseTurnLanes(""))
         assertNull(OsmRoadData.parseTurnLanes(null))
+    }
+
+    @Test
+    fun parsesTurnLanesIntoVisualGuideWithRecommendedLane() {
+        val right = OsmRoadData.parseLaneGuide("left|through;right", 10)!!
+        assertEquals(2, right.lanes.size)
+        assertEquals(listOf(LaneDirection.LEFT), right.lanes[0].arrows)
+        assertEquals(listOf(LaneDirection.THROUGH, LaneDirection.RIGHT), right.lanes[1].arrows)
+        assertEquals(1, right.recommendedIndex)
+
+        val left = OsmRoadData.parseLaneGuide("left|through;right", 15)!!
+        assertEquals(0, left.recommendedIndex)
+
+        val straight = OsmRoadData.parseLaneGuide("left|through|through;right", 22)!!
+        assertEquals(1, straight.recommendedIndex)
+
+        val lanesWithNone = OsmRoadData.parseLaneGuide("none|through|right", 10)!!
+        assertEquals(3, lanesWithNone.lanes.size)
+        assertTrue(lanesWithNone.lanes[0].arrows.isEmpty())
+        assertEquals(2, lanesWithNone.recommendedIndex)
+
+        val detailed = OsmRoadData.parseLaneGuide("slight_right;merge_to_right|through", 10)!!
+        assertEquals(
+            listOf(LaneDirection.SLIGHT_RIGHT, LaneDirection.MERGE_RIGHT),
+            detailed.lanes[0].arrows,
+        )
+        assertEquals(0, detailed.recommendedIndex)
+
+        assertNull(OsmRoadData.parseLaneGuide("none", 10))
+        assertNull(OsmRoadData.parseLaneGuide("", 10))
+        assertNull(OsmRoadData.parseLaneGuide(null, 10))
+        assertNull(OsmRoadData.parseLaneGuide("left|right", 12)?.recommendedIndex)
+    }
+
+    @Test
+    fun handlesTurnLanesEdgeCases() {
+        val trimmed = OsmRoadData.parseLaneGuide(" left | through ; RIGHT |", 10)!!
+        assertEquals(2, trimmed.lanes.size)
+        assertEquals(listOf(LaneDirection.LEFT), trimmed.lanes[0].arrows)
+        assertEquals(listOf(LaneDirection.THROUGH, LaneDirection.RIGHT), trimmed.lanes[1].arrows)
+        assertEquals(1, trimmed.recommendedIndex)
+
+        val leadingEmpty = OsmRoadData.parseLaneGuide("|through|right", 10)!!
+        assertEquals(3, leadingEmpty.lanes.size)
+        assertTrue(leadingEmpty.lanes[0].arrows.isEmpty())
+        assertEquals(2, leadingEmpty.recommendedIndex)
+
+        val mergeOnly = OsmRoadData.parseLaneGuide("through|merge_to_right", 10)!!
+        assertNull(mergeOnly.recommendedIndex)
+
+        val unknown = OsmRoadData.parseLaneGuide("left;foo|through", 15)!!
+        assertEquals(listOf(LaneDirection.LEFT), unknown.lanes[0].arrows)
+        assertEquals(0, unknown.recommendedIndex)
+
+        val wide = OsmRoadData.parseLaneGuide(
+            "left|through|through|through|through|through|through|through|right",
+            10,
+        )!!
+        assertEquals(8, wide.lanes.size)
+        assertEquals(7, wide.recommendedIndex)
+        assertEquals(listOf(LaneDirection.RIGHT), wide.lanes[7].arrows)
+
+        val uturn = OsmRoadData.parseLaneGuide("left|reverse", 12)!!
+        assertEquals(1, uturn.recommendedIndex)
+
+        assertNull(OsmRoadData.parseLaneGuide("none|none", 10))
+        assertEquals("izquierda | recto y derecha", OsmRoadData.parseTurnLanes(" left | through ; RIGHT |"))
+        assertEquals(
+            "izquierda | recto | derecha | izquierda",
+            OsmRoadData.parseTurnLanes("left|none|through|right|left"),
+        )
     }
 
     @Test
@@ -131,11 +203,19 @@ class OsmRoadDataTest {
 
         assertEquals(50, result.steps[0].speedLimitKmh)
         assertNull(result.steps[0].laneHint)
+        assertNull(result.steps[0].laneGuide)
         assertEquals(80, result.steps[1].speedLimitKmh)
         assertEquals("izquierda | recto y derecha", result.steps[1].laneHint)
+        val laneGuide = result.steps[1].laneGuide
+        assertNotNull(laneGuide)
+        assertEquals(2, laneGuide!!.lanes.size)
+        assertEquals(listOf(LaneDirection.LEFT), laneGuide.lanes[0].arrows)
+        assertEquals(listOf(LaneDirection.THROUGH, LaneDirection.RIGHT), laneGuide.lanes[1].arrows)
+        assertEquals(1, laneGuide.recommendedIndex)
         assertEquals("Salida 12 · Centro", result.steps[1].signpost)
         assertNull(result.steps[2].speedLimitKmh)
         assertNull(result.steps[2].laneHint)
+        assertNull(result.steps[2].laneGuide)
         assertNull(result.steps[2].signpost)
 
         assertEquals(1, result.speedCameras.size)
@@ -191,7 +271,16 @@ class OsmRoadDataTest {
         val query = OsmRoadData.buildRoadQueryForBounds(40.0, -3.8, 40.1, -3.6)
         assertTrue(query.contains("way[\"highway\"][\"maxspeed\"](40.0,-3.8,40.1,-3.6)"))
         assertTrue(query.contains("node[\"highway\"=\"speed_camera\"](40.0,-3.8,40.1,-3.6)"))
-        assertFalse(query.contains("traffic_signals"))
+        assertTrue(query.contains("node[\"highway\"=\"traffic_signals\"][\"enforcement\"](40.0,-3.8,40.1,-3.6)"))
+        assertTrue(query.contains("node[\"highway\"=\"traffic_signals\"][\"speed_camera\"](40.0,-3.8,40.1,-3.6)"))
+        assertTrue(query.contains("node[\"enforcement\"~"))
+        assertTrue(query.contains("mobile_speed_camera"))
+        assertTrue(query.contains("red_light"))
+        assertTrue(query.contains("node[\"speed_camera\"]"))
+        assertTrue(query.contains("way[\"enforcement\"=\"average_speed\"](40.0,-3.8,40.1,-3.6)"))
+        assertTrue(query.contains("rel[\"type\"=\"enforcement\"][\"enforcement\"~"))
+        assertTrue(query.contains("red light"))
+        assertTrue(query.contains("out body geom;"))
     }
 
     @Test
@@ -232,7 +321,238 @@ class OsmRoadDataTest {
         assertTrue(query.contains("node[\"highway\"=\"traffic_signals\"]"))
         assertTrue(query.contains("way[\"highway\"][\"maxspeed\"]"))
         assertTrue(query.contains("way[\"highway\"][\"turn:lanes\"]"))
-        assertTrue(query.contains("out tags geom;"))
+        assertTrue(query.contains("way[\"enforcement\"=\"average_speed\"]"))
+        assertTrue(query.contains("node[\"enforcement\"~"))
+        assertTrue(query.contains("node[\"speed_camera\"]"))
+        assertTrue(query.contains("rel[\"type\"=\"enforcement\"][\"enforcement\"~"))
+        assertTrue(query.contains("mobile_speed_camera"))
+        assertTrue(query.contains("red_light"))
+        assertTrue(query.contains("out body geom;"))
         assertFalse(query.contains("around:"))
+    }
+
+    @Test
+    fun parsesCameraTypesFromOsmTags() {
+        assertEquals(
+            SpeedCameraType.FIXED,
+            OsmRoadData.parseCameraType(mapOf("highway" to "speed_camera")),
+        )
+        assertEquals(
+            SpeedCameraType.MOBILE,
+            OsmRoadData.parseCameraType(mapOf("highway" to "speed_camera", "speed_camera" to "mobile")),
+        )
+        assertEquals(
+            SpeedCameraType.MOBILE,
+            OsmRoadData.parseCameraType(
+                mapOf("highway" to "speed_camera", "enforcement" to "mobile_speed_camera"),
+            ),
+        )
+        assertEquals(
+            SpeedCameraType.MOBILE,
+            OsmRoadData.parseCameraType(mapOf("enforcement" to "mobile_speed_camera")),
+        )
+        assertEquals(
+            SpeedCameraType.FIXED,
+            OsmRoadData.parseCameraType(mapOf("speed_camera:type" to "fixed_trap")),
+        )
+        assertEquals(
+            SpeedCameraType.FIXED,
+            OsmRoadData.parseCameraType(mapOf("highway" to "speed_camera", "enforcement" to "maxspeed")),
+        )
+        assertEquals(
+            SpeedCameraType.FIXED,
+            OsmRoadData.parseCameraType(mapOf("type" to "enforcement", "enforcement" to "maxspeed")),
+        )
+        assertEquals(
+            SpeedCameraType.RED_LIGHT,
+            OsmRoadData.parseCameraType(mapOf("enforcement" to "traffic_signals")),
+        )
+        assertEquals(
+            SpeedCameraType.RED_LIGHT,
+            OsmRoadData.parseCameraType(
+                mapOf("highway" to "traffic_signals", "enforcement" to "red_light_camera"),
+            ),
+        )
+        assertEquals(
+            SpeedCameraType.RED_LIGHT,
+            OsmRoadData.parseCameraType(
+                mapOf("highway" to "traffic_signals", "speed_camera" to "traffic signals"),
+            ),
+        )
+        assertEquals(
+            SpeedCameraType.RED_LIGHT,
+            OsmRoadData.parseCameraType(mapOf("enforcement" to "traffic_signals;maxspeed")),
+        )
+        assertEquals(
+            SpeedCameraType.AVERAGE_SPEED,
+            OsmRoadData.parseCameraType(mapOf("speed_camera" to "SPECS")),
+        )
+        assertEquals(
+            SpeedCameraType.AVERAGE_SPEED,
+            OsmRoadData.parseCameraType(mapOf("speed_camera:type" to "average_speed")),
+        )
+        assertNull(OsmRoadData.parseCameraType(mapOf("highway" to "traffic_signals")))
+    }
+
+    @Test
+    fun buildsCamerasFromCameraNodesAndEnforcementRelations() {
+        val redLightNode = OsmRoadData.speedCameraFromNode(
+            id = 801L,
+            latitude = 40.00225,
+            longitude = -3.7,
+            tags = mapOf(
+                "highway" to "traffic_signals",
+                "enforcement" to "red_light_camera",
+                "maxspeed" to "50",
+            ),
+        )
+        assertNotNull(redLightNode)
+        assertEquals(SpeedCameraType.RED_LIGHT, redLightNode!!.type)
+        assertEquals(50, redLightNode.speedLimitKmh)
+
+        assertNull(
+            OsmRoadData.speedCameraFromNode(
+                id = 802L,
+                latitude = 40.00225,
+                longitude = -3.7,
+                tags = mapOf("highway" to "traffic_signals"),
+            ),
+        )
+
+        val mobileNode = OsmRoadData.speedCameraFromNode(
+            id = 803L,
+            latitude = 40.0025,
+            longitude = -3.7,
+            tags = mapOf("highway" to "speed_camera", "enforcement" to "mobile_speed_camera"),
+        )
+        assertNotNull(mobileNode)
+        assertEquals(SpeedCameraType.MOBILE, mobileNode!!.type)
+
+        val standaloneMobile = OsmRoadData.speedCameraFromNode(
+            id = 804L,
+            latitude = 40.0026,
+            longitude = -3.7,
+            tags = mapOf("enforcement" to "mobile_speed_camera"),
+        )
+        assertNotNull(standaloneMobile)
+        assertEquals(SpeedCameraType.MOBILE, standaloneMobile!!.type)
+
+        val device = OsmRoadData.EnforcementMember(
+            type = "node",
+            role = "device",
+            point = LatLng(40.00225, -3.7),
+            id = 900L,
+        )
+        val from = OsmRoadData.EnforcementMember(
+            type = "node",
+            role = "from",
+            point = LatLng(40.0018, -3.7),
+            id = 901L,
+        )
+        val redLightRelation = OsmRoadData.buildEnforcementCameras(
+            relationId = 40L,
+            tags = mapOf("type" to "enforcement", "enforcement" to "traffic_signals"),
+            members = listOf(device, from),
+        )
+        assertEquals(1, redLightRelation.size)
+        val redLightCamera = redLightRelation.single()
+        assertEquals(900L, redLightCamera.id)
+        assertEquals(SpeedCameraType.RED_LIGHT, redLightCamera.type)
+        assertEquals(40.00225, redLightCamera.latitude, 1e-6)
+
+        val fixedRelation = OsmRoadData.buildEnforcementCameras(
+            relationId = 41L,
+            tags = mapOf("type" to "enforcement", "enforcement" to "maxspeed", "maxspeed" to "60"),
+            members = listOf(device),
+        ).single()
+        assertEquals(SpeedCameraType.FIXED, fixedRelation.type)
+        assertEquals(60, fixedRelation.speedLimitKmh)
+
+        val mobileRelation = OsmRoadData.buildEnforcementCameras(
+            relationId = 42L,
+            tags = mapOf("type" to "enforcement", "enforcement" to "mobile_speed_camera"),
+            members = listOf(device),
+        ).single()
+        assertEquals(SpeedCameraType.MOBILE, mobileRelation.type)
+
+        assertTrue(
+            OsmRoadData.buildEnforcementCameras(
+                relationId = 43L,
+                tags = mapOf("type" to "enforcement", "enforcement" to "average_speed"),
+                members = listOf(device),
+            ).isEmpty(),
+        )
+    }
+
+    @Test
+    fun buildsAverageSpeedZonesFromWayTagsAndRelationMembers() {
+        val wayZone = OsmRoadData.averageSpeedZoneForWay(
+            id = 20L,
+            tags = mapOf("enforcement" to "average_speed", "maxspeed" to "70"),
+            nodes = listOf(LatLng(40.001, -3.7), LatLng(40.002, -3.7)),
+        )
+        assertNotNull(wayZone)
+        assertEquals(70, wayZone!!.speedLimitKmh)
+        assertFalse(wayZone.directional)
+        assertEquals("w20", wayZone.id)
+        assertNull(
+            OsmRoadData.averageSpeedZoneForWay(
+                id = 21L,
+                tags = mapOf("maxspeed" to "50"),
+                nodes = listOf(LatLng(40.001, -3.7), LatLng(40.002, -3.7)),
+            ),
+        )
+
+        val from = LatLng(40.003, -3.7)
+        val mid = LatLng(40.004, -3.7)
+        val to = LatLng(40.005, -3.7)
+        val relationZone = OsmRoadData.buildAverageSpeedZone(
+            id = 30L,
+            tags = mapOf(
+                "type" to "enforcement",
+                "enforcement" to "average_speed",
+                "maxspeed" to "60",
+            ),
+            members = listOf(
+                OsmRoadData.EnforcementMember("node", role = "from", point = from),
+                // Vías desordenadas y en sentido inverso: chainWays debe unirlas y orientarlas.
+                OsmRoadData.EnforcementMember("way", role = "section", geometry = listOf(to, mid)),
+                OsmRoadData.EnforcementMember("way", role = "section", geometry = listOf(mid, from)),
+                OsmRoadData.EnforcementMember("node", role = "to", point = to),
+            ),
+        )
+        assertNotNull(relationZone)
+        assertEquals(60, relationZone!!.speedLimitKmh)
+        assertTrue(relationZone.directional)
+        assertEquals("r30", relationZone.id)
+        assertEquals(40.003, relationZone.path.first().latitude, 1e-6)
+        assertEquals(40.005, relationZone.path.last().latitude, 1e-6)
+        assertEquals(3, relationZone.path.size)
+    }
+
+    @Test
+    fun appliesAverageSpeedZoneToRouteAndChecksDirection() {
+        val zonePath = listOf(LatLng(40.002, -3.7), LatLng(40.007, -3.7))
+        val result = OsmRoadData.apply(
+            route(),
+            OsmRoadResponse(
+                averageSpeedZones = listOf(
+                    AverageSpeedZone("r1", zonePath, speedLimitKmh = 60, directional = true),
+                ),
+            ),
+        )
+        val applied = result.averageSpeedZones.single()
+        assertEquals(60, applied.speedLimitKmh)
+        assertTrue(applied.routeStartMeters!! < applied.routeEndMeters!!)
+
+        val reversed = OsmRoadData.apply(
+            route(),
+            OsmRoadResponse(
+                averageSpeedZones = listOf(
+                    AverageSpeedZone("r2", zonePath.reversed(), speedLimitKmh = 60, directional = true),
+                ),
+            ),
+        )
+        assertTrue(reversed.averageSpeedZones.isEmpty())
     }
 }

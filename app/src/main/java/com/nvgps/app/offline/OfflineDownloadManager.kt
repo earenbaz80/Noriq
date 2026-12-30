@@ -18,11 +18,16 @@ data class OfflineDownloadSnapshot(
     val state: OfflineDownloadUiState = OfflineDownloadUiState.Idle,
     val cancelling: Boolean = false,
     val request: OfflineArea? = null,
+    val updateZoneId: String? = null,
 )
 
 sealed interface OfflineDownloadOutcome {
     val id: Long
-    data class Completed(override val id: Long, val zone: OfflineZone) : OfflineDownloadOutcome
+    data class Completed(
+        override val id: Long,
+        val zone: OfflineZone,
+        val updated: Boolean = false,
+    ) : OfflineDownloadOutcome
     data class Cancelled(override val id: Long) : OfflineDownloadOutcome
 }
 
@@ -45,6 +50,7 @@ object OfflineDownloadManager {
         context: Context,
         area: OfflineArea,
         wifiOnly: Boolean = false,
+        updateZoneId: String? = null,
     ): Boolean {
         val currentState = snapshot.state
         if (currentState is OfflineDownloadUiState.Running ||
@@ -64,6 +70,7 @@ object OfflineDownloadManager {
             },
             cancelling = false,
             request = request,
+            updateZoneId = updateZoneId,
         )
         outcome = null
         val intent = Intent(appContext, OfflineDownloadService::class.java)
@@ -72,7 +79,7 @@ object OfflineDownloadManager {
         val store = OfflineStore(appContext)
         return try {
             // Se guarda antes de arrancar para poder retomar la descarga si la app se cierra.
-            store.savePendingDownload(request)
+            store.savePendingDownload(request, updateZoneId)
             appContext.startForegroundService(intent)
             true
         } catch (_: Exception) {
@@ -83,6 +90,7 @@ object OfflineDownloadManager {
                     appContext.getString(R.string.offline_error_start),
                 ),
                 request = request,
+                updateZoneId = updateZoneId,
             )
             false
         }
@@ -142,9 +150,9 @@ object OfflineDownloadManager {
         snapshot = current.copy(state = OfflineDownloadUiState.Running(done, total, bytes))
     }
 
-    internal fun onSuccess(zone: OfflineZone) {
+    internal fun onSuccess(zone: OfflineZone, updated: Boolean = false) {
         snapshot = OfflineDownloadSnapshot()
-        outcome = OfflineDownloadOutcome.Completed(nextOutcomeId++, zone)
+        outcome = OfflineDownloadOutcome.Completed(nextOutcomeId++, zone, updated)
     }
 
     internal fun onCancelled() {
@@ -156,6 +164,7 @@ object OfflineDownloadManager {
         snapshot = OfflineDownloadSnapshot(
             state = OfflineDownloadUiState.Failed(message),
             request = snapshot.request,
+            updateZoneId = snapshot.updateZoneId,
         )
     }
 }

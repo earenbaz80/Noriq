@@ -47,6 +47,7 @@ fun HudOverlay(
     guidance: NavigationGuidance?,
     destinationName: String,
     stats: TripStats,
+    use24h: Boolean = true,
     onExit: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -148,19 +149,45 @@ fun HudOverlay(
                         lineHeight = 36.sp,
                         maxLines = 3,
                     )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = stringResource(
+                            R.string.hud_remaining_eta,
+                            formatDuration(guidance.remainingDurationSeconds),
+                            formatEta(guidance.remainingDurationSeconds, use24h),
+                        ),
+                        color = RetroCream,
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                    )
+                    averageZoneWarningText(
+                        active = guidance.averageZoneActive,
+                        distanceMeters = guidance.averageZoneDistanceMeters,
+                        speedLimitKmh = guidance.averageZoneSpeedLimitKmh,
+                        metric = metric,
+                    )?.let { zoneText ->
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = zoneText,
+                            color = RetroMustard,
+                            fontSize = 24.sp,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                        )
+                    }
                     guidance.radarDistanceMeters?.let { distance ->
                         val radarLimit = guidance.radarSpeedLimitKmh
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            text = if (radarLimit != null && radarLimit > 0) {
-                                stringResource(
-                                    R.string.nav_radar,
-                                    formatDistanceMeters(distance),
-                                    formatSpeedLimit(radarLimit, metric),
-                                )
-                            } else {
-                                stringResource(R.string.nav_radar_no_limit, formatDistanceMeters(distance))
-                            },
+                            text = radarWarningText(
+                                guidance.radarType,
+                                distance,
+                                radarLimit,
+                                metric,
+                            ),
                             color = Color(0xFFD6D6D5),
                             fontSize = 24.sp,
                             fontWeight = FontWeight.Bold,

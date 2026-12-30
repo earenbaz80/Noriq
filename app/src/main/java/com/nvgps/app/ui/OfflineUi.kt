@@ -37,6 +37,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -79,6 +80,8 @@ import com.nvgps.app.ui.theme.RetroWarningSoft
 import com.nvgps.app.ui.theme.RetroWarningSurface
 import com.nvgps.app.ui.theme.RetroWarningText
 import com.nvgps.app.ui.theme.pressSink
+import java.text.DateFormat
+import java.util.Date
 import java.util.Locale
 import kotlin.math.floor
 
@@ -237,6 +240,7 @@ fun OfflinePanel(
     onToggleWifiOnly: (Boolean) -> Unit,
     onDownloadZone: () -> Unit,
     onViewZone: (OfflineZone) -> Unit,
+    onUpdateZone: (OfflineZone) -> Unit,
     onDeleteZone: (OfflineZone) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
@@ -479,7 +483,9 @@ fun OfflinePanel(
                             zone = zone,
                             osmStatus = osmStatuses[zone.id] ?: OfflineBackfillStatus.PENDING,
                             placeStatus = placeStatuses[zone.id] ?: OfflineBackfillStatus.PENDING,
+                            updateEnabled = isOnline,
                             onView = { onViewZone(zone) },
+                            onUpdate = { onUpdateZone(zone) },
                             onDelete = { onDeleteZone(zone) },
                         )
                         if (index < zones.lastIndex) {
@@ -497,9 +503,19 @@ private fun OfflineZoneRow(
     zone: OfflineZone,
     osmStatus: OfflineBackfillStatus,
     placeStatus: OfflineBackfillStatus,
+    updateEnabled: Boolean,
     onView: () -> Unit,
+    onUpdate: () -> Unit,
     onDelete: () -> Unit,
 ) {
+    val updatedText = remember(zone.updatedAt) {
+        if (zone.updatedAt <= 0L) {
+            ""
+        } else {
+            DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
+                .format(Date(zone.updatedAt))
+        }
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -553,6 +569,13 @@ private fun OfflineZoneRow(
                 color = OfflineUiTextSecondary,
                 fontWeight = FontWeight.Medium,
             )
+            if (updatedText.isNotEmpty()) {
+                Text(
+                    text = stringResource(R.string.offline_zone_updated_at, updatedText),
+                    fontSize = 11.sp,
+                    color = OfflineUiTextSecondary,
+                )
+            }
             Spacer(Modifier.height(4.dp))
             OfflineStatusLine(
                 status = osmStatus,
@@ -567,6 +590,20 @@ private fun OfflineZoneRow(
                 updatedRes = R.string.offline_places_updated,
                 pendingRes = R.string.offline_places_pending,
             )
+            Spacer(Modifier.height(4.dp))
+            TextButton(
+                onClick = onUpdate,
+                enabled = updateEnabled,
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                modifier = Modifier.pressSink(),
+            ) {
+                Text(
+                    text = stringResource(R.string.offline_update),
+                    color = if (updateEnabled) OfflineUiBlue else RetroDisabled,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 12.sp,
+                )
+            }
         }
         TextButton(
             onClick = onView,
@@ -1372,6 +1409,7 @@ private fun RadiusChip(
 fun OfflineDownloadCard(
     state: OfflineDownloadUiState,
     cancelling: Boolean,
+    isUpdate: Boolean = false,
     onCancel: () -> Unit,
     onRetry: () -> Unit,
     onClose: () -> Unit,
@@ -1388,7 +1426,10 @@ fun OfflineDownloadCard(
                 OfflineDownloadUiState.Idle -> Unit
                 is OfflineDownloadUiState.Running -> {
                     Text(
-                        text = stringResource(R.string.offline_downloading_title),
+                        text = stringResource(
+                            if (isUpdate) R.string.offline_updating_title
+                            else R.string.offline_downloading_title,
+                        ),
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold,
                         color = OfflineUiTextPrimary,
@@ -1417,7 +1458,10 @@ fun OfflineDownloadCard(
                     Spacer(Modifier.height(8.dp))
                     Text(
                         text = if (state.total <= 0) {
-                            stringResource(R.string.offline_downloading_prepare)
+                            stringResource(
+                                if (isUpdate) R.string.offline_updating_prepare
+                                else R.string.offline_downloading_prepare,
+                            )
                         } else {
                             stringResource(
                                 R.string.offline_downloading_progress,
@@ -1457,7 +1501,10 @@ fun OfflineDownloadCard(
                 }
                 OfflineDownloadUiState.WaitingForWifi -> {
                     Text(
-                        text = stringResource(R.string.offline_waiting_wifi_title),
+                        text = stringResource(
+                            if (isUpdate) R.string.offline_update_waiting_title
+                            else R.string.offline_waiting_wifi_title,
+                        ),
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold,
                         color = OfflineUiTextPrimary,
@@ -1468,7 +1515,10 @@ fun OfflineDownloadCard(
                         color = OfflineUiWarningSurface,
                     ) {
                         Text(
-                            text = stringResource(R.string.offline_waiting_wifi_body),
+                            text = stringResource(
+                                if (isUpdate) R.string.offline_update_waiting_body
+                                else R.string.offline_waiting_wifi_body,
+                            ),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -1505,7 +1555,10 @@ fun OfflineDownloadCard(
                 }
                 is OfflineDownloadUiState.Failed -> {
                     Text(
-                        text = stringResource(R.string.offline_download_error_title),
+                        text = stringResource(
+                            if (isUpdate) R.string.offline_update_error_title
+                            else R.string.offline_download_error_title,
+                        ),
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold,
                         color = OfflineUiTextPrimary,

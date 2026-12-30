@@ -37,6 +37,7 @@ class OfflineDownloadService : Service() {
     private var monitorWifi = false
     private var pausingForWifi = false
     private var activeArea: OfflineArea? = null
+    private var activeUpdateZoneId: String? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -102,10 +103,12 @@ class OfflineDownloadService : Service() {
     private fun startDownload(intent: Intent) {
         if (downloader != null || waitingForWifi) return
         lastNotifyAt = 0L
+        val pending = store.loadPendingDownload()
+        activeUpdateZoneId = pending?.zoneId
         startAsForeground(buildProgressNotification(0, 0, 0L, cancelling = false))
         getSystemService(NotificationManager::class.java)?.cancel(RESULT_NOTIFICATION_ID)
 
-        val area = store.loadPendingDownload()
+        val area = pending?.area
         if (area == null || !area.isValid) {
             finishWithError(getString(R.string.offline_error_start))
             return
@@ -132,7 +135,7 @@ class OfflineDownloadService : Service() {
         OfflineDownloadManager.setCancelHandler { cancelDownload() }
         active.start(
             activeArea ?: return,
-            object : OfflineDownloader.Listener {
+            listener = object : OfflineDownloader.Listener {
                 override fun onProgress(done: Int, total: Int, bytes: Long) {
                     if (downloader !== active || pausingForWifi) return
                     OfflineDownloadManager.onProgress(done, total, bytes)
@@ -149,7 +152,9 @@ class OfflineDownloadService : Service() {
 
                 override fun onDone(zone: OfflineZone?) {
                     if (downloader !== active) return
+                    val wasUpdate = activeUpdateZoneId != null
                     downloader = null
+                    activeUpdateZoneId = null
                     pausingForWifi = false
                     waitingForWifi = false
                     monitorWifi = false
@@ -157,11 +162,15 @@ class OfflineDownloadService : Service() {
                     OfflineDownloadManager.setCancelHandler(null)
                     store.clearPendingDownload()
                     if (zone != null) {
-                        OfflineDownloadManager.onSuccess(zone)
+                        OfflineDownloadManager.onSuccess(zone, wasUpdate)
                         showResultNotification(
-                            getString(R.string.offline_notification_done_title),
                             getString(
-                                R.string.offline_notification_done_body,
+                                if (wasUpdate) R.string.offline_notification_update_done_title
+                                else R.string.offline_notification_done_title,
+                            ),
+                            getString(
+                                if (wasUpdate) R.string.offline_notification_update_done_body
+                                else R.string.offline_notification_done_body,
                                 formatOfflineMegabytes(zone.sizeBytes),
                             ),
                         )
@@ -188,6 +197,7 @@ class OfflineDownloadService : Service() {
                     finishWithError(message)
                 }
             },
+            updateZoneId = activeUpdateZoneId,
         )
         if (OfflineDownloadManager.snapshot.cancelling) {
             // La cancelaron antes de que el servicio terminara de arrancar.
@@ -289,15 +299,23 @@ class OfflineDownloadService : Service() {
     }
 
     private fun finishWithError(message: String) {
+        val wasUpdate = activeUpdateZoneId != null
         unregisterNetworkMonitor()
         downloader = null
+        activeUpdateZoneId = null
         waitingForWifi = false
         pausingForWifi = false
         monitorWifi = false
         OfflineDownloadManager.setCancelHandler(null)
         store.clearPendingDownload()
         OfflineDownloadManager.onError(message)
-        showResultNotification(getString(R.string.offline_notification_error_title), message)
+        showResultNotification(
+            getString(
+                if (wasUpdate) R.string.offline_update_error_title
+                else R.string.offline_notification_error_title,
+            ),
+            message,
+        )
         stopAsForeground()
         stopSelf()
     }
@@ -306,6 +324,7 @@ class OfflineDownloadService : Service() {
     private fun finishWaitingWithError(message: String) {
         unregisterNetworkMonitor()
         downloader = null
+        activeUpdateZoneId = null
         waitingForWifi = false
         pausingForWifi = false
         monitorWifi = false
@@ -319,6 +338,7 @@ class OfflineDownloadService : Service() {
     private fun finishCancelled() {
         unregisterNetworkMonitor()
         downloader = null
+        activeUpdateZoneId = null
         waitingForWifi = false
         pausingForWifi = false
         monitorWifi = false
@@ -361,9 +381,13 @@ class OfflineDownloadService : Service() {
         bytes: Long,
         cancelling: Boolean,
     ): Notification {
+        val isUpdate = activeUpdateZoneId != null
         val text = when {
             cancelling -> getString(R.string.offline_notification_cancelling)
-            total <= 0 -> getString(R.string.offline_notification_prepare)
+            total <= 0 -> getString(
+                if (isUpdate) R.string.offline_updating_prepare
+                else R.string.offline_notification_prepare,
+            )
             else -> getString(
                 R.string.offline_notification_progress,
                 done,
@@ -373,7 +397,12 @@ class OfflineDownloadService : Service() {
         }
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_offline)
-            .setContentTitle(getString(R.string.offline_notification_title))
+            .setContentTitle(
+                getString(
+                    if (isUpdate) R.string.offline_notification_updating_title
+                    else R.string.offline_notification_title,
+                ),
+            )
             .setContentText(text)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -398,10 +427,19 @@ class OfflineDownloadService : Service() {
     }
 
     private fun buildWaitingNotification(): Notification {
-        val body = getString(R.string.offline_notification_waiting_body)
+        val isUpdate = activeUpdateZoneId != null
+        val body = getString(
+            if (isUpdate) R.string.offline_update_waiting_body
+            else R.string.offline_notification_waiting_body,
+        )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_offline)
-            .setContentTitle(getString(R.string.offline_notification_waiting_title))
+            .setContentTitle(
+                getString(
+                    if (isUpdate) R.string.offline_update_waiting_title
+                    else R.string.offline_notification_waiting_title,
+                ),
+            )
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setOngoing(true)

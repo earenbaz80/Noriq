@@ -137,6 +137,23 @@ class CountryRulesTest {
     }
 
     @Test
+    fun radarAlertRestrictionsMatchVerifiedLawsAndHaveSource() {
+        val restricted = CountryRules.supportedCodes()
+            .filterNot { CountryRules.forCode(it).radarAlertsAllowed }
+            .toSet()
+        assertEquals(setOf("fr", "de", "ch", "ie"), restricted)
+        restricted.forEach { code ->
+            val source = CountryRules.forCode(code).radarAlertsSource
+            assertNotNull("$code source", source)
+            assertTrue("$code https source", source!!.startsWith("https://"))
+        }
+        assertTrue(CountryRules.forCode("at").radarAlertsAllowed)
+        assertTrue(CountryRules.forCode("no").radarAlertsAllowed)
+        assertTrue(CountryRules.WORLD.radarAlertsAllowed)
+        assertNull(CountryRules.WORLD.radarAlertsSource)
+    }
+
+    @Test
     fun everyCountryHasCompleteExtras() {
         CountryRules.supportedCodes().forEach { code ->
             val rules = CountryRules.forCode(code)

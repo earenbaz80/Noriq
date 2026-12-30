@@ -17,6 +17,7 @@ private const val OFF_ROUTE_CONSECUTIVE_FIXES = 2
 private const val RADAR_ALERT_METERS = 450.0
 private const val RADAR_VISIBLE_METERS = 650.0
 private const val RADAR_PASSED_METERS = 15.0
+private const val AVERAGE_ZONE_VISIBLE_METERS = 450.0
 
 data class NavigationAnnouncement(
     val text: String,
@@ -37,9 +38,14 @@ data class NavigationGuidance(
     val offRoute: Boolean,
     val speedLimitKmh: Int? = null,
     val laneHint: String? = null,
+    val laneGuide: LaneGuide? = null,
     val signpost: String? = null,
     val radarDistanceMeters: Double? = null,
     val radarSpeedLimitKmh: Int? = null,
+    val radarType: SpeedCameraType? = null,
+    val averageZoneDistanceMeters: Double? = null,
+    val averageZoneSpeedLimitKmh: Int? = null,
+    val averageZoneActive: Boolean = false,
 )
 
 data class NavigationUpdate(
@@ -80,6 +86,14 @@ class NavigationSession(
         .filter { it.routeProgressMeters.isFinite() }
         .sortedBy { it.routeProgressMeters }
     private val alertedCameras = HashSet<Long>()
+    private val averageZones: List<AverageSpeedZone> = route.averageSpeedZones
+        .filter { zone ->
+            val start = zone.routeStartMeters
+            val end = zone.routeEndMeters
+            start != null && end != null && end > start
+        }
+        .sortedBy { it.routeStartMeters ?: 0.0 }
+    private var insideAverageZoneId: String? = null
 
     val hasStarted: Boolean
         get() = started
@@ -104,6 +118,7 @@ class NavigationSession(
         laneSpoken = false
         offRouteCount = 0
         alertedCameras.clear()
+        insideAverageZoneId = null
         upcomingIndex = if (route.steps.size > 1) 1 else 0
 
         val match = matchLocation(latitude, longitude, hintProgress = null)
@@ -130,6 +145,7 @@ class NavigationSession(
             )
             queueUpcomingAnnouncement(announcements)
             queueRadarAnnouncement(announcements)
+            queueAverageZoneAnnouncement(announcements)
         }
         return NavigationUpdate(buildGuidance(match, offRoute = false), announcements)
     }
@@ -165,6 +181,7 @@ class NavigationSession(
         if (!offRoute) {
             queueUpcomingAnnouncement(announcements)
             queueRadarAnnouncement(announcements)
+            queueAverageZoneAnnouncement(announcements)
         }
         return NavigationUpdate(buildGuidance(match, offRoute), announcements)
     }
@@ -258,8 +275,53 @@ class NavigationSession(
         if (distance <= RADAR_ALERT_METERS && alertedCameras.add(camera.id)) {
             announcements.add(
                 NavigationAnnouncement(
-                    templates.radar(distance, camera.speedLimitKmh),
+                    templates.radar(distance, camera.speedLimitKmh, camera.type),
                     phase = VoicePhase.RADAR,
+                ),
+            )
+        }
+    }
+
+    private fun activeAverageZone(): AverageSpeedZone? =
+        if (arrived) {
+            null
+        } else {
+            averageZones.firstOrNull { zone ->
+                val start = zone.routeStartMeters ?: return@firstOrNull false
+                val end = zone.routeEndMeters ?: return@firstOrNull false
+                progressMeters >= start && progressMeters <= end
+            }
+        }
+
+    private fun upcomingAverageZone(): AverageSpeedZone? =
+        if (arrived) {
+            null
+        } else {
+            averageZones.firstOrNull { zone ->
+                val start = zone.routeStartMeters ?: return@firstOrNull false
+                val end = zone.routeEndMeters ?: return@firstOrNull false
+                end > progressMeters && start > progressMeters &&
+                    start - progressMeters <= AVERAGE_ZONE_VISIBLE_METERS
+            }
+        }
+
+    private fun queueAverageZoneAnnouncement(announcements: MutableList<NavigationAnnouncement>) {
+        val active = activeAverageZone()
+        val previous = insideAverageZoneId
+        if (active != null && active.id != previous) {
+            insideAverageZoneId = active.id
+            announcements.add(
+                NavigationAnnouncement(
+                    templates.averageSpeedZoneEntry(active.speedLimitKmh),
+                    phase = VoicePhase.AVERAGE_SPEED_ZONE,
+                ),
+            )
+        } else if (active == null && previous != null) {
+            insideAverageZoneId = null
+            announcements.add(
+                NavigationAnnouncement(
+                    templates.averageSpeedZoneExit(),
+                    phase = VoicePhase.AVERAGE_SPEED_ZONE,
                 ),
             )
         }
@@ -289,6 +351,15 @@ class NavigationSession(
             val distance = (camera.routeProgressMeters - progressMeters).coerceAtLeast(0.0)
             if (distance <= RADAR_VISIBLE_METERS) camera to distance else null
         }
+        val activeZone = if (arrived || offRoute) null else activeAverageZone()
+        val upcomingZone = if (arrived || offRoute || activeZone != null) {
+            null
+        } else {
+            upcomingAverageZone()
+        }
+        val zoneDistance = upcomingZone?.let { zone ->
+            ((zone.routeStartMeters ?: 0.0) - progressMeters).coerceAtLeast(0.0)
+        }
         return NavigationGuidance(
             instruction = step?.instruction?.trim()?.takeIf { it.isNotEmpty() } ?: "Sigue la ruta.",
             maneuverType = step?.type ?: 0,
@@ -300,11 +371,16 @@ class NavigationSession(
             isFinalStep = isFinal,
             arrived = arrived,
             offRoute = offRoute,
-            speedLimitKmh = speedLimitStep?.speedLimitKmh,
+            speedLimitKmh = activeZone?.speedLimitKmh ?: speedLimitStep?.speedLimitKmh,
             laneHint = step?.laneHint,
+            laneGuide = step?.laneGuide,
             signpost = step?.signpost,
             radarDistanceMeters = radar?.second,
             radarSpeedLimitKmh = radar?.first?.speedLimitKmh,
+            radarType = radar?.first?.type,
+            averageZoneDistanceMeters = zoneDistance,
+            averageZoneSpeedLimitKmh = activeZone?.speedLimitKmh ?: upcomingZone?.speedLimitKmh,
+            averageZoneActive = activeZone != null,
         )
     }
 

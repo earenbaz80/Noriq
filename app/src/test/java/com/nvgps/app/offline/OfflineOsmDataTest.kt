@@ -1,5 +1,6 @@
 package com.nvgps.app.offline
 
+import com.nvgps.app.navigation.AverageSpeedZone
 import com.nvgps.app.navigation.GpxCodec
 import com.nvgps.app.navigation.GpxTrack
 import com.nvgps.app.navigation.LatLng
@@ -10,6 +11,7 @@ import com.nvgps.app.navigation.OsmWay
 import com.nvgps.app.navigation.RouteResult
 import com.nvgps.app.navigation.RouteStep
 import com.nvgps.app.navigation.SpeedCamera
+import com.nvgps.app.navigation.SpeedCameraType
 import com.nvgps.app.navigation.haversineMeters
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -67,6 +69,48 @@ class OfflineOsmDataTest {
         assertEquals(1, decoded!!.cameras.size)
         assertEquals(1, decoded.ways.size)
         assertEquals(60, decoded.ways.single().forwardLimitKmh)
+        assertNull(decoded.cameras.single().type)
+    }
+
+    @Test
+    fun encodesAndDecodesCameraTypesAndAverageSpeedZones() {
+        val data = OfflineOsmData(
+            cameras = listOf(
+                SpeedCamera(
+                    id = 501L,
+                    latitude = 40.002,
+                    longitude = -3.7,
+                    name = "Radar fijo",
+                    speedLimitKmh = 50,
+                    type = SpeedCameraType.FIXED,
+                ),
+                SpeedCamera(
+                    id = 502L,
+                    latitude = 40.006,
+                    longitude = -3.7,
+                    type = SpeedCameraType.RED_LIGHT,
+                ),
+            ),
+            zones = listOf(
+                AverageSpeedZone(
+                    id = "r77",
+                    path = listOf(start, mid, finish),
+                    speedLimitKmh = 60,
+                    directional = true,
+                ),
+                AverageSpeedZone(
+                    id = "w88",
+                    path = listOf(mid, finish),
+                    directional = false,
+                ),
+            ),
+        )
+
+        val decoded = OfflineOsmCodec.decode(OfflineOsmCodec.encode(data))
+
+        assertNotNull(decoded)
+        assertEquals(data.cameras, decoded!!.cameras)
+        assertEquals(data.zones, decoded.zones)
     }
 
     @Test
@@ -107,6 +151,28 @@ class OfflineOsmDataTest {
         assertEquals(30, offline.ways[1].forwardLimitKmh)
         assertEquals(30, offline.ways[1].backwardLimitKmh)
         assertEquals(1, offline.cameras.size)
+    }
+
+    @Test
+    fun storedZoneKeepsRedLightCameraTypeForMatching() {
+        val response = OsmRoadResponse(
+            cameras = listOf(
+                SpeedCamera(
+                    id = 77L,
+                    latitude = 40.00225,
+                    longitude = -3.7,
+                    name = "Cámara de semáforo",
+                    speedLimitKmh = 50,
+                    type = SpeedCameraType.RED_LIGHT,
+                ),
+            ),
+        )
+        val stored = OfflineOsmData.fromOsmResponse(response)
+
+        assertEquals(SpeedCameraType.RED_LIGHT, stored.cameras.single().type)
+        val result = OsmRoadData.apply(route(), stored.toOsmRoadResponse())
+        assertEquals(1, result.speedCameras.size)
+        assertEquals(SpeedCameraType.RED_LIGHT, result.speedCameras.single().type)
     }
 
     @Test
