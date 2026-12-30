@@ -145,9 +145,13 @@ import java.util.Locale
 import com.nvgps.app.ui.theme.RetroMuted
 import com.nvgps.app.ui.theme.RetroNavy
 import com.nvgps.app.ui.theme.RetroOnAccent
+import com.nvgps.app.ui.theme.RetroPlum
+import com.nvgps.app.ui.theme.RetroRose
+import com.nvgps.app.ui.theme.RetroSky
 import com.nvgps.app.ui.theme.RetroSoft
 import com.nvgps.app.ui.theme.OverlayTextShadow
 import com.nvgps.app.ui.theme.RetroTeal
+import com.nvgps.app.ui.theme.RetroTealSoft
 import com.nvgps.app.ui.theme.ShadowedIcon
 import com.nvgps.app.ui.theme.plainClickable
 import com.nvgps.app.ui.theme.pressSink
@@ -170,7 +174,7 @@ private const val MAX_ROUTE_POINTS = 2500
 
 private val BrandBlue = RetroTeal
 private val BrandAccent = RetroCoral
-private val SoftBlue = RetroSoft
+private val SoftBlue = RetroTealSoft
 private val TextPrimary = RetroInk
 private val TextSecondary = RetroMuted
 private val Navy = RetroNavy
@@ -225,6 +229,9 @@ fun NvGpsApp(
     var overspeedVoice by remember { mutableStateOf(settingsStore.overspeedVoice) }
     var showCompass by remember { mutableStateOf(settingsStore.showCompass) }
     var showScale by remember { mutableStateOf(settingsStore.showScale) }
+    var startView by remember { mutableStateOf(settingsStore.startView) }
+    var showStreetNames by remember { mutableStateOf(settingsStore.showStreetNames) }
+    var showPlaceNames by remember { mutableStateOf(settingsStore.showPlaceNames) }
     val isOnline = rememberIsOnline()
     var offlineZones by remember { mutableStateOf(offlineStore.loadZones()) }
     var forceOffline by remember {
@@ -257,7 +264,7 @@ fun NvGpsApp(
     var mapReady by remember { mutableStateOf(false) }
     var mapError by remember { mutableStateOf<String?>(null) }
     var reloadKey by remember { mutableIntStateOf(0) }
-    var is3D by remember { mutableStateOf(true) }
+    var is3D by remember { mutableStateOf(settingsStore.startView != AppSettings.START_VIEW_2D) }
     var isFollowing by remember { mutableStateOf(true) }
     var mapCenter by remember { mutableStateOf<LatLng?>(null) }
     var mapBearing by remember { mutableStateOf(0f) }
@@ -1174,7 +1181,7 @@ fun NvGpsApp(
         mapError = null
         mapReady = false
         webView = null
-        is3D = true
+        is3D = settingsStore.startView != AppSettings.START_VIEW_2D
         isFollowing = true
         searchOpen = false
         searchQuery = ""
@@ -1468,6 +1475,25 @@ fun NvGpsApp(
         }
     }
 
+    LaunchedEffect(showStreetNames, showPlaceNames, mapReady, webView) {
+        if (mapReady && mapError == null) {
+            webView?.evaluateJavascript(
+                "window.NvGps && (window.NvGps.setStreetNames($showStreetNames), " +
+                    "window.NvGps.setPlaceNames($showPlaceNames));",
+                null,
+            )
+        }
+    }
+
+    LaunchedEffect(is3D, mapReady, webView) {
+        if (mapReady && mapError == null) {
+            webView?.evaluateJavascript(
+                "window.NvGps && window.NvGps.set3D($is3D);",
+                null,
+            )
+        }
+    }
+
     val downloadOutcome = OfflineDownloadManager.outcome
     LaunchedEffect(downloadOutcome?.id) {
         val outcome = downloadOutcome ?: return@LaunchedEffect
@@ -1644,21 +1670,25 @@ fun NvGpsApp(
                                 icon = painterResource(R.drawable.ic_search),
                                 contentDescription = stringResource(R.string.cd_search),
                                 onClick = openSearch,
+                                tint = RetroTeal,
                             )
                             MapControlButton(
                                 icon = painterResource(R.drawable.ic_favorite),
                                 contentDescription = stringResource(R.string.cd_favorites),
                                 onClick = showFavorites,
+                                tint = RetroRose,
                             )
                             MapControlButton(
                                 icon = painterResource(R.drawable.ic_settings),
                                 contentDescription = stringResource(R.string.cd_settings),
                                 onClick = showSettings,
+                                tint = RetroPlum,
                             )
                             MapControlButton(
                                 icon = painterResource(R.drawable.ic_language),
                                 contentDescription = stringResource(R.string.cd_language),
                                 onClick = showLanguage,
+                                tint = RetroSky,
                             )
                         }
                     }
@@ -1888,6 +1918,21 @@ fun NvGpsApp(
                     onShowScaleChange = { enabled ->
                         showScale = enabled
                         settingsStore.showScale = enabled
+                    },
+                    startView = startView,
+                    onStartViewChange = { mode ->
+                        startView = AppSettings.normalizeStartView(mode)
+                        settingsStore.startView = startView
+                    },
+                    showStreetNames = showStreetNames,
+                    onShowStreetNamesChange = { enabled ->
+                        showStreetNames = enabled
+                        settingsStore.showStreetNames = enabled
+                    },
+                    showPlaceNames = showPlaceNames,
+                    onShowPlaceNamesChange = { enabled ->
+                        showPlaceNames = enabled
+                        settingsStore.showPlaceNames = enabled
                     },
                     poiCategories = poiCategories,
                     onPoiCategoryChange = { key, enabled ->
@@ -2158,6 +2203,7 @@ fun NvGpsApp(
                                 )
                             },
                             size = 48.dp,
+                            tint = RetroTeal,
                         )
                         MapControlButton(
                             icon = painterResource(R.drawable.ic_zoom_out),
@@ -2169,6 +2215,7 @@ fun NvGpsApp(
                                 )
                             },
                             size = 48.dp,
+                            tint = RetroCoral,
                         )
                     }
                     ModeButton(is3D = is3D, onClick = toggle3D)
@@ -2177,7 +2224,7 @@ fun NvGpsApp(
                         contentDescription = stringResource(R.string.cd_recenter),
                         onClick = recenter,
                         size = 56.dp,
-                        filled = isFollowing,
+                        tint = RetroSky,
                     )
                 }
             }
@@ -2351,23 +2398,29 @@ private fun MapControlButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     size: Dp = 48.dp,
-    filled: Boolean = false,
+    tint: Color = BrandBlue,
     iconRotation: Float = 0f,
 ) {
-    Box(
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(14.dp),
+        color = tint,
+        shadowElevation = 6.dp,
+        contentColor = RetroOnAccent,
         modifier = modifier
             .size(size)
-            .pressSink()
-            .plainClickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
+            .pressSink(),
     ) {
-        ShadowedIcon(
-            painter = icon,
-            contentDescription = contentDescription,
-            tint = if (filled) BrandBlue else TextPrimary,
-            rotationZ = iconRotation,
-            modifier = Modifier.size(if (size > 50.dp) 28.dp else 25.dp),
-        )
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                painter = icon,
+                contentDescription = contentDescription,
+                tint = RetroOnAccent,
+                modifier = Modifier
+                    .size(if (size > 50.dp) 27.dp else 23.dp)
+                    .graphicsLayer { rotationZ = iconRotation },
+            )
+        }
     }
 }
 
@@ -2379,21 +2432,28 @@ private fun OverlayControlButton(
     modifier: Modifier = Modifier,
     size: Dp = 52.dp,
     rotation: Float = 0f,
+    tint: Color = BrandBlue,
 ) {
-    Box(
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = tint,
+        shadowElevation = 6.dp,
+        contentColor = RetroOnAccent,
         modifier = modifier
             .size(size)
-            .pressSink()
-            .plainClickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
+            .pressSink(),
     ) {
-        ShadowedIcon(
-            painter = icon,
-            contentDescription = contentDescription,
-            tint = TextPrimary,
-            rotationZ = rotation,
-            modifier = Modifier.size(if (size > 54.dp) 30.dp else 28.dp),
-        )
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                painter = icon,
+                contentDescription = contentDescription,
+                tint = RetroOnAccent,
+                modifier = Modifier
+                    .size(if (size > 54.dp) 28.dp else 26.dp)
+                    .graphicsLayer { rotationZ = rotation },
+            )
+        }
     }
 }
 
@@ -2402,32 +2462,38 @@ private fun ModeButton(
     is3D: Boolean,
     onClick: () -> Unit,
 ) {
-    Row(
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(14.dp),
+        color = if (is3D) RetroPlum else RetroSky,
+        shadowElevation = 6.dp,
+        contentColor = RetroOnAccent,
         modifier = Modifier
             .height(46.dp)
-            .pressSink()
-            .plainClickable(onClick = onClick)
-            .padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .pressSink(),
     ) {
-        ShadowedIcon(
-            painter = painterResource(if (is3D) R.drawable.ic_terrain else R.drawable.ic_map),
-            contentDescription = stringResource(
-                if (is3D) R.string.cd_toggle_3d else R.string.cd_toggle_2d,
-            ),
-            tint = TextPrimary,
-            modifier = Modifier.size(24.dp),
-        )
-        Spacer(Modifier.width(7.dp))
-        Text(
-            text = stringResource(if (is3D) R.string.mode_3d else R.string.mode_2d),
-            color = TextPrimary,
-            style = TextStyle(
-                shadow = OverlayTextShadow,
-                fontWeight = FontWeight.Bold,
-                fontSize = 15.sp,
-            ),
-        )
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                painter = painterResource(if (is3D) R.drawable.ic_terrain else R.drawable.ic_map),
+                contentDescription = stringResource(
+                    if (is3D) R.string.cd_toggle_3d else R.string.cd_toggle_2d,
+                ),
+                tint = RetroOnAccent,
+                modifier = Modifier.size(22.dp),
+            )
+            Spacer(Modifier.width(7.dp))
+            Text(
+                text = stringResource(if (is3D) R.string.mode_3d else R.string.mode_2d),
+                color = RetroOnAccent,
+                style = TextStyle(
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp,
+                ),
+            )
+        }
     }
 }
 

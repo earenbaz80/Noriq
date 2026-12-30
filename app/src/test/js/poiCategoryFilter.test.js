@@ -47,6 +47,20 @@ const ORIGINAL_LAYERS = [
         'source-layer': 'place',
         paint: { 'text-color': '#333' },
     },
+    {
+        id: 'road_label',
+        type: 'symbol',
+        'source-layer': 'transportation_name',
+        layout: { visibility: 'visible' },
+        paint: { 'text-color': '#444' },
+    },
+    {
+        id: 'water_label',
+        type: 'symbol',
+        'source-layer': 'water_name',
+        layout: { visibility: 'visible' },
+        paint: { 'text-color': '#356' },
+    },
 ];
 
 let MockMap;
@@ -368,6 +382,32 @@ describe('POI category filter with day and night themes', () => {
         window.NvGps.setPoiCategories(ALL_CATEGORIES);
         expect(map.getLayer('poi_r20').filter).toEqual(['!=', ['get', 'class'], 'railway']);
         expect(map.getLayer('poi_r1').filter).toBeUndefined();
+    });
+
+    test('street and place names can be hidden without affecting POIs', () => {
+        const map = MockMap.instance;
+        window.NvGps.setStreetNames(true);
+        window.NvGps.setPlaceNames(true);
+        expect(map.getLayoutProperty('road_label', 'visibility')).toBe('visible');
+        expect(map.getLayoutProperty('label_city', 'visibility')).toBe('visible');
+        expect(map.getLayoutProperty('water_label', 'visibility')).toBe('visible');
+
+        window.NvGps.setStreetNames(false);
+        expect(map.getLayoutProperty('road_label', 'visibility')).toBe('none');
+        expect(map.getLayoutProperty('label_city', 'visibility')).toBe('visible');
+        expect(map.getLayoutProperty('water_label', 'visibility')).toBe('visible');
+        expect(map.getLayoutProperty('poi_r20', 'visibility')).toBe('visible');
+
+        window.NvGps.setStreetNames(true);
+        window.NvGps.setPlaceNames(false);
+        expect(map.getLayoutProperty('road_label', 'visibility')).toBe('visible');
+        expect(map.getLayoutProperty('label_city', 'visibility')).toBe('none');
+        expect(map.getLayoutProperty('water_label', 'visibility')).toBe('none');
+        expect(map.getLayoutProperty('poi_r1', 'visibility')).toBe('visible');
+
+        window.NvGps.setPlaceNames(true);
+        expect(map.getLayoutProperty('label_city', 'visibility')).toBe('visible');
+        expect(map.getLayoutProperty('water_label', 'visibility')).toBe('visible');
     });
 
     test('scale control can be shown, hidden and changes units', () => {

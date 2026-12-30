@@ -68,16 +68,24 @@ import com.nvgps.app.navigation.RouteResult
 import com.nvgps.app.navigation.TripStats
 import com.nvgps.app.ui.theme.RetroBorder
 import com.nvgps.app.ui.theme.RetroCoral
+import com.nvgps.app.ui.theme.RetroCoralSoft
 import com.nvgps.app.ui.theme.RetroCream
 import com.nvgps.app.ui.theme.RetroError
 import com.nvgps.app.ui.theme.RetroHairline
 import com.nvgps.app.ui.theme.RetroInk
+import com.nvgps.app.ui.theme.RetroMint
+import com.nvgps.app.ui.theme.RetroMustard
 import com.nvgps.app.ui.theme.RetroMuted
 import com.nvgps.app.ui.theme.RetroNavy
 import com.nvgps.app.ui.theme.RetroOnAccent
+import com.nvgps.app.ui.theme.RetroPlum
+import com.nvgps.app.ui.theme.RetroPlumSoft
+import com.nvgps.app.ui.theme.RetroRose
 import com.nvgps.app.ui.theme.RetroSand
-import com.nvgps.app.ui.theme.RetroSoft
+import com.nvgps.app.ui.theme.RetroSky
+import com.nvgps.app.ui.theme.RetroSkySoft
 import com.nvgps.app.ui.theme.RetroTeal
+import com.nvgps.app.ui.theme.RetroTealSoft
 import com.nvgps.app.ui.theme.OverlayTextShadow
 import com.nvgps.app.ui.theme.plainClickable
 import com.nvgps.app.ui.theme.pressSink
@@ -88,7 +96,7 @@ import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
 private val UiBlue = RetroTeal
-private val UiSoftBlue = RetroSoft
+private val UiSoftBlue = RetroTealSoft
 private val UiTextPrimary = RetroInk
 private val UiTextSecondary = RetroMuted
 private val UiNavy = RetroNavy
@@ -131,7 +139,7 @@ fun SearchPill(
             Icon(
                 painter = painterResource(R.drawable.ic_search),
                 contentDescription = stringResource(R.string.cd_search),
-                tint = UiTextSecondary,
+                tint = RetroTeal,
                 modifier = Modifier.size(22.dp),
             )
             Spacer(Modifier.width(10.dp))
@@ -199,7 +207,7 @@ fun SearchPanel(
                     Icon(
                         painter = painterResource(R.drawable.ic_search),
                         contentDescription = null,
-                        tint = UiTextSecondary,
+                        tint = RetroTeal,
                         modifier = Modifier.size(21.dp),
                     )
                 },
@@ -223,7 +231,7 @@ fun SearchPanel(
                                         if (voiceListening) R.string.search_voice_listening
                                         else R.string.search_voice,
                                     ),
-                                    tint = if (voiceListening) RetroCoral else UiTextSecondary,
+                                    tint = if (voiceListening) RetroCoral else RetroPlum,
                                     modifier = Modifier.size(21.dp),
                                 )
                             }
@@ -452,7 +460,7 @@ private fun PlaceRow(
                     contentDescription = stringResource(
                         if (isFavorite) R.string.favorites_remove else R.string.favorites_add,
                     ),
-                    tint = if (isFavorite) UiBlue else UiTextSecondary,
+                    tint = if (isFavorite) RetroRose else UiTextSecondary,
                     modifier = Modifier.size(20.dp),
                 )
             }
@@ -530,13 +538,13 @@ fun RouteErrorCard(
                     modifier = Modifier
                         .size(42.dp)
                         .clip(RoundedCornerShape(0.dp))
-                        .background(UiSoftBlue),
+                        .background(RetroCoralSoft),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         painter = painterResource(R.drawable.ic_location_pin),
                         contentDescription = null,
-                        tint = UiBlue,
+                        tint = RetroCoral,
                         modifier = Modifier.size(22.dp),
                     )
                 }
@@ -621,13 +629,13 @@ fun RouteSummaryCard(
                     modifier = Modifier
                         .size(42.dp)
                         .clip(RoundedCornerShape(0.dp))
-                        .background(UiSoftBlue),
+                        .background(RetroCoralSoft),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         painter = painterResource(R.drawable.ic_location_pin),
                         contentDescription = null,
-                        tint = UiBlue,
+                        tint = RetroCoral,
                         modifier = Modifier.size(22.dp),
                     )
                 }
@@ -663,9 +671,9 @@ fun RouteSummaryCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                InfoChip(formatDuration(route.durationSeconds))
-                InfoChip(formatDistanceMeters(route.distanceMeters))
-                InfoChip(stringResource(R.string.route_eta, eta))
+                InfoChip(formatDuration(route.durationSeconds), RetroTeal, RetroTealSoft)
+                InfoChip(formatDistanceMeters(route.distanceMeters), RetroSky, RetroSkySoft)
+                InfoChip(stringResource(R.string.route_eta, eta), RetroPlum, RetroPlumSoft)
             }
             if (route.speedCameras.isNotEmpty()) {
                 Spacer(Modifier.height(6.dp))
@@ -800,15 +808,15 @@ fun RouteSummaryCard(
 }
 
 @Composable
-private fun InfoChip(text: String) {
+private fun InfoChip(text: String, accent: Color, background: Color) {
     Surface(
         shape = RoundedCornerShape(0.dp),
-        color = UiSurfaceTint,
-        shadowElevation = 6.dp,
+        color = background,
+        shadowElevation = 4.dp,
     ) {
         Text(
             text = text,
-            color = UiTextPrimary,
+            color = accent,
             fontSize = 12.5.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
@@ -863,7 +871,7 @@ fun NavigationHud(
                     modifier = Modifier
                         .size(58.dp)
                         .clip(RoundedCornerShape(0.dp))
-                        .background(UiBlue),
+                        .background(RetroMint),
                     contentAlignment = Alignment.Center,
                 ) {
                     ManeuverIcon(
@@ -938,11 +946,11 @@ fun NavigationHud(
                                 Spacer(Modifier.width(8.dp))
                                 Surface(
                                     shape = RoundedCornerShape(0.dp),
-                                    color = UiSoftBlue,
+                                    color = RetroMustard,
                                 ) {
                                     Text(
                                         text = formatSpeedLimit(limit, metric),
-                                        color = UiTextPrimary,
+                                        color = RetroInk,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 11.5.sp,
                                         maxLines = 1,
@@ -993,7 +1001,7 @@ fun NavigationHud(
                     Spacer(Modifier.height(4.dp))
                     Text(
                         text = stringResource(R.string.nav_lane_hint, hint),
-                        color = UiBlue,
+                        color = RetroPlum,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 2,
@@ -1079,13 +1087,13 @@ fun NavigationHud(
                     Icon(
                         painter = painterResource(R.drawable.ic_navigation),
                         contentDescription = null,
-                        tint = UiBlue,
+                        tint = RetroPlum,
                         modifier = Modifier.size(18.dp),
                     )
                     Spacer(Modifier.width(7.dp))
                     Text(
                         text = stringResource(R.string.nav_back_to_route),
-                        color = UiBlue,
+                        color = RetroPlum,
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp,
                     )
@@ -1113,7 +1121,7 @@ fun TachometerOverlay(
     val speed = (if (metric) speedKmh else speedKmh / 1.609344f).roundToInt().coerceAtLeast(0)
     val speedUnit = if (metric) "km/h" else "mph"
     val overLimit = isOverspeed(speedKmh, speedLimitKmh, overspeedAlert, overspeedMarginPercent)
-    val speedColor = if (overLimit) Color(0xFFFF5252) else UiTextPrimary
+    val speedColor = if (overLimit) Color(0xFFE53935) else RetroNavy
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.Bottom,
@@ -1157,7 +1165,7 @@ fun TachometerOverlay(
                         radius = radius,
                     )
                     drawCircle(
-                        color = if (overLimit) Color.White else UiTextPrimary,
+                        color = if (overLimit) Color.White else Color(0xFFD93A3A),
                         radius = radius - 2.dp.toPx(),
                         style = Stroke(width = 3.5.dp.toPx()),
                     )
@@ -1178,24 +1186,32 @@ fun OverlayTextButton(
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    containerColor: Color = RetroPlum,
 ) {
-    Row(
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(14.dp),
+        color = containerColor,
+        shadowElevation = 6.dp,
+        contentColor = RetroOnAccent,
         modifier = modifier
             .height(44.dp)
-            .pressSink()
-            .plainClickable(onClick = onClick)
-            .padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .pressSink(),
     ) {
-        Text(
-            text = label,
-            color = UiTextPrimary,
-            style = MaterialTheme.typography.labelLarge.copy(
-                shadow = OverlayTextShadow,
-                fontWeight = FontWeight.Bold,
-                fontSize = 15.sp,
-            ),
-        )
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            Text(
+                text = label,
+                color = RetroOnAccent,
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp,
+                ),
+            )
+        }
     }
 }
 
@@ -1208,6 +1224,7 @@ fun EndNavigationButton(
         label = stringResource(R.string.nav_finish),
         onClick = onClick,
         modifier = modifier.height(48.dp),
+        containerColor = RetroCoral,
     )
 }
 

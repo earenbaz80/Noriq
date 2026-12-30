@@ -197,6 +197,24 @@ class AppSettings(context: Context) {
             prefs.edit().putBoolean(KEY_SHOW_SCALE, value).apply()
         }
 
+    var showStreetNames: Boolean
+        get() = prefs.getBoolean(KEY_SHOW_STREET_NAMES, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_SHOW_STREET_NAMES, value).apply()
+        }
+
+    var showPlaceNames: Boolean
+        get() = prefs.getBoolean(KEY_SHOW_PLACE_NAMES, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_SHOW_PLACE_NAMES, value).apply()
+        }
+
+    var startView: String
+        get() = normalizeStartView(prefs.getString(KEY_START_VIEW, START_VIEW_3D))
+        set(value) {
+            prefs.edit().putString(KEY_START_VIEW, normalizeStartView(value)).apply()
+        }
+
     var mapOrientation: String
         get() = normalizeOrientation(prefs.getString(KEY_MAP_ORIENTATION, ORIENT_HEADING))
         set(value) {
@@ -282,6 +300,8 @@ class AppSettings(context: Context) {
             "transit",
             "leisure",
         )
+        const val START_VIEW_3D = "3d"
+        const val START_VIEW_2D = "2d"
         const val OVERSPEED_MARGIN_5 = "5"
         const val OVERSPEED_MARGIN_10 = "10"
         const val OVERSPEED_MARGIN_15 = "15"
@@ -315,6 +335,9 @@ class AppSettings(context: Context) {
         private const val KEY_OVERSPEED_VOICE = "overspeed_voice"
         private const val KEY_SHOW_COMPASS = "show_compass"
         private const val KEY_SHOW_SCALE = "show_scale"
+        private const val KEY_SHOW_STREET_NAMES = "show_street_names"
+        private const val KEY_SHOW_PLACE_NAMES = "show_place_names"
+        private const val KEY_START_VIEW = "start_view"
         private const val KEY_MAP_ORIENTATION = "map_orientation"
         private const val KEY_SHOW_ZOOM_BUTTONS = "show_zoom_buttons"
         private const val KEY_AVOID_UNPAVED = "avoid_unpaved"
@@ -349,6 +372,9 @@ class AppSettings(context: Context) {
 
         fun normalizeRouteType(mode: String?): String =
             if (mode == ROUTE_SHORTEST) ROUTE_SHORTEST else ROUTE_FASTEST
+
+        fun normalizeStartView(mode: String?): String =
+            if (mode == START_VIEW_2D) START_VIEW_2D else START_VIEW_3D
 
         fun normalizeOverspeedMargin(mode: String?): String = when (mode) {
             OVERSPEED_MARGIN_10 -> OVERSPEED_MARGIN_10

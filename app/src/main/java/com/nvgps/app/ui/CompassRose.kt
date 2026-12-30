@@ -19,6 +19,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.nvgps.app.ui.theme.RetroCoral
+import com.nvgps.app.ui.theme.RetroNavy
+import com.nvgps.app.ui.theme.RetroTeal
 import com.nvgps.app.ui.theme.plainClickable
 import com.nvgps.app.ui.theme.pressSink
 import kotlin.math.cos
@@ -49,22 +52,26 @@ fun CompassRose(
             val cx = this.size.width / 2f
             val cy = this.size.height / 2f
             val radius = this.size.minDimension / 2f
-            val dark = Color(0xFF1F1E1E)
+            val dark = RetroNavy
             val light = Color.White
             val ringRadius = radius - 2.dp.toPx()
 
-            // Anillo con sombra oscura y trazo claro para que se lea en mapa claro y oscuro.
+            // Esfera de papel con sombra, aro turquesa y aguja coral para leerse en mapa claro y oscuro.
             drawCircle(
-                color = Color.Black.copy(alpha = 0.35f),
+                color = Color.Black.copy(alpha = 0.28f),
                 radius = ringRadius,
-                center = Offset(cx, cy + 1.5.dp.toPx()),
-                style = Stroke(width = 1.6.dp.toPx()),
+                center = Offset(cx, cy + 2.dp.toPx()),
             )
             drawCircle(
-                color = light.copy(alpha = 0.9f),
+                color = Color.White.copy(alpha = 0.94f),
                 radius = ringRadius,
                 center = Offset(cx, cy),
-                style = Stroke(width = 1.4.dp.toPx()),
+            )
+            drawCircle(
+                color = RetroTeal,
+                radius = ringRadius,
+                center = Offset(cx, cy),
+                style = Stroke(width = 2.dp.toPx()),
             )
 
             fun polar(degrees: Float, distance: Float): Offset {
@@ -75,7 +82,7 @@ fun CompassRose(
                 )
             }
 
-            // Aguja: mitad norte clara y mitad sur oscura.
+            // Aguja: mitad norte coral y mitad sur índigo.
             val rotation = -rotationDegrees
             val needleLength = radius * 0.36f
             val needleWidth = radius * 0.13f
@@ -90,11 +97,11 @@ fun CompassRose(
                 lineTo(left.x, left.y)
                 close()
             }
-            drawPath(south, color = Color.White.copy(alpha = 0.75f))
+            drawPath(south, color = dark.copy(alpha = 0.92f))
             drawPath(
                 south,
-                color = dark,
-                style = Stroke(width = 1.dp.toPx()),
+                color = light,
+                style = Stroke(width = 0.8.dp.toPx()),
             )
 
             val north = Path().apply {
@@ -109,9 +116,9 @@ fun CompassRose(
                 lineTo(right.x, right.y + 1.5.dp.toPx())
                 close()
             }
-            drawPath(northShadow, color = Color.Black.copy(alpha = 0.4f))
-            drawPath(north, color = light)
-            drawPath(north, color = dark, style = Stroke(width = 1.dp.toPx()))
+            drawPath(northShadow, color = Color.Black.copy(alpha = 0.3f))
+            drawPath(north, color = RetroCoral)
+            drawPath(north, color = light, style = Stroke(width = 0.8.dp.toPx()))
 
             // Puntos cardinales.
             val labelRadius = radius * 0.70f
@@ -127,9 +134,9 @@ fun CompassRose(
                     val metrics = paint.fontMetrics
                     val baseline = point.y - (metrics.ascent + metrics.descent) / 2f
                     val shadowOffset = 1.3.dp.toPx()
-                    paint.color = Color.Black.copy(alpha = 0.6f).toArgb()
+                    paint.color = Color.White.copy(alpha = 0.85f).toArgb()
                     native.drawText(label, point.x, baseline + shadowOffset, paint)
-                    paint.color = light.toArgb()
+                    paint.color = (if (index == 0) RetroCoral else dark).toArgb()
                     native.drawText(label, point.x, baseline, paint)
                 }
             }

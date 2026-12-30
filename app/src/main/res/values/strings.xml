@@ -292,6 +292,14 @@
     <string name="settings_show_compass_body">Muestra la brújula para orientar el mapa al norte.</string>
     <string name="settings_show_scale_title">Mostrar escala</string>
     <string name="settings_show_scale_body">Muestra la barra de escala del mapa.</string>
+    <string name="settings_start_view_title">Vista inicial del mapa</string>
+    <string name="settings_start_view_body">Elige si el mapa abre en 3D o en 2D. Se aplica al abrir la app.</string>
+    <string name="start_view_3d">3D</string>
+    <string name="start_view_2d">2D</string>
+    <string name="settings_street_names_title">Nombres de calles</string>
+    <string name="settings_street_names_body">Muestra los nombres de las calles en el mapa.</string>
+    <string name="settings_place_names_title">Nombres de lugares</string>
+    <string name="settings_place_names_body">Muestra ciudades, nombres de agua y cumbres.</string>
     <string name="search_voice">Buscar por voz</string>
     <string name="search_voice_listening">Escuchando…</string>
     <string name="search_voice_unavailable">La búsqueda por voz no está disponible en este dispositivo.</string>

@@ -292,6 +292,14 @@
     <string name="settings_show_compass_body">Show the compass to point the map north.</string>
     <string name="settings_show_scale_title">Show scale</string>
     <string name="settings_show_scale_body">Show the map scale bar.</string>
+    <string name="settings_start_view_title">Starting map view</string>
+    <string name="settings_start_view_body">Choose if the map opens in 3D or 2D. Applied when the app starts.</string>
+    <string name="start_view_3d">3D</string>
+    <string name="start_view_2d">2D</string>
+    <string name="settings_street_names_title">Street names</string>
+    <string name="settings_street_names_body">Show street names on the map.</string>
+    <string name="settings_place_names_title">Place names</string>
+    <string name="settings_place_names_body">Show cities, water names and peaks.</string>
     <string name="search_voice">Search by voice</string>
     <string name="search_voice_listening">Listening…</string>
     <string name="search_voice_unavailable">Voice search is not available on this device.</string>

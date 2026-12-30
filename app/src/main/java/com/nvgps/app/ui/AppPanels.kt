@@ -26,6 +26,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
@@ -38,13 +39,23 @@ import com.nvgps.app.AppSettings
 import com.nvgps.app.R
 import com.nvgps.app.navigation.PlaceResult
 import com.nvgps.app.ui.theme.RetroBorder
+import com.nvgps.app.ui.theme.RetroCoral
 import com.nvgps.app.ui.theme.RetroCream
 import com.nvgps.app.ui.theme.RetroHairline
 import com.nvgps.app.ui.theme.RetroInk
+import com.nvgps.app.ui.theme.RetroMint
+import com.nvgps.app.ui.theme.RetroMustard
 import com.nvgps.app.ui.theme.RetroMuted
 import com.nvgps.app.ui.theme.RetroOnAccent
+import com.nvgps.app.ui.theme.RetroPlum
+import com.nvgps.app.ui.theme.RetroPlumSoft
+import com.nvgps.app.ui.theme.RetroRose
+import com.nvgps.app.ui.theme.RetroRoseSoft
+import com.nvgps.app.ui.theme.RetroSky
+import com.nvgps.app.ui.theme.RetroSkySoft
 import com.nvgps.app.ui.theme.RetroSoft
 import com.nvgps.app.ui.theme.RetroTeal
+import com.nvgps.app.ui.theme.RetroTealSoft
 import com.nvgps.app.ui.theme.plainClickable
 import com.nvgps.app.ui.theme.pressSink
 
@@ -56,6 +67,8 @@ private fun PanelHeader(
     icon: Painter,
     title: String,
     onClose: () -> Unit,
+    accent: Color = RetroTeal,
+    accentSoft: Color = RetroTealSoft,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -64,13 +77,13 @@ private fun PanelHeader(
         Box(
             modifier = Modifier
                 .size(40.dp)
-                .background(RetroSoft),
+                .background(accentSoft),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 painter = icon,
                 contentDescription = null,
-                tint = RetroTeal,
+                tint = accent,
                 modifier = Modifier.size(22.dp),
             )
         }
@@ -117,6 +130,8 @@ fun FavoritesPanel(
                 icon = painterResource(R.drawable.ic_favorite),
                 title = stringResource(R.string.favorites_title),
                 onClose = onClose,
+                accent = RetroRose,
+                accentSoft = RetroRoseSoft,
             )
             Spacer(Modifier.height(10.dp))
             if (favorites.isEmpty()) {
@@ -146,13 +161,13 @@ fun FavoritesPanel(
                             Box(
                                 modifier = Modifier
                                     .size(36.dp)
-                                    .background(RetroSoft),
+                                    .background(RetroRoseSoft),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(
                                     painter = painterResource(R.drawable.ic_location_pin),
                                     contentDescription = null,
-                                    tint = RetroTeal,
+                                    tint = RetroRose,
                                     modifier = Modifier.size(19.dp),
                                 )
                             }
@@ -185,7 +200,7 @@ fun FavoritesPanel(
                                 Icon(
                                     painter = painterResource(R.drawable.ic_favorite_border),
                                     contentDescription = stringResource(R.string.favorites_remove),
-                                    tint = RetroMuted,
+                                    tint = RetroRose,
                                     modifier = Modifier.size(20.dp),
                                 )
                             }
@@ -220,7 +235,7 @@ private fun LanguageOptions(
             Surface(
                 onClick = { onLanguageSelect(code) },
                 shape = PanelShape,
-                color = if (selected) RetroTeal else RetroSoft,
+                color = if (selected) RetroSky else RetroSoft,
                 contentColor = if (selected) RetroOnAccent else RetroInk,
                 shadowElevation = 4.dp,
                 modifier = Modifier
@@ -256,14 +271,25 @@ private fun LanguageOptions(
 }
 
 @Composable
-private fun SettingsSectionTitle(title: String) {
-    Text(
-        text = title,
-        color = RetroInk,
-        fontSize = 14.sp,
-        fontWeight = FontWeight.Bold,
+private fun SettingsSectionTitle(title: String, accent: Color = RetroTeal) {
+    Row(
         modifier = Modifier.padding(top = 14.dp, bottom = 6.dp),
-    )
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .width(4.dp)
+                .height(16.dp)
+                .background(accent),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = title,
+            color = RetroInk,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold,
+        )
+    }
 }
 
 @Composable
@@ -399,6 +425,12 @@ fun SettingsPanel(
     onShowCompassChange: (Boolean) -> Unit,
     showScale: Boolean,
     onShowScaleChange: (Boolean) -> Unit,
+    startView: String,
+    onStartViewChange: (String) -> Unit,
+    showStreetNames: Boolean,
+    onShowStreetNamesChange: (Boolean) -> Unit,
+    showPlaceNames: Boolean,
+    onShowPlaceNamesChange: (Boolean) -> Unit,
     showPois: Boolean,
     onShowPoisChange: (Boolean) -> Unit,
     poiCategories: Set<String>,
@@ -465,9 +497,11 @@ fun SettingsPanel(
                 icon = painterResource(R.drawable.ic_settings),
                 title = stringResource(R.string.settings_title),
                 onClose = onClose,
+                accent = RetroPlum,
+                accentSoft = RetroPlumSoft,
             )
 
-            SettingsSectionTitle(stringResource(R.string.settings_section_vehicle))
+            SettingsSectionTitle(stringResource(R.string.settings_section_vehicle), accent = RetroSky)
             OptionHeading(
                 title = stringResource(R.string.settings_profile_title),
                 body = stringResource(R.string.settings_profile_body),
@@ -484,7 +518,7 @@ fun SettingsPanel(
                 columns = 2,
             )
 
-            SettingsSectionTitle(stringResource(R.string.settings_section_navigation))
+            SettingsSectionTitle(stringResource(R.string.settings_section_navigation), accent = RetroTeal)
             SettingSwitchRow(
                 title = stringResource(R.string.settings_voice_title),
                 body = stringResource(R.string.settings_voice_body),
@@ -547,7 +581,7 @@ fun SettingsPanel(
                 onCheckedChange = onOverspeedVoiceChange,
             )
 
-            SettingsSectionTitle(stringResource(R.string.settings_section_map))
+            SettingsSectionTitle(stringResource(R.string.settings_section_map), accent = RetroCoral)
             OptionHeading(
                 title = stringResource(R.string.settings_theme_title),
                 body = stringResource(R.string.settings_theme_body),
@@ -572,6 +606,18 @@ fun SettingsPanel(
                 ),
                 selectedValue = AppSettings.normalizeOrientation(mapOrientation),
                 onSelect = onMapOrientationChange,
+            )
+            OptionHeading(
+                title = stringResource(R.string.settings_start_view_title),
+                body = stringResource(R.string.settings_start_view_body),
+            )
+            OptionButtons(
+                options = listOf(
+                    AppSettings.START_VIEW_3D to stringResource(R.string.start_view_3d),
+                    AppSettings.START_VIEW_2D to stringResource(R.string.start_view_2d),
+                ),
+                selectedValue = AppSettings.normalizeStartView(startView),
+                onSelect = onStartViewChange,
             )
             OptionHeading(
                 title = stringResource(R.string.settings_marker_title),
@@ -649,6 +695,18 @@ fun SettingsPanel(
                 }
             }
             SettingSwitchRow(
+                title = stringResource(R.string.settings_street_names_title),
+                body = stringResource(R.string.settings_street_names_body),
+                checked = showStreetNames,
+                onCheckedChange = onShowStreetNamesChange,
+            )
+            SettingSwitchRow(
+                title = stringResource(R.string.settings_place_names_title),
+                body = stringResource(R.string.settings_place_names_body),
+                checked = showPlaceNames,
+                onCheckedChange = onShowPlaceNamesChange,
+            )
+            SettingSwitchRow(
                 title = stringResource(R.string.settings_housenumbers_title),
                 body = stringResource(R.string.settings_housenumbers_body),
                 checked = showHouseNumbers,
@@ -673,7 +731,7 @@ fun SettingsPanel(
                 onCheckedChange = onShowTrafficSignalsChange,
             )
 
-            SettingsSectionTitle(stringResource(R.string.settings_section_route))
+            SettingsSectionTitle(stringResource(R.string.settings_section_route), accent = RetroPlum)
             Text(
                 text = stringResource(R.string.settings_route_note),
                 color = RetroMuted,
@@ -719,7 +777,7 @@ fun SettingsPanel(
                 onCheckedChange = onAvoidTunnelsChange,
             )
 
-            SettingsSectionTitle(stringResource(R.string.settings_section_units))
+            SettingsSectionTitle(stringResource(R.string.settings_section_units), accent = RetroMustard)
             OptionHeading(
                 title = stringResource(R.string.settings_units_title),
                 body = stringResource(R.string.settings_units_body),
@@ -740,7 +798,7 @@ fun SettingsPanel(
                 onCheckedChange = onTimeFormat24hChange,
             )
 
-            SettingsSectionTitle(stringResource(R.string.settings_section_video))
+            SettingsSectionTitle(stringResource(R.string.settings_section_video), accent = RetroRose)
             SettingSwitchRow(
                 title = stringResource(R.string.settings_dashcam_title),
                 body = stringResource(R.string.settings_dashcam_body),
@@ -748,7 +806,7 @@ fun SettingsPanel(
                 onCheckedChange = onDashcamChange,
             )
 
-            SettingsSectionTitle(stringResource(R.string.offline_title))
+            SettingsSectionTitle(stringResource(R.string.offline_title), accent = RetroMint)
             Surface(
                 shape = PanelShape,
                 color = RetroSoft,
@@ -765,7 +823,7 @@ fun SettingsPanel(
                     Box(
                         modifier = Modifier
                             .size(34.dp)
-                            .background(RetroInk),
+                            .background(RetroTeal),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
@@ -946,6 +1004,8 @@ fun LanguagePanel(
                 icon = painterResource(R.drawable.ic_language),
                 title = stringResource(R.string.language_title),
                 onClose = onClose,
+                accent = RetroSky,
+                accentSoft = RetroSkySoft,
             )
             Spacer(Modifier.height(12.dp))
             LanguageOptions(

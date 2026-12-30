@@ -123,6 +123,9 @@
     var scaleUnit = 'metric';
     var scaleControl = null;
     var showHouseNumbersEnabled = false;
+    var showStreetNamesEnabled = true;
+    var showPlaceNamesEnabled = true;
+    var placeLabelSourceLayers = { place: true, water_name: true, mountain_peak: true, aerodrome_label: true };
     var showRadarsOnMapEnabled = true;
     var showSpeedLimitsOnMapEnabled = true;
     var showTrafficSignalsEnabled = true;
@@ -941,7 +944,7 @@
                     source: ROUTE_SOURCE,
                     layout: { 'line-cap': 'round', 'line-join': 'round' },
                     paint: {
-                        'line-color': '#2B2B2A',
+                        'line-color': '#0F8B8D',
                         'line-opacity': 0.95,
                         'line-width': [
                             'interpolate',
@@ -1364,6 +1367,7 @@
     function updateWorldLabelVisibility() {
         var show =
             offlineMode &&
+            showPlaceNamesEnabled &&
             !!map &&
             isReady &&
             map.getZoom() < WORLD_LABEL_MAX_ZOOM &&
@@ -2148,6 +2152,39 @@
         }
     }
 
+    function applyLabelVisibility() {
+        if (!map || !isReady) return;
+        var layers = (map.getStyle() && map.getStyle().layers) || [];
+        for (var i = 0; i < layers.length; i++) {
+            var layer = layers[i];
+            if (layer.type !== 'symbol') continue;
+            var sourceLayer = layer['source-layer'] || '';
+            var visible = null;
+            if (sourceLayer === 'transportation_name') {
+                visible = showStreetNamesEnabled;
+            } else if (placeLabelSourceLayers.hasOwnProperty(sourceLayer)) {
+                visible = showPlaceNamesEnabled;
+            }
+            if (visible === null) continue;
+            try {
+                map.setLayoutProperty(layer.id, 'visibility', visible ? 'visible' : 'none');
+            } catch (error) {
+                console.warn('No se pudo cambiar la visibilidad de ' + layer.id, error);
+            }
+        }
+        updateWorldLabelVisibility();
+    }
+
+    function setStreetNames(enabled) {
+        showStreetNamesEnabled = !!enabled;
+        applyLabelVisibility();
+    }
+
+    function setPlaceNames(enabled) {
+        showPlaceNamesEnabled = !!enabled;
+        applyLabelVisibility();
+    }
+
     function applyHouseNumberVisibility() {
         if (!map || !isReady) return;
         ensureHouseNumberLayer();
@@ -2329,6 +2366,7 @@
         applyPoiVisibility();
         applyPoiCategoryFilter();
         applyHouseNumberVisibility();
+        applyLabelVisibility();
         ensureSignalLayers();
         renderRouteExtras();
         var styleLayers = (map.getStyle() && map.getStyle().layers) || [];
@@ -2359,6 +2397,8 @@
         zoomOut: zoomOut,
         setScale: setScale,
         setHouseNumbers: setHouseNumbers,
+        setStreetNames: setStreetNames,
+        setPlaceNames: setPlaceNames,
         setRadarMarkersVisible: setRadarMarkersVisible,
         setSpeedLimitMarkersVisible: setSpeedLimitMarkersVisible,
         setTrafficSignalsVisible: setTrafficSignalsVisible,

@@ -142,31 +142,9 @@ object NavigationApi {
         toLongitude: Double,
         options: RouteOptions,
     ): RouteResult {
-        val payload = JSONObject().apply {
-            put(
-                "locations",
-                JSONArray()
-                    .put(JSONObject().put("lat", fromLatitude).put("lon", fromLongitude))
-                    .put(JSONObject().put("lat", toLatitude).put("lon", toLongitude)),
-            )
-            val costing = options.profile.costing
-            put("costing", costing)
-            put("language", "es-ES")
-            put("units", "kilometers")
-            val costingOptions = JSONObject()
-            // Las opciones de evitación solo aplican a perfiles motorizados.
-            if (options.profile.motorized) {
-                if (options.avoidTolls) costingOptions.put("use_tolls", 0.0)
-                if (options.avoidHighways) costingOptions.put("use_highways", 0.0)
-                if (options.avoidFerries) costingOptions.put("use_ferry", 0.0)
-                if (options.avoidUnpaved) costingOptions.put("use_tracks", 0.0)
-                if (options.avoidTunnels) costingOptions.put("tunnel_penalty", 3600)
-            }
-            if (options.shortest) costingOptions.put("shortest", true)
-            if (costingOptions.length() > 0) {
-                put("costing_options", JSONObject().put(costing, costingOptions))
-            }
-        }.toString()
+        val payload = buildRouteRequestBody(
+            fromLatitude, fromLongitude, toLatitude, toLongitude, options,
+        )
 
         val connection = openConnection(URL(VALHALLA_ROUTE_URL)).apply {
             requestMethod = "POST"
@@ -349,4 +327,49 @@ object NavigationApi {
         }
         return points
     }
+}
+
+/** Cuerpo JSON de la petición a Valhalla. No usa APIs de Android para probarlo en JVM. */
+internal fun buildRouteRequestBody(
+    fromLatitude: Double,
+    fromLongitude: Double,
+    toLatitude: Double,
+    toLongitude: Double,
+    options: RouteOptions,
+): String {
+    val costing = options.profile.costing
+    val costingOptions = LinkedHashMap<String, Any?>()
+    // Las opciones de evitación solo aplican a perfiles motorizados.
+    if (options.profile.motorized) {
+        if (options.avoidTolls) costingOptions["use_tolls"] = 0.0
+        if (options.avoidHighways) costingOptions["use_highways"] = 0.0
+        if (options.avoidFerries) costingOptions["use_ferry"] = 0.0
+        if (options.avoidUnpaved) costingOptions["use_tracks"] = 0.0
+        if (options.avoidTunnels) costingOptions["tunnel_penalty"] = 3600
+    }
+    if (options.shortest) costingOptions["shortest"] = true
+
+    val request = LinkedHashMap<String, Any?>()
+    request["locations"] = listOf(
+        mapOf("lat" to fromLatitude, "lon" to fromLongitude),
+        mapOf("lat" to toLatitude, "lon" to toLongitude),
+    )
+    request["costing"] = costing
+    request["language"] = "es-ES"
+    request["units"] = "kilometers"
+    if (costingOptions.isNotEmpty()) {
+        request["costing_options"] = mapOf(costing to costingOptions)
+    }
+    return toJson(request)
+}
+
+private fun toJson(value: Any?): String = when (value) {
+    null -> "null"
+    is Boolean, is Number -> value.toString()
+    is String -> "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+    is Map<*, *> -> value.entries.joinToString(",", "{", "}") { (key, item) ->
+        toJson(key.toString()) + ":" + toJson(item)
+    }
+    is Iterable<*> -> value.joinToString(",", "[", "]") { toJson(it) }
+    else -> toJson(value.toString())
 }
