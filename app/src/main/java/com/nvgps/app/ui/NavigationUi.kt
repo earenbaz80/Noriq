@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -478,7 +479,9 @@ fun RouteLoadingCard(
         shape = RoundedCornerShape(0.dp),
         color = RetroCream.copy(alpha = 0.97f),
         shadowElevation = 10.dp,
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .widthIn(max = RoutePanelMaxWidth)
+            .fillMaxWidth(),
     ) {
         Row(
             modifier = Modifier.padding(start = 16.dp, end = 6.dp, top = 14.dp, bottom = 14.dp),
@@ -530,7 +533,9 @@ fun RouteErrorCard(
         shape = RoundedCornerShape(0.dp),
         color = RetroCream.copy(alpha = 0.97f),
         shadowElevation = 10.dp,
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .widthIn(max = RoutePanelMaxWidth)
+            .fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -617,12 +622,17 @@ fun RouteSummaryCard(
     modifier: Modifier = Modifier,
 ) {
     val eta = remember(route, use24h) { formatEta(route.durationSeconds, use24h) }
-    Surface(
-        shape = RoundedCornerShape(0.dp),
-        color = RetroCream.copy(alpha = 0.97f),
-        shadowElevation = 10.dp,
-        modifier = modifier.fillMaxWidth(),
-    ) {
+    AdaptivePanelWidth(
+        maxPanelWidth = RoutePanelMaxWidth,
+        wideAt = 560.dp,
+        modifier = modifier,
+    ) { wide ->
+        Surface(
+            shape = RoundedCornerShape(0.dp),
+            color = RetroCream.copy(alpha = 0.97f),
+            shadowElevation = 10.dp,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
@@ -667,143 +677,210 @@ fun RouteSummaryCard(
                 }
             }
             Spacer(Modifier.height(12.dp))
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                InfoChip(formatDuration(route.durationSeconds), RetroTeal, RetroTealSoft)
-                InfoChip(formatDistanceMeters(route.distanceMeters), RetroSky, RetroSkySoft)
-                InfoChip(stringResource(R.string.route_eta, eta), RetroPlum, RetroPlumSoft)
-            }
-            if (route.speedCameras.isNotEmpty()) {
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = stringResource(R.string.route_radars, route.speedCameras.size),
-                    color = RetroCoral,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
+            if (wide) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    RouteMeta(
+                        route = route,
+                        country = country,
+                        eta = eta,
+                        onExportGpx = onExportGpx,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Column(
+                        modifier = Modifier.width(208.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        RouteStartButton(
+                            onStart = onStart,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        RouteCancelButton(
+                            onCancel = onCancel,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+            } else {
+                RouteMeta(
+                    route = route,
+                    country = country,
+                    eta = eta,
+                    onExportGpx = onExportGpx,
+                    modifier = Modifier.fillMaxWidth(),
                 )
-            }
-            if (country != null || onExportGpx != null) {
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(10.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (country != null) {
-                        val extraParts = buildList {
-                            country.alcoholLabel()?.let { value ->
-                                add(stringResource(R.string.route_country_alcohol, value))
-                            }
-                            country.timeZone?.let { zone ->
-                                val extraZones = country.extraTimeZoneCount
-                                add(
-                                    when {
-                                        extraZones > 0 && country.daylightSaving -> stringResource(
-                                            R.string.route_country_timezone_many_dst,
-                                            zone,
-                                            extraZones,
-                                        )
-                                        extraZones > 0 -> stringResource(
-                                            R.string.route_country_timezone_many,
-                                            zone,
-                                            extraZones,
-                                        )
-                                        country.daylightSaving -> stringResource(
-                                            R.string.route_country_timezone_dst,
-                                            zone,
-                                        )
-                                        else -> stringResource(R.string.route_country_timezone, zone)
-                                    },
-                                )
-                            }
-                            country.phonePrefix?.let { prefix ->
-                                add(stringResource(R.string.route_country_prefix, prefix))
-                            }
+                    RouteStartButton(
+                        onStart = onStart,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    RouteCancelButton(onCancel = onCancel)
+                }
+            }
+        }
+        }
+    }
+}
+
+@Composable
+private fun RouteMeta(
+    route: RouteResult,
+    country: CountryRules?,
+    eta: String,
+    onExportGpx: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier = modifier) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            InfoChip(formatDuration(route.durationSeconds), RetroTeal, RetroTealSoft)
+            InfoChip(formatDistanceMeters(route.distanceMeters), RetroSky, RetroSkySoft)
+            InfoChip(stringResource(R.string.route_eta, eta), RetroPlum, RetroPlumSoft)
+        }
+        if (route.speedCameras.isNotEmpty()) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = stringResource(R.string.route_radars, route.speedCameras.size),
+                color = RetroCoral,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+        if (country != null || onExportGpx != null) {
+            Spacer(Modifier.height(6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (country != null) {
+                    val extraParts = buildList {
+                        country.alcoholLabel()?.let { value ->
+                            add(stringResource(R.string.route_country_alcohol, value))
                         }
-                        Column(modifier = Modifier.weight(1f)) {
+                        country.timeZone?.let { zone ->
+                            val extraZones = country.extraTimeZoneCount
+                            add(
+                                when {
+                                    extraZones > 0 && country.daylightSaving -> stringResource(
+                                        R.string.route_country_timezone_many_dst,
+                                        zone,
+                                        extraZones,
+                                    )
+                                    extraZones > 0 -> stringResource(
+                                        R.string.route_country_timezone_many,
+                                        zone,
+                                        extraZones,
+                                    )
+                                    country.daylightSaving -> stringResource(
+                                        R.string.route_country_timezone_dst,
+                                        zone,
+                                    )
+                                    else -> stringResource(R.string.route_country_timezone, zone)
+                                },
+                            )
+                        }
+                        country.phonePrefix?.let { prefix ->
+                            add(stringResource(R.string.route_country_prefix, prefix))
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(
+                                R.string.route_country_info,
+                                country.name,
+                                country.limitsSummary(),
+                                country.emergency,
+                            ),
+                            color = UiTextSecondary,
+                            fontSize = 11.5.sp,
+                            lineHeight = 15.sp,
+                        )
+                        if (extraParts.isNotEmpty()) {
                             Text(
-                                text = stringResource(
-                                    R.string.route_country_info,
-                                    country.name,
-                                    country.limitsSummary(),
-                                    country.emergency,
-                                ),
+                                text = extraParts.joinToString(" · "),
                                 color = UiTextSecondary,
                                 fontSize = 11.5.sp,
                                 lineHeight = 15.sp,
                             )
-                            if (extraParts.isNotEmpty()) {
-                                Text(
-                                    text = extraParts.joinToString(" · "),
-                                    color = UiTextSecondary,
-                                    fontSize = 11.5.sp,
-                                    lineHeight = 15.sp,
-                                )
-                            }
                         }
-                    } else {
-                        Spacer(Modifier.weight(1f))
                     }
-                    onExportGpx?.let { export ->
-                        TextButton(
-                            onClick = export,
-                            modifier = Modifier.pressSink(),
+                } else {
+                    Spacer(Modifier.weight(1f))
+                }
+                onExportGpx?.let { export ->
+                    TextButton(
+                        onClick = export,
+                        modifier = Modifier.pressSink(),
                         contentPadding = PaddingValues(horizontal = 8.dp),
-                        ) {
-                            Text(
-                                text = stringResource(R.string.route_export_gpx),
-                                color = UiBlue,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 12.5.sp,
-                            )
-                        }
+                    ) {
+                        Text(
+                            text = stringResource(R.string.route_export_gpx),
+                            color = UiBlue,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 12.5.sp,
+                        )
                     }
-                }
-            }
-            Spacer(Modifier.height(10.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Button(
-                    onClick = onStart,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(50.dp)
-                        .pressSink(),
-                    shape = RoundedCornerShape(0.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = UiBlue,
-                        contentColor = RetroOnAccent,
-                    ),
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_navigation),
-                        contentDescription = null,
-                        tint = RetroOnAccent,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = stringResource(R.string.route_start),
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp,
-                    )
-                }
-                Spacer(Modifier.width(10.dp))
-                OutlinedButton(
-                    onClick = onCancel,
-                    modifier = Modifier
-                        .height(50.dp)
-                        .pressSink(),
-                    shape = RoundedCornerShape(0.dp),
-                    border = BorderStroke(1.dp, UiBorder),
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                ) {
-                    Text(
-                        text = stringResource(R.string.route_cancel),
-                        color = UiTextPrimary,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 14.sp,
-                    )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun RouteStartButton(
+    onStart: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Button(
+        onClick = onStart,
+        modifier = modifier
+            .height(50.dp)
+            .pressSink(),
+        shape = RoundedCornerShape(0.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = UiBlue,
+            contentColor = RetroOnAccent,
+        ),
+    ) {
+        Icon(
+            painter = painterResource(R.drawable.ic_navigation),
+            contentDescription = null,
+            tint = RetroOnAccent,
+            modifier = Modifier.size(18.dp),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = stringResource(R.string.route_start),
+            fontWeight = FontWeight.Bold,
+            fontSize = 15.sp,
+        )
+    }
+}
+
+@Composable
+private fun RouteCancelButton(
+    onCancel: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    OutlinedButton(
+        onClick = onCancel,
+        modifier = modifier
+            .height(50.dp)
+            .pressSink(),
+        shape = RoundedCornerShape(0.dp),
+        border = BorderStroke(1.dp, UiBorder),
+        contentPadding = PaddingValues(horizontal = 16.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.route_cancel),
+            color = UiTextPrimary,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 14.sp,
+        )
     }
 }
 

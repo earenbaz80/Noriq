@@ -109,6 +109,8 @@ import com.nvgps.app.navigation.GpxTrack
 import com.nvgps.app.navigation.LatLng
 import com.nvgps.app.navigation.NavigationApi
 import com.nvgps.app.navigation.NavigationGuidance
+import com.nvgps.app.navigation.OfflineOsmProvider
+import com.nvgps.app.navigation.OsmRoadData
 import com.nvgps.app.navigation.NavigationSession
 import com.nvgps.app.navigation.PlaceResult
 import com.nvgps.app.navigation.RouteOptions
@@ -408,6 +410,7 @@ fun NvGpsApp(
             longitude = last.longitude,
         )
         routeRequestId += 1
+        val requestId = routeRequestId
         routeLoading = false
         routeError = null
         navigationSession = null
@@ -431,6 +434,24 @@ fun NvGpsApp(
             countryRules = rules
         }
         Toast.makeText(context, R.string.gpx_imported_toast, Toast.LENGTH_SHORT).show()
+        if (VehicleProfile.fromKey(vehicleProfile).motorized) {
+            val geometry = importedRoute.geometry
+            scope.launch {
+                val offlineOsm = withContext(Dispatchers.IO) {
+                    offlineStore.loadOsmDataForGeometry(geometry, offlineZones)
+                }
+                if (requestId != routeRequestId) return@launch
+                if (offlineOsm == null || offlineOsm.isEmpty) return@launch
+                val enriched = OsmRoadData.apply(importedRoute, offlineOsm.toOsmRoadResponse())
+                route = enriched
+                if (mapReady && mapError == null) {
+                    webView?.evaluateJavascript(
+                        "window.NvGps && window.NvGps.showRoute(${buildRouteJson(enriched, place, useMetric)}, true);",
+                        null,
+                    )
+                }
+            }
+        }
     }
 
     val gpxExportLauncher = rememberLauncherForActivityResult(
@@ -568,6 +589,7 @@ fun NvGpsApp(
             routeLoading = true
             routeError = null
         }
+        val localZones = offlineZones
         NavigationApi.route(
             fromLatitude = fromLatitude,
             fromLongitude = fromLongitude,
@@ -582,6 +604,10 @@ fun NvGpsApp(
                 shortest = routeType == AppSettings.ROUTE_SHORTEST,
                 profile = profile,
             ),
+            offlineOsm = OfflineOsmProvider { computed ->
+                offlineStore.loadOsmDataForGeometry(computed.geometry, localZones)
+                    ?.toOsmRoadResponse()
+            },
         ) { result ->
             if (requestId == routeRequestId) {
                 result.onSuccess { computed ->

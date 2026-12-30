@@ -87,7 +87,7 @@
     <string name="offline_selection_body">Desplaza el mapa para centrar el círculo de selección en la zona que quieras guardar.</string>
     <string name="offline_radius_option">%1$s km</string>
     <string name="offline_plan_summary">≈ %1$s · %2$d teselas</string>
-    <string name="offline_selection_note">Incluye mapa, edificios 3D, relieve Copernicus y un índice de lugares para buscar sin conexión. Las rutas siguen necesitando conexión.</string>
+    <string name="offline_selection_note">Incluye mapa, edificios 3D, relieve Copernicus, un índice de lugares y límites de velocidad y radares OSM para los avisos sin conexión. Las rutas siguen necesitando conexión.</string>
     <string name="offline_download">Descargar</string>
     <string name="offline_cancel">Cancelar</string>
     <string name="offline_downloading_title">Descargando zona…</string>
@@ -139,7 +139,7 @@
     <string name="offline_place_empty">No se encontraron resultados. Prueba con otro nombre.</string>
     <string name="offline_place_preparing">Preparando zona…</string>
     <string name="offline_place_prepare_error">No se pudo obtener el contorno de la zona. Inténtalo de nuevo.</string>
-    <string name="offline_place_plan_note">Incluye mapa hasta el zoom %1$d, relieve Copernicus y un índice de lugares. Las rutas siguen necesitando conexión.</string>
+    <string name="offline_place_plan_note">Incluye mapa hasta el zoom %1$d, relieve Copernicus, un índice de lugares y límites de velocidad y radares OSM. Las rutas siguen necesitando conexión.</string>
     <string name="offline_zone_details_place">%1$s · %2$s, %3$s</string>
 
     <string name="route_import_gpx">Importar GPX</string>

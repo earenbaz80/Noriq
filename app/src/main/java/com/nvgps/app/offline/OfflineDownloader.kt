@@ -5,6 +5,8 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
+import com.nvgps.app.navigation.OsmOverpass
+import com.nvgps.app.navigation.OsmRoadData
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.EOFException
@@ -178,6 +180,7 @@ class OfflineDownloader(context: Context, private val store: OfflineStore) {
         val localStyle = buildLocalStyle(style)
         val createdFiles = Collections.synchronizedList(ArrayList<File>())
         var savedPlaceIndexId: String? = null
+        var savedOsmZoneId: String? = null
         try {
             store.writeBytes("style.json", localStyle.toString(2).toByteArray(Charsets.UTF_8))
             val total = items.size
@@ -185,6 +188,10 @@ class OfflineDownloader(context: Context, private val store: OfflineStore) {
             if (items.isNotEmpty()) {
                 runDownloads(items, listener, createdFiles)
             }
+            throwIfCancelled()
+
+            // Límites de velocidad y radares OSM para que los avisos sigan funcionando sin conexión.
+            val osmData = fetchZoneOsmData(area)
             throwIfCancelled()
 
             val sizeBytes = plan.tiles.sumOf { tile ->
@@ -206,6 +213,10 @@ class OfflineDownloader(context: Context, private val store: OfflineStore) {
                 store.savePlaceIndex(zoneId, indexedPlaces)
                 savedPlaceIndexId = zoneId
             }
+            if (osmData != null && !osmData.isEmpty) {
+                store.saveOsmData(zoneId, osmData)
+                savedOsmZoneId = zoneId
+            }
             val zone = OfflineZone(
                 id = zoneId,
                 name = zoneName,
@@ -223,9 +234,11 @@ class OfflineDownloader(context: Context, private val store: OfflineStore) {
             )
             store.addZone(zone)
             savedPlaceIndexId = null
+            savedOsmZoneId = null
             return zone
         } catch (error: Throwable) {
             savedPlaceIndexId?.let { zoneId -> store.deletePlaceIndex(zoneId) }
+            savedOsmZoneId?.let { zoneId -> store.deleteOsmData(zoneId) }
             if (error is DownloadPausedException) {
                 // Pausa (por ejemplo, al perder la WiFi): se conservan las teselas ya descargadas.
                 store.cleanupTempFiles()
@@ -237,6 +250,33 @@ class OfflineDownloader(context: Context, private val store: OfflineStore) {
             store.cleanupIfNoZones()
             throw error
         }
+    }
+
+    /** Descarga los límites de velocidad y radares OSM de la zona. Si falla, la descarga sigue. */
+    private fun fetchZoneOsmData(area: OfflineArea): OfflineOsmData? {
+        throwIfCancelled()
+        throwIfPaused()
+        val bounds = OfflinePlanner.boundsFor(area) ?: return null
+        val query = OsmRoadData.buildRoadQueryForBounds(
+            south = bounds.south,
+            west = bounds.west,
+            north = bounds.north,
+            east = bounds.east,
+        )
+        val body = try {
+            OsmOverpass.query(query, ZONE_OSM_BUDGET_MS, OSM_READ_TIMEOUT_MS)
+        } catch (error: Exception) {
+            Log.w(TAG, "No se pudieron descargar los límites y radares OSM de la zona: ${error.message}")
+            return null
+        }
+        throwIfCancelled()
+        throwIfPaused()
+        val response = runCatching { OsmRoadData.parseResponse(body) }.getOrElse { error ->
+            Log.w(TAG, "Respuesta OSM de la zona no válida: ${error.message}")
+            return null
+        }
+        val data = OfflineOsmData.fromOsmResponse(response)
+        return data.takeIf { !it.isEmpty }
     }
 
     private fun runDownloads(
@@ -510,6 +550,8 @@ class OfflineDownloader(context: Context, private val store: OfflineStore) {
         private const val READ_TIMEOUT_MS = 30_000
         private const val WORKER_THREADS = 4
         private const val PROGRESS_THROTTLE_MS = 70L
+        private const val ZONE_OSM_BUDGET_MS = 20_000L
+        private const val OSM_READ_TIMEOUT_MS = 10_000
         private const val MAX_CAUSE_DEPTH = 8
         private const val GENERIC_ERROR = "No se pudo descargar la zona. Inténtalo de nuevo."
         private const val USER_AGENT = "Noriq/0.9.2 (Android navigation app)"

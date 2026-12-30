@@ -1,6 +1,7 @@
 package com.nvgps.app.offline
 
 import android.content.Context
+import com.nvgps.app.navigation.LatLng
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -112,6 +113,7 @@ class OfflineStore(context: Context) {
         meta.put(KEY_ZONES, remaining)
         writeMeta(meta)
         deletePlaceIndex(zoneId)
+        deleteOsmData(zoneId)
 
         val remainingZones = loadZones()
         val usedByOthers = HashSet<String>()
@@ -150,6 +152,50 @@ class OfflineStore(context: Context) {
                 file.delete()
                 deleteEmptyParents(file.parentFile)
             }
+        }
+    }
+
+    /** Guarda límites de velocidad y radares OSM de una zona para los avisos sin conexión. */
+    fun saveOsmData(zoneId: String, data: OfflineOsmData) {
+        if (data.isEmpty) {
+            deleteOsmData(zoneId)
+            return
+        }
+        writeBytes(
+            "osm/$zoneId.dat",
+            OfflineOsmCodec.encode(data).toByteArray(Charsets.UTF_8),
+        )
+    }
+
+    fun deleteOsmData(zoneId: String) {
+        synchronized(lock) {
+            val file = runCatching { fileFor("osm/$zoneId.dat") }.getOrNull() ?: return
+            if (file.exists()) {
+                file.delete()
+                deleteEmptyParents(file.parentFile)
+            }
+        }
+    }
+
+    /** Carga los datos OSM guardados de las zonas que cubren una ruta, sin usar Internet. */
+    fun loadOsmDataForGeometry(
+        geometry: List<LatLng>,
+        zones: List<OfflineZone>,
+    ): OfflineOsmData? {
+        val relevant = OfflineOsmData.zonesForGeometry(zones, geometry)
+        if (relevant.isEmpty()) return null
+        synchronized(lock) {
+            val parts = ArrayList<OfflineOsmData>(relevant.size)
+            for (zone in relevant) {
+                val text = runCatching {
+                    val file = fileFor("osm/${zone.id}.dat")
+                    if (!file.isFile) null else file.readText(Charsets.UTF_8)
+                }.getOrNull() ?: continue
+                val decoded = OfflineOsmCodec.decode(text) ?: continue
+                if (!decoded.isEmpty) parts.add(decoded)
+            }
+            if (parts.isEmpty()) return null
+            return OfflineOsmData.merge(parts)
         }
     }
 

@@ -5,15 +5,19 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -33,6 +37,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nvgps.app.AppSettings
@@ -61,6 +66,30 @@ import com.nvgps.app.ui.theme.pressSink
 
 private val PanelShape = RoundedCornerShape(0.dp)
 private const val PANELS_TAG = "NoriqPanels"
+
+private val SettingsPanelMaxWidth = 860.dp
+private val FavoritesPanelMaxWidth = 720.dp
+internal val RoutePanelMaxWidth = 640.dp
+
+/**
+ * Centra el panel y limita su ancho en pantallas anchas o plegables.
+ * [content] recibe si hay espacio suficiente para usar dos columnas.
+ */
+@Composable
+internal fun AdaptivePanelWidth(
+    maxPanelWidth: Dp,
+    wideAt: Dp,
+    modifier: Modifier = Modifier,
+    content: @Composable (wide: Boolean) -> Unit,
+) {
+    BoxWithConstraints(
+        modifier = modifier
+            .widthIn(max = maxPanelWidth)
+            .fillMaxWidth(),
+    ) {
+        content(maxWidth >= wideAt)
+    }
+}
 
 @Composable
 private fun PanelHeader(
@@ -119,105 +148,155 @@ fun FavoritesPanel(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Surface(
-        shape = PanelShape,
-        color = RetroCream,
-        shadowElevation = 12.dp,
-        modifier = modifier.fillMaxWidth(),
-    ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            PanelHeader(
-                icon = painterResource(R.drawable.ic_favorite),
-                title = stringResource(R.string.favorites_title),
-                onClose = onClose,
-                accent = RetroRose,
-                accentSoft = RetroRoseSoft,
-            )
-            Spacer(Modifier.height(10.dp))
-            if (favorites.isEmpty()) {
-                Text(
-                    text = stringResource(R.string.favorites_empty),
-                    color = RetroMuted,
-                    fontSize = 13.sp,
-                    lineHeight = 18.sp,
-                    modifier = Modifier.padding(vertical = 8.dp),
+    AdaptivePanelWidth(
+        maxPanelWidth = FavoritesPanelMaxWidth,
+        wideAt = 560.dp,
+        modifier = modifier,
+    ) { wide ->
+        Surface(
+            shape = PanelShape,
+            color = RetroCream,
+            shadowElevation = 12.dp,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(modifier = Modifier.padding(14.dp)) {
+                PanelHeader(
+                    icon = painterResource(R.drawable.ic_favorite),
+                    title = stringResource(R.string.favorites_title),
+                    onClose = onClose,
+                    accent = RetroRose,
+                    accentSoft = RetroRoseSoft,
                 )
-            } else {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 320.dp)
-                        .verticalScroll(rememberScrollState()),
-                ) {
-                    favorites.forEachIndexed { index, place ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .pressSink()
-                                .clickable { onSelect(place) }
-                                .padding(vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .background(RetroRoseSoft),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    painter = painterResource(R.drawable.ic_location_pin),
-                                    contentDescription = null,
-                                    tint = RetroRose,
-                                    modifier = Modifier.size(19.dp),
-                                )
-                            }
-                            Spacer(Modifier.width(10.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = place.name,
-                                    color = RetroInk,
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                if (place.displayName.isNotBlank()) {
-                                    Text(
-                                        text = place.displayName,
-                                        color = RetroMuted,
-                                        fontSize = 12.sp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
+                Spacer(Modifier.height(10.dp))
+                if (favorites.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.favorites_empty),
+                        color = RetroMuted,
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp,
+                        modifier = Modifier.padding(vertical = 8.dp),
+                    )
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = if (wide) 380.dp else 320.dp)
+                            .verticalScroll(rememberScrollState()),
+                    ) {
+                        if (wide) {
+                            val rows = favorites.chunked(2)
+                            rows.forEachIndexed { rowIndex, row ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                ) {
+                                    row.forEach { place ->
+                                        FavoriteRow(
+                                            place = place,
+                                            onSelect = onSelect,
+                                            onRemove = onRemove,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
+                                    if (row.size == 1) {
+                                        Spacer(Modifier.weight(1f))
+                                    }
+                                }
+                                if (rowIndex < rows.lastIndex) {
+                                    FavoriteDivider()
                                 }
                             }
-                            IconButton(
-                                onClick = { onRemove(place) },
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .pressSink(),
-                            ) {
-                                Icon(
-                                    painter = painterResource(R.drawable.ic_favorite_border),
-                                    contentDescription = stringResource(R.string.favorites_remove),
-                                    tint = RetroRose,
-                                    modifier = Modifier.size(20.dp),
+                        } else {
+                            favorites.forEachIndexed { index, place ->
+                                FavoriteRow(
+                                    place = place,
+                                    onSelect = onSelect,
+                                    onRemove = onRemove,
+                                    modifier = Modifier.fillMaxWidth(),
                                 )
+                                if (index < favorites.lastIndex) {
+                                    FavoriteDivider()
+                                }
                             }
-                        }
-                        if (index < favorites.lastIndex) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(1.dp)
-                                    .background(RetroHairline),
-                            )
                         }
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun FavoriteRow(
+    place: PlaceResult,
+    onSelect: (PlaceResult) -> Unit,
+    onRemove: (PlaceResult) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .pressSink()
+            .clickable { onSelect(place) }
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .background(RetroRoseSoft),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_location_pin),
+                contentDescription = null,
+                tint = RetroRose,
+                modifier = Modifier.size(19.dp),
+            )
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = place.name,
+                color = RetroInk,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (place.displayName.isNotBlank()) {
+                Text(
+                    text = place.displayName,
+                    color = RetroMuted,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        IconButton(
+            onClick = { onRemove(place) },
+            modifier = Modifier
+                .size(40.dp)
+                .pressSink(),
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_favorite_border),
+                contentDescription = stringResource(R.string.favorites_remove),
+                tint = RetroRose,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun FavoriteDivider() {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(1.dp)
+            .background(RetroHairline),
+    )
 }
 
 @Composable
@@ -298,9 +377,10 @@ private fun SettingSwitchRow(
     body: String? = null,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .padding(bottom = 8.dp)
             .background(RetroSoft)
@@ -337,6 +417,75 @@ private fun SettingSwitchRow(
             ),
         )
     }
+}
+
+private data class SwitchOption(
+    val title: String,
+    val body: String? = null,
+    val checked: Boolean,
+    val onCheckedChange: (Boolean) -> Unit,
+)
+
+@Composable
+private fun SettingSwitchGrid(
+    items: List<SwitchOption>,
+    columns: Int,
+) {
+    val cols = columns.coerceAtLeast(1)
+    if (cols == 1 || items.size == 1) {
+        items.forEach { item ->
+            SettingSwitchRow(
+                title = item.title,
+                body = item.body,
+                checked = item.checked,
+                onCheckedChange = item.onCheckedChange,
+            )
+        }
+        return
+    }
+    Column(modifier = Modifier.fillMaxWidth()) {
+        items.chunked(cols).forEach { row ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                row.forEach { item ->
+                    SettingSwitchRow(
+                        title = item.title,
+                        body = item.body,
+                        checked = item.checked,
+                        onCheckedChange = item.onCheckedChange,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                    )
+                }
+                repeat(cols - row.size) {
+                    Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OptionGroup(
+    title: String,
+    body: String,
+    options: List<Pair<String, String>>,
+    selectedValue: String,
+    onSelect: (String) -> Unit,
+    columns: Int = options.size,
+) {
+    OptionHeading(title = title, body = body)
+    OptionButtons(
+        options = options,
+        selectedValue = selectedValue,
+        onSelect = onSelect,
+        columns = columns,
+    )
 }
 
 @Composable
@@ -482,12 +631,17 @@ fun SettingsPanel(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Surface(
-        shape = PanelShape,
-        color = RetroCream,
-        shadowElevation = 12.dp,
-        modifier = modifier.fillMaxWidth(),
-    ) {
+    AdaptivePanelWidth(
+        maxPanelWidth = SettingsPanelMaxWidth,
+        wideAt = 640.dp,
+        modifier = modifier,
+    ) { wide ->
+        Surface(
+            shape = PanelShape,
+            color = RetroCream,
+            shadowElevation = 12.dp,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
         Column(
             modifier = Modifier
                 .padding(14.dp)
@@ -515,165 +669,242 @@ fun SettingsPanel(
                 ),
                 selectedValue = AppSettings.normalizeProfile(vehicleProfile),
                 onSelect = onVehicleProfileChange,
-                columns = 2,
+                columns = if (wide) 4 else 2,
             )
 
             SettingsSectionTitle(stringResource(R.string.settings_section_navigation), accent = RetroTeal)
-            SettingSwitchRow(
-                title = stringResource(R.string.settings_voice_title),
-                body = stringResource(R.string.settings_voice_body),
-                checked = voiceEnabled,
-                onCheckedChange = onVoiceChange,
-            )
-            SettingSwitchRow(
-                title = stringResource(R.string.settings_radar_title),
-                body = stringResource(R.string.settings_radar_body),
-                checked = radarWarnings,
-                onCheckedChange = onRadarWarningsChange,
-            )
-            SettingSwitchRow(
-                title = stringResource(R.string.settings_lane_title),
-                body = stringResource(R.string.settings_lane_body),
-                checked = laneWarnings,
-                onCheckedChange = onLaneWarningsChange,
-            )
-            SettingSwitchRow(
-                title = stringResource(R.string.settings_auto_reroute_title),
-                body = stringResource(R.string.settings_auto_reroute_body),
-                checked = autoReroute,
-                onCheckedChange = onAutoRerouteChange,
-            )
-            SettingSwitchRow(
-                title = stringResource(R.string.settings_keep_screen_title),
-                body = stringResource(R.string.settings_keep_screen_body),
-                checked = keepScreenOn,
-                onCheckedChange = onKeepScreenOnChange,
-            )
-            SettingSwitchRow(
-                title = stringResource(R.string.settings_tachometer_title),
-                body = stringResource(R.string.settings_tachometer_body),
-                checked = showTachometer,
-                onCheckedChange = onShowTachometerChange,
-            )
-            SettingSwitchRow(
-                title = stringResource(R.string.settings_overspeed_title),
-                body = stringResource(R.string.settings_overspeed_body),
-                checked = overspeedAlert,
-                onCheckedChange = onOverspeedAlertChange,
-            )
-            OptionHeading(
-                title = stringResource(R.string.settings_overspeed_margin_title),
-                body = stringResource(R.string.settings_overspeed_margin_body),
-            )
-            OptionButtons(
-                options = listOf(
-                    AppSettings.OVERSPEED_MARGIN_5 to stringResource(R.string.overspeed_margin_5),
-                    AppSettings.OVERSPEED_MARGIN_10 to stringResource(R.string.overspeed_margin_10),
-                    AppSettings.OVERSPEED_MARGIN_15 to stringResource(R.string.overspeed_margin_15),
+            val navigationSwitches = listOf(
+                SwitchOption(
+                    title = stringResource(R.string.settings_voice_title),
+                    body = stringResource(R.string.settings_voice_body),
+                    checked = voiceEnabled,
+                    onCheckedChange = onVoiceChange,
                 ),
-                selectedValue = AppSettings.normalizeOverspeedMargin(overspeedMargin),
-                onSelect = onOverspeedMarginChange,
+                SwitchOption(
+                    title = stringResource(R.string.settings_radar_title),
+                    body = stringResource(R.string.settings_radar_body),
+                    checked = radarWarnings,
+                    onCheckedChange = onRadarWarningsChange,
+                ),
+                SwitchOption(
+                    title = stringResource(R.string.settings_lane_title),
+                    body = stringResource(R.string.settings_lane_body),
+                    checked = laneWarnings,
+                    onCheckedChange = onLaneWarningsChange,
+                ),
+                SwitchOption(
+                    title = stringResource(R.string.settings_auto_reroute_title),
+                    body = stringResource(R.string.settings_auto_reroute_body),
+                    checked = autoReroute,
+                    onCheckedChange = onAutoRerouteChange,
+                ),
+                SwitchOption(
+                    title = stringResource(R.string.settings_keep_screen_title),
+                    body = stringResource(R.string.settings_keep_screen_body),
+                    checked = keepScreenOn,
+                    onCheckedChange = onKeepScreenOnChange,
+                ),
+                SwitchOption(
+                    title = stringResource(R.string.settings_tachometer_title),
+                    body = stringResource(R.string.settings_tachometer_body),
+                    checked = showTachometer,
+                    onCheckedChange = onShowTachometerChange,
+                ),
+                SwitchOption(
+                    title = stringResource(R.string.settings_overspeed_title),
+                    body = stringResource(R.string.settings_overspeed_body),
+                    checked = overspeedAlert,
+                    onCheckedChange = onOverspeedAlertChange,
+                ),
             )
-            SettingSwitchRow(
-                title = stringResource(R.string.settings_overspeed_voice_title),
-                body = stringResource(R.string.settings_overspeed_voice_body),
-                checked = overspeedVoice,
-                onCheckedChange = onOverspeedVoiceChange,
+            SettingSwitchGrid(
+                items = navigationSwitches,
+                columns = if (wide) 2 else 1,
             )
+            val overspeedMarginOptions = listOf(
+                AppSettings.OVERSPEED_MARGIN_5 to stringResource(R.string.overspeed_margin_5),
+                AppSettings.OVERSPEED_MARGIN_10 to stringResource(R.string.overspeed_margin_10),
+                AppSettings.OVERSPEED_MARGIN_15 to stringResource(R.string.overspeed_margin_15),
+            )
+            if (wide) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        OptionHeading(
+                            title = stringResource(R.string.settings_overspeed_margin_title),
+                            body = stringResource(R.string.settings_overspeed_margin_body),
+                        )
+                        OptionButtons(
+                            options = overspeedMarginOptions,
+                            selectedValue = AppSettings.normalizeOverspeedMargin(overspeedMargin),
+                            onSelect = onOverspeedMarginChange,
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        SettingSwitchRow(
+                            title = stringResource(R.string.settings_overspeed_voice_title),
+                            body = stringResource(R.string.settings_overspeed_voice_body),
+                            checked = overspeedVoice,
+                            onCheckedChange = onOverspeedVoiceChange,
+                        )
+                    }
+                }
+            } else {
+                OptionHeading(
+                    title = stringResource(R.string.settings_overspeed_margin_title),
+                    body = stringResource(R.string.settings_overspeed_margin_body),
+                )
+                OptionButtons(
+                    options = overspeedMarginOptions,
+                    selectedValue = AppSettings.normalizeOverspeedMargin(overspeedMargin),
+                    onSelect = onOverspeedMarginChange,
+                )
+                SettingSwitchRow(
+                    title = stringResource(R.string.settings_overspeed_voice_title),
+                    body = stringResource(R.string.settings_overspeed_voice_body),
+                    checked = overspeedVoice,
+                    onCheckedChange = onOverspeedVoiceChange,
+                )
+            }
 
             SettingsSectionTitle(stringResource(R.string.settings_section_map), accent = RetroCoral)
-            OptionHeading(
-                title = stringResource(R.string.settings_theme_title),
-                body = stringResource(R.string.settings_theme_body),
+            val themeOptions = listOf(
+                AppSettings.THEME_DAY to stringResource(R.string.theme_day),
+                AppSettings.THEME_NIGHT to stringResource(R.string.theme_night),
+                AppSettings.THEME_AUTO to stringResource(R.string.theme_auto),
             )
-            OptionButtons(
-                options = listOf(
-                    AppSettings.THEME_DAY to stringResource(R.string.theme_day),
-                    AppSettings.THEME_NIGHT to stringResource(R.string.theme_night),
-                    AppSettings.THEME_AUTO to stringResource(R.string.theme_auto),
+            val orientationOptions = listOf(
+                AppSettings.ORIENT_HEADING to stringResource(R.string.orientation_heading),
+                AppSettings.ORIENT_NORTH to stringResource(R.string.orientation_north),
+            )
+            val startViewOptions = listOf(
+                AppSettings.START_VIEW_3D to stringResource(R.string.start_view_3d),
+                AppSettings.START_VIEW_2D to stringResource(R.string.start_view_2d),
+            )
+            val markerOptions = listOf(
+                AppSettings.MARKER_AUTO to stringResource(R.string.marker_auto),
+                AppSettings.MARKER_ARROW to stringResource(R.string.marker_arrow),
+                AppSettings.MARKER_MOTORCYCLE to stringResource(R.string.marker_motorcycle),
+                AppSettings.MARKER_BICYCLE to stringResource(R.string.marker_bicycle),
+                AppSettings.MARKER_SCOOTER to stringResource(R.string.marker_scooter),
+                AppSettings.MARKER_TRANSIT to stringResource(R.string.marker_transit),
+                AppSettings.MARKER_PERSON to stringResource(R.string.marker_person),
+                AppSettings.MARKER_HIKING to stringResource(R.string.marker_hiking),
+                AppSettings.MARKER_DOT to stringResource(R.string.marker_dot),
+            )
+            if (wide) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(20.dp),
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        OptionGroup(
+                            title = stringResource(R.string.settings_theme_title),
+                            body = stringResource(R.string.settings_theme_body),
+                            options = themeOptions,
+                            selectedValue = AppSettings.normalizeTheme(mapTheme),
+                            onSelect = onMapThemeChange,
+                        )
+                        OptionGroup(
+                            title = stringResource(R.string.settings_orientation_title),
+                            body = stringResource(R.string.settings_orientation_body),
+                            options = orientationOptions,
+                            selectedValue = AppSettings.normalizeOrientation(mapOrientation),
+                            onSelect = onMapOrientationChange,
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        OptionGroup(
+                            title = stringResource(R.string.settings_start_view_title),
+                            body = stringResource(R.string.settings_start_view_body),
+                            options = startViewOptions,
+                            selectedValue = AppSettings.normalizeStartView(startView),
+                            onSelect = onStartViewChange,
+                        )
+                        OptionGroup(
+                            title = stringResource(R.string.settings_marker_title),
+                            body = stringResource(R.string.settings_marker_body),
+                            options = markerOptions,
+                            selectedValue = AppSettings.normalizeMarker(locationMarker),
+                            onSelect = onLocationMarkerChange,
+                            columns = 3,
+                        )
+                    }
+                }
+            } else {
+                OptionGroup(
+                    title = stringResource(R.string.settings_theme_title),
+                    body = stringResource(R.string.settings_theme_body),
+                    options = themeOptions,
+                    selectedValue = AppSettings.normalizeTheme(mapTheme),
+                    onSelect = onMapThemeChange,
+                )
+                OptionGroup(
+                    title = stringResource(R.string.settings_orientation_title),
+                    body = stringResource(R.string.settings_orientation_body),
+                    options = orientationOptions,
+                    selectedValue = AppSettings.normalizeOrientation(mapOrientation),
+                    onSelect = onMapOrientationChange,
+                )
+                OptionGroup(
+                    title = stringResource(R.string.settings_start_view_title),
+                    body = stringResource(R.string.settings_start_view_body),
+                    options = startViewOptions,
+                    selectedValue = AppSettings.normalizeStartView(startView),
+                    onSelect = onStartViewChange,
+                )
+                OptionGroup(
+                    title = stringResource(R.string.settings_marker_title),
+                    body = stringResource(R.string.settings_marker_body),
+                    options = markerOptions,
+                    selectedValue = AppSettings.normalizeMarker(locationMarker),
+                    onSelect = onLocationMarkerChange,
+                    columns = 3,
+                )
+            }
+            val mapSwitchesTop = listOf(
+                SwitchOption(
+                    title = stringResource(R.string.settings_buildings_title),
+                    body = stringResource(R.string.settings_buildings_body),
+                    checked = buildings3D,
+                    onCheckedChange = onBuildings3DChange,
                 ),
-                selectedValue = AppSettings.normalizeTheme(mapTheme),
-                onSelect = onMapThemeChange,
-            )
-            OptionHeading(
-                title = stringResource(R.string.settings_orientation_title),
-                body = stringResource(R.string.settings_orientation_body),
-            )
-            OptionButtons(
-                options = listOf(
-                    AppSettings.ORIENT_HEADING to stringResource(R.string.orientation_heading),
-                    AppSettings.ORIENT_NORTH to stringResource(R.string.orientation_north),
+                SwitchOption(
+                    title = stringResource(R.string.settings_relief_title),
+                    body = stringResource(R.string.settings_relief_body),
+                    checked = reliefEnabled,
+                    onCheckedChange = onReliefChange,
                 ),
-                selectedValue = AppSettings.normalizeOrientation(mapOrientation),
-                onSelect = onMapOrientationChange,
-            )
-            OptionHeading(
-                title = stringResource(R.string.settings_start_view_title),
-                body = stringResource(R.string.settings_start_view_body),
-            )
-            OptionButtons(
-                options = listOf(
-                    AppSettings.START_VIEW_3D to stringResource(R.string.start_view_3d),
-                    AppSettings.START_VIEW_2D to stringResource(R.string.start_view_2d),
+                SwitchOption(
+                    title = stringResource(R.string.settings_zoom_buttons_title),
+                    body = stringResource(R.string.settings_zoom_buttons_body),
+                    checked = showZoomButtons,
+                    onCheckedChange = onShowZoomButtonsChange,
                 ),
-                selectedValue = AppSettings.normalizeStartView(startView),
-                onSelect = onStartViewChange,
-            )
-            OptionHeading(
-                title = stringResource(R.string.settings_marker_title),
-                body = stringResource(R.string.settings_marker_body),
-            )
-            OptionButtons(
-                options = listOf(
-                    AppSettings.MARKER_AUTO to stringResource(R.string.marker_auto),
-                    AppSettings.MARKER_ARROW to stringResource(R.string.marker_arrow),
-                    AppSettings.MARKER_MOTORCYCLE to stringResource(R.string.marker_motorcycle),
-                    AppSettings.MARKER_BICYCLE to stringResource(R.string.marker_bicycle),
-                    AppSettings.MARKER_SCOOTER to stringResource(R.string.marker_scooter),
-                    AppSettings.MARKER_TRANSIT to stringResource(R.string.marker_transit),
-                    AppSettings.MARKER_PERSON to stringResource(R.string.marker_person),
-                    AppSettings.MARKER_HIKING to stringResource(R.string.marker_hiking),
-                    AppSettings.MARKER_DOT to stringResource(R.string.marker_dot),
+                SwitchOption(
+                    title = stringResource(R.string.settings_show_compass_title),
+                    body = stringResource(R.string.settings_show_compass_body),
+                    checked = showCompass,
+                    onCheckedChange = onShowCompassChange,
                 ),
-                selectedValue = AppSettings.normalizeMarker(locationMarker),
-                onSelect = onLocationMarkerChange,
-                columns = 3,
+                SwitchOption(
+                    title = stringResource(R.string.settings_show_scale_title),
+                    body = stringResource(R.string.settings_show_scale_body),
+                    checked = showScale,
+                    onCheckedChange = onShowScaleChange,
+                ),
+                SwitchOption(
+                    title = stringResource(R.string.settings_pois_title),
+                    body = stringResource(R.string.settings_pois_body),
+                    checked = showPois,
+                    onCheckedChange = onShowPoisChange,
+                ),
             )
-            SettingSwitchRow(
-                title = stringResource(R.string.settings_buildings_title),
-                body = stringResource(R.string.settings_buildings_body),
-                checked = buildings3D,
-                onCheckedChange = onBuildings3DChange,
-            )
-            SettingSwitchRow(
-                title = stringResource(R.string.settings_relief_title),
-                body = stringResource(R.string.settings_relief_body),
-                checked = reliefEnabled,
-                onCheckedChange = onReliefChange,
-            )
-            SettingSwitchRow(
-                title = stringResource(R.string.settings_zoom_buttons_title),
-                body = stringResource(R.string.settings_zoom_buttons_body),
-                checked = showZoomButtons,
-                onCheckedChange = onShowZoomButtonsChange,
-            )
-            SettingSwitchRow(
-                title = stringResource(R.string.settings_show_compass_title),
-                body = stringResource(R.string.settings_show_compass_body),
-                checked = showCompass,
-                onCheckedChange = onShowCompassChange,
-            )
-            SettingSwitchRow(
-                title = stringResource(R.string.settings_show_scale_title),
-                body = stringResource(R.string.settings_show_scale_body),
-                checked = showScale,
-                onCheckedChange = onShowScaleChange,
-            )
-            SettingSwitchRow(
-                title = stringResource(R.string.settings_pois_title),
-                body = stringResource(R.string.settings_pois_body),
-                checked = showPois,
-                onCheckedChange = onShowPoisChange,
+            SettingSwitchGrid(
+                items = mapSwitchesTop,
+                columns = if (wide) 2 else 1,
             )
             if (showPois) {
                 Text(
@@ -693,49 +924,58 @@ fun SettingsPanel(
                     "transit" to stringResource(R.string.poi_category_transit),
                     "leisure" to stringResource(R.string.poi_category_leisure),
                 )
-                categoryLabels.forEach { (key, label) ->
-                    SettingSwitchRow(
-                        title = label,
-                        checked = key in poiCategories,
-                        onCheckedChange = { enabled -> onPoiCategoryChange(key, enabled) },
-                    )
-                }
+                SettingSwitchGrid(
+                    items = categoryLabels.map { (key, label) ->
+                        SwitchOption(
+                            title = label,
+                            checked = key in poiCategories,
+                            onCheckedChange = { enabled -> onPoiCategoryChange(key, enabled) },
+                        )
+                    },
+                    columns = if (wide) 2 else 1,
+                )
             }
-            SettingSwitchRow(
-                title = stringResource(R.string.settings_street_names_title),
-                body = stringResource(R.string.settings_street_names_body),
-                checked = showStreetNames,
-                onCheckedChange = onShowStreetNamesChange,
+            val mapSwitchesBottom = listOf(
+                SwitchOption(
+                    title = stringResource(R.string.settings_street_names_title),
+                    body = stringResource(R.string.settings_street_names_body),
+                    checked = showStreetNames,
+                    onCheckedChange = onShowStreetNamesChange,
+                ),
+                SwitchOption(
+                    title = stringResource(R.string.settings_place_names_title),
+                    body = stringResource(R.string.settings_place_names_body),
+                    checked = showPlaceNames,
+                    onCheckedChange = onShowPlaceNamesChange,
+                ),
+                SwitchOption(
+                    title = stringResource(R.string.settings_housenumbers_title),
+                    body = stringResource(R.string.settings_housenumbers_body),
+                    checked = showHouseNumbers,
+                    onCheckedChange = onShowHouseNumbersChange,
+                ),
+                SwitchOption(
+                    title = stringResource(R.string.settings_map_radars_title),
+                    body = stringResource(R.string.settings_map_radars_body),
+                    checked = showRadarsOnMap,
+                    onCheckedChange = onShowRadarsOnMapChange,
+                ),
+                SwitchOption(
+                    title = stringResource(R.string.settings_map_limits_title),
+                    body = stringResource(R.string.settings_map_limits_body),
+                    checked = showSpeedLimitsOnMap,
+                    onCheckedChange = onShowSpeedLimitsOnMapChange,
+                ),
+                SwitchOption(
+                    title = stringResource(R.string.settings_map_signals_title),
+                    body = stringResource(R.string.settings_map_signals_body),
+                    checked = showTrafficSignals,
+                    onCheckedChange = onShowTrafficSignalsChange,
+                ),
             )
-            SettingSwitchRow(
-                title = stringResource(R.string.settings_place_names_title),
-                body = stringResource(R.string.settings_place_names_body),
-                checked = showPlaceNames,
-                onCheckedChange = onShowPlaceNamesChange,
-            )
-            SettingSwitchRow(
-                title = stringResource(R.string.settings_housenumbers_title),
-                body = stringResource(R.string.settings_housenumbers_body),
-                checked = showHouseNumbers,
-                onCheckedChange = onShowHouseNumbersChange,
-            )
-            SettingSwitchRow(
-                title = stringResource(R.string.settings_map_radars_title),
-                body = stringResource(R.string.settings_map_radars_body),
-                checked = showRadarsOnMap,
-                onCheckedChange = onShowRadarsOnMapChange,
-            )
-            SettingSwitchRow(
-                title = stringResource(R.string.settings_map_limits_title),
-                body = stringResource(R.string.settings_map_limits_body),
-                checked = showSpeedLimitsOnMap,
-                onCheckedChange = onShowSpeedLimitsOnMapChange,
-            )
-            SettingSwitchRow(
-                title = stringResource(R.string.settings_map_signals_title),
-                body = stringResource(R.string.settings_map_signals_body),
-                checked = showTrafficSignals,
-                onCheckedChange = onShowTrafficSignalsChange,
+            SettingSwitchGrid(
+                items = mapSwitchesBottom,
+                columns = if (wide) 2 else 1,
             )
 
             SettingsSectionTitle(stringResource(R.string.settings_section_route), accent = RetroPlum)
@@ -758,30 +998,35 @@ fun SettingsPanel(
                 selectedValue = AppSettings.normalizeRouteType(routeType),
                 onSelect = onRouteTypeChange,
             )
-            SettingSwitchRow(
-                title = stringResource(R.string.settings_avoid_tolls_title),
-                checked = avoidTolls,
-                onCheckedChange = onAvoidTollsChange,
-            )
-            SettingSwitchRow(
-                title = stringResource(R.string.settings_avoid_highways_title),
-                checked = avoidHighways,
-                onCheckedChange = onAvoidHighwaysChange,
-            )
-            SettingSwitchRow(
-                title = stringResource(R.string.settings_avoid_ferries_title),
-                checked = avoidFerries,
-                onCheckedChange = onAvoidFerriesChange,
-            )
-            SettingSwitchRow(
-                title = stringResource(R.string.settings_avoid_unpaved_title),
-                checked = avoidUnpaved,
-                onCheckedChange = onAvoidUnpavedChange,
-            )
-            SettingSwitchRow(
-                title = stringResource(R.string.settings_avoid_tunnels_title),
-                checked = avoidTunnels,
-                onCheckedChange = onAvoidTunnelsChange,
+            SettingSwitchGrid(
+                items = listOf(
+                    SwitchOption(
+                        title = stringResource(R.string.settings_avoid_tolls_title),
+                        checked = avoidTolls,
+                        onCheckedChange = onAvoidTollsChange,
+                    ),
+                    SwitchOption(
+                        title = stringResource(R.string.settings_avoid_highways_title),
+                        checked = avoidHighways,
+                        onCheckedChange = onAvoidHighwaysChange,
+                    ),
+                    SwitchOption(
+                        title = stringResource(R.string.settings_avoid_ferries_title),
+                        checked = avoidFerries,
+                        onCheckedChange = onAvoidFerriesChange,
+                    ),
+                    SwitchOption(
+                        title = stringResource(R.string.settings_avoid_unpaved_title),
+                        checked = avoidUnpaved,
+                        onCheckedChange = onAvoidUnpavedChange,
+                    ),
+                    SwitchOption(
+                        title = stringResource(R.string.settings_avoid_tunnels_title),
+                        checked = avoidTunnels,
+                        onCheckedChange = onAvoidTunnelsChange,
+                    ),
+                ),
+                columns = if (wide) 2 else 1,
             )
 
             SettingsSectionTitle(stringResource(R.string.settings_section_units), accent = RetroMustard)
@@ -866,36 +1111,67 @@ fun SettingsPanel(
                 }
             }
 
-            Spacer(Modifier.height(14.dp))
-            Text(
-                text = stringResource(R.string.settings_language_title),
-                color = RetroInk,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold,
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = stringResource(R.string.settings_language_body),
-                color = RetroMuted,
-                fontSize = 12.sp,
-                lineHeight = 16.sp,
-            )
-            Spacer(Modifier.height(8.dp))
-            LanguageOptions(
-                language = language,
-                onLanguageSelect = onLanguageSelect,
-            )
-            Spacer(Modifier.height(14.dp))
-            Text(
-                text = stringResource(R.string.settings_attribution_title),
-                color = RetroInk,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold,
-            )
-            Spacer(Modifier.height(4.dp))
-            AttributionLinks()
+            if (wide) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(20.dp),
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Spacer(Modifier.height(14.dp))
+                        LanguageSection(language = language, onLanguageSelect = onLanguageSelect)
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Spacer(Modifier.height(14.dp))
+                        AttributionSection()
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+            } else {
+                Spacer(Modifier.height(14.dp))
+                LanguageSection(language = language, onLanguageSelect = onLanguageSelect)
+                Spacer(Modifier.height(14.dp))
+                AttributionSection()
+            }
+        }
         }
     }
+}
+
+@Composable
+private fun LanguageSection(
+    language: String,
+    onLanguageSelect: (String) -> Unit,
+) {
+    Text(
+        text = stringResource(R.string.settings_language_title),
+        color = RetroInk,
+        fontSize = 14.sp,
+        fontWeight = FontWeight.Bold,
+    )
+    Spacer(Modifier.height(2.dp))
+    Text(
+        text = stringResource(R.string.settings_language_body),
+        color = RetroMuted,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+    )
+    Spacer(Modifier.height(8.dp))
+    LanguageOptions(
+        language = language,
+        onLanguageSelect = onLanguageSelect,
+    )
+}
+
+@Composable
+private fun AttributionSection() {
+    Text(
+        text = stringResource(R.string.settings_attribution_title),
+        color = RetroInk,
+        fontSize = 14.sp,
+        fontWeight = FontWeight.Bold,
+    )
+    Spacer(Modifier.height(4.dp))
+    AttributionLinks()
 }
 
 @Composable

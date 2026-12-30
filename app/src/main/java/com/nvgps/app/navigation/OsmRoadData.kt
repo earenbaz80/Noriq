@@ -30,6 +30,11 @@ data class OsmRoadResponse(
     val signals: List<TrafficSignal> = emptyList(),
 )
 
+/** Devuelve los datos OSM guardados para una ruta en zonas descargadas, sin usar Internet. */
+fun interface OfflineOsmProvider {
+    fun load(route: RouteResult): OsmRoadResponse?
+}
+
 /**
  * Enriquece una ruta con datos abiertos de OpenStreetMap obtenidos por Overpass:
  * límite de velocidad (`maxspeed`), carriles (`turn:lanes`), destinos/señales
@@ -51,23 +56,73 @@ object OsmRoadData {
     private const val APPROACH_METERS = 30.0
     private const val TOUCH_TOLERANCE_METERS = 22.0
 
-    /** Consulta Overpass y aplica los datos a la ruta. Nunca lanza: si falla devuelve [route]. */
-    fun enrichSync(route: RouteResult): RouteResult {
+    /**
+     * Consulta Overpass y aplica los datos a la ruta. Si Overpass falla o no responde,
+     * usa [offlineData] de las zonas descargadas. Nunca lanza: si no hay datos, devuelve [route].
+     */
+    fun enrichSync(route: RouteResult, offlineData: OsmRoadResponse? = null): RouteResult {
         if (route.geometry.size < 2) return route
-        val query = buildRoadQuery(route) ?: return route
-        val body = try {
-            OsmOverpass.query(query, ROUTE_BUDGET_MS)
-        } catch (error: Exception) {
-            android.util.Log.w("NvGpsOsm", "Sin datos de vía OSM: ${error.message}")
-            return route
+        val fallback = offlineData?.takeIf { it.hasData() }
+        val query = buildRoadQuery(route)
+        val online = if (query != null) {
+            try {
+                val body = OsmOverpass.query(query, ROUTE_BUDGET_MS)
+                runCatching { parseResponse(body) }.getOrNull()
+            } catch (error: Exception) {
+                android.util.Log.w("NvGpsOsm", "Sin datos de vía OSM: ${error.message}")
+                null
+            }
+        } else {
+            null
         }
-        val data = runCatching { parseResponse(body) }.getOrNull() ?: return route
-        if (data.ways.isEmpty() && data.cameras.isEmpty() && data.junctions.isEmpty() &&
-            data.signals.isEmpty()
-        ) {
-            return route
-        }
+        val data = when {
+            online != null && fallback != null -> mergeResponses(online, fallback)
+            online != null -> online.takeIf { it.hasData() }
+            else -> fallback
+        } ?: return route
         return apply(route, data)
+    }
+
+    internal fun OsmRoadResponse.hasData(): Boolean =
+        ways.isNotEmpty() || cameras.isNotEmpty() || junctions.isNotEmpty() || signals.isNotEmpty()
+
+    /** Une la respuesta en línea con la guardada; la en línea tiene prioridad por id. */
+    internal fun mergeResponses(
+        primary: OsmRoadResponse,
+        fallback: OsmRoadResponse,
+    ): OsmRoadResponse {
+        val ways = LinkedHashMap<Long, OsmWay>()
+        fallback.ways.forEach { way -> ways[way.id] = way }
+        primary.ways.forEach { way -> ways[way.id] = way }
+        val cameras = LinkedHashMap<Long, SpeedCamera>()
+        fallback.cameras.forEach { camera -> cameras[camera.id] = camera }
+        primary.cameras.forEach { camera -> cameras[camera.id] = camera }
+        val junctions = LinkedHashMap<Long, OsmJunction>()
+        fallback.junctions.forEach { junction -> junctions[junction.id] = junction }
+        primary.junctions.forEach { junction -> junctions[junction.id] = junction }
+        val signals = LinkedHashMap<Long, TrafficSignal>()
+        fallback.signals.forEach { signal -> signals[signal.id] = signal }
+        primary.signals.forEach { signal -> signals[signal.id] = signal }
+        return OsmRoadResponse(
+            ways = ways.values.toList(),
+            cameras = cameras.values.toList(),
+            junctions = junctions.values.toList(),
+            signals = signals.values.toList(),
+        )
+    }
+
+    /** Consulta Overpass para una zona descargada: solo límites de velocidad y radares. */
+    fun buildRoadQueryForBounds(
+        south: Double,
+        west: Double,
+        north: Double,
+        east: Double,
+    ): String {
+        val bbox = "$south,$west,$north,$east"
+        return "[out:json][timeout:20];\n(\n" +
+            "  way[\"highway\"][\"maxspeed\"]($bbox);\n" +
+            "  node[\"highway\"=\"speed_camera\"]($bbox);\n" +
+            ");\nout tags geom;"
     }
 
     internal fun buildRoadQuery(route: RouteResult): String? {
@@ -239,8 +294,19 @@ object OsmRoadData {
     internal fun apply(route: RouteResult, data: OsmRoadResponse): RouteResult {
         if (route.geometry.size < 2) return route
         val index = RouteIndex(route.geometry)
+        // Una zona descargada puede traer miles de vías: se descartan las que quedan lejos de la ruta.
+        val south = route.geometry.minOf { it.latitude } - BBOX_PADDING_DEGREES
+        val north = route.geometry.maxOf { it.latitude } + BBOX_PADDING_DEGREES
+        val west = route.geometry.minOf { it.longitude } - BBOX_PADDING_DEGREES
+        val east = route.geometry.maxOf { it.longitude } + BBOX_PADDING_DEGREES
+        fun inside(latitude: Double, longitude: Double): Boolean =
+            latitude in south..north && longitude in west..east
+        val ways = data.ways.filter { way -> way.nodes.any { inside(it.latitude, it.longitude) } }
+        val camerasInBounds = data.cameras.filter { inside(it.latitude, it.longitude) }
+        val junctionsInBounds = data.junctions.filter { inside(it.latitude, it.longitude) }
+        val signalsInBounds = data.signals.filter { inside(it.latitude, it.longitude) }
         val matchedWays = ArrayList<MatchedWay>()
-        for (way in data.ways) {
+        for (way in ways) {
             var minProgress = Double.MAX_VALUE
             var maxProgress = -Double.MAX_VALUE
             var matched = false
@@ -264,7 +330,7 @@ object OsmRoadData {
         }
 
         val cameras = ArrayList<SpeedCamera>()
-        for (camera in data.cameras) {
+        for (camera in camerasInBounds) {
             val nearest = index.nearest(camera.latitude, camera.longitude)
             if (nearest.distanceMeters > CAMERA_MATCH_METERS) continue
             val limit = camera.speedLimitKmh ?: matchedWays
@@ -280,7 +346,7 @@ object OsmRoadData {
         }
         val uniqueCameras = cameras.distinctBy { it.id }.sortedBy { it.routeProgressMeters }
 
-        val signals = data.signals.mapNotNull { signal ->
+        val signals = signalsInBounds.mapNotNull { signal ->
             val nearest = index.nearest(signal.latitude, signal.longitude)
             if (nearest.distanceMeters <= SIGNAL_MATCH_METERS) signal else null
         }.distinctBy { it.id }.take(MAX_SIGNALS)
@@ -318,7 +384,7 @@ object OsmRoadData {
                 null
             }
 
-            val junction = data.junctions.mapNotNull { candidate ->
+            val junction = junctionsInBounds.mapNotNull { candidate ->
                 val nearest = index.nearest(candidate.latitude, candidate.longitude)
                 if (
                     nearest.distanceMeters <= JUNCTION_MATCH_METERS &&

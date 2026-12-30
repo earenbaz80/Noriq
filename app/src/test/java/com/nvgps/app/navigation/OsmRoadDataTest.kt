@@ -187,6 +187,44 @@ class OsmRoadDataTest {
     }
 
     @Test
+    fun buildsZoneQueryForSpeedLimitsAndCameras() {
+        val query = OsmRoadData.buildRoadQueryForBounds(40.0, -3.8, 40.1, -3.6)
+        assertTrue(query.contains("way[\"highway\"][\"maxspeed\"](40.0,-3.8,40.1,-3.6)"))
+        assertTrue(query.contains("node[\"highway\"=\"speed_camera\"](40.0,-3.8,40.1,-3.6)"))
+        assertFalse(query.contains("traffic_signals"))
+    }
+
+    @Test
+    fun mergeResponsesPrefersOnlineDataAndKeepsStoredExtras() {
+        val onlineWay = OsmWay(
+            id = 1L,
+            tags = mapOf("highway" to "primary", "maxspeed" to "50", "turn:lanes" to "left|right"),
+            nodes = listOf(start, mid),
+        )
+        val storedWay = OsmWay(
+            id = 1L,
+            tags = mapOf("highway" to "road", "maxspeed:forward" to "50"),
+            nodes = listOf(start, mid),
+        )
+        val storedOnlyWay = OsmWay(
+            id = 2L,
+            tags = mapOf("highway" to "road", "maxspeed:forward" to "80"),
+            nodes = listOf(mid, finish),
+        )
+        val merged = OsmRoadData.mergeResponses(
+            primary = OsmRoadResponse(ways = listOf(onlineWay)),
+            fallback = OsmRoadResponse(
+                ways = listOf(storedWay, storedOnlyWay),
+                cameras = listOf(SpeedCamera(501L, 40.00225, -3.7)),
+            ),
+        )
+
+        assertEquals(2, merged.ways.size)
+        assertEquals("left|right", merged.ways.first { it.id == 1L }.tags["turn:lanes"])
+        assertEquals(1, merged.cameras.size)
+    }
+
+    @Test
     fun buildsQueryWithRouteBoxes() {
         val query = OsmRoadData.buildRoadQuery(route())
         assertTrue(query != null)

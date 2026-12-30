@@ -207,6 +207,21 @@ object OfflinePlanner {
         ),
     )
 
+    /** Recuadro geográfico de una zona; sirve para consultar datos OSM de la zona. */
+    fun boundsFor(area: OfflineArea): OfflineBounds? {
+        if (area.hasPolygon) return area.bounds
+        if (!area.isValid) return null
+        val latDelta = area.radiusKm / 111.32
+        val cosLat = cos(Math.toRadians(area.centerLat)).coerceAtLeast(0.1)
+        val lonDelta = area.radiusKm / (111.32 * cosLat)
+        return OfflineBounds(
+            south = (area.centerLat - latDelta).coerceAtLeast(-85.0),
+            west = (area.centerLon - lonDelta).coerceAtLeast(-180.0),
+            north = (area.centerLat + latDelta).coerceAtMost(85.0),
+            east = (area.centerLon + lonDelta).coerceAtMost(180.0),
+        )
+    }
+
     fun plan(area: OfflineArea): OfflinePlan {
         val tiles = ArrayList<PlannedTile>()
         val maxVector = area.kind.maxVectorZoom

@@ -55,11 +55,12 @@ object NavigationApi {
         toLatitude: Double,
         toLongitude: Double,
         options: RouteOptions = RouteOptions(),
+        offlineOsm: OfflineOsmProvider? = null,
         onResult: (Result<RouteResult>) -> Unit,
     ) {
         executor.execute {
             val result = runCatching {
-                fetchRoute(fromLatitude, fromLongitude, toLatitude, toLongitude, options)
+                fetchRoute(fromLatitude, fromLongitude, toLatitude, toLongitude, options, offlineOsm)
             }
             mainHandler.post { onResult(result) }
         }
@@ -141,6 +142,7 @@ object NavigationApi {
         toLatitude: Double,
         toLongitude: Double,
         options: RouteOptions,
+        offlineOsm: OfflineOsmProvider?,
     ): RouteResult {
         val payload = buildRouteRequestBody(
             fromLatitude, fromLongitude, toLatitude, toLongitude, options,
@@ -180,8 +182,9 @@ object NavigationApi {
         val route = parseRoute(body)
         // En bicicleta o a pie no se añaden radares, carriles ni límites de velocidad.
         if (!options.profile.motorized) return route
-        // Datos de vía y radares de OpenStreetMap: opcionales y con tiempo limitado.
-        return runCatching { OsmRoadData.enrichSync(route) }.getOrElse { error ->
+        // Datos de vía y radares de OpenStreetMap: en línea o guardados en las zonas descargadas.
+        val localData = runCatching { offlineOsm?.load(route) }.getOrNull()
+        return runCatching { OsmRoadData.enrichSync(route, localData) }.getOrElse { error ->
             Log.w(TAG, "No se pudieron obtener datos de vía de OSM: ${error.message}")
             route
         }

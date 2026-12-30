@@ -87,7 +87,7 @@
     <string name="offline_selection_body">Move the map to center the selection circle on the area you want to save.</string>
     <string name="offline_radius_option">%1$s km</string>
     <string name="offline_plan_summary">≈ %1$s · %2$d tiles</string>
-    <string name="offline_selection_note">Includes map, 3D buildings, Copernicus relief and a place index for offline search. Routes still need a connection.</string>
+    <string name="offline_selection_note">Includes map, 3D buildings, Copernicus relief, a place index and OSM speed limits and cameras for offline warnings. Routes still need a connection.</string>
     <string name="offline_download">Download</string>
     <string name="offline_cancel">Cancel</string>
     <string name="offline_downloading_title">Downloading area…</string>
@@ -139,7 +139,7 @@
     <string name="offline_place_empty">No results found. Try another name.</string>
     <string name="offline_place_preparing">Preparing area…</string>
     <string name="offline_place_prepare_error">Could not get the outline of the area. Try again.</string>
-    <string name="offline_place_plan_note">Includes map up to zoom %1$d, Copernicus relief and a place index. Routes still need a connection.</string>
+    <string name="offline_place_plan_note">Includes map up to zoom %1$d, Copernicus relief, a place index and OSM speed limits and cameras. Routes still need a connection.</string>
     <string name="offline_zone_details_place">%1$s · %2$s, %3$s</string>
 
     <string name="route_import_gpx">Import GPX</string>
