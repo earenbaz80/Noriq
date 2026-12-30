@@ -97,6 +97,49 @@ class OfflineStore(context: Context) {
         loadZones()
     }
 
+    /** Reemplaza una zona existente sin moverla de posición ni borrar sus archivos previos. */
+    fun updateZone(zone: OfflineZone): List<OfflineZone> = synchronized(lock) {
+        val meta = readMeta()
+        val array = meta.optJSONArray(KEY_ZONES) ?: JSONArray()
+        val next = JSONArray()
+        var replaced = false
+        for (index in 0 until array.length()) {
+            val item = array.optJSONObject(index) ?: continue
+            if (!replaced && item.optString(KEY_ID) == zone.id) {
+                next.put(zoneToJson(zone))
+                replaced = true
+            } else {
+                next.put(item)
+            }
+        }
+        if (!replaced) next.put(zoneToJson(zone))
+        meta.put(KEY_ZONES, next)
+        writeMeta(meta)
+        loadZones()
+    }
+
+    /** Mueve los archivos preparados de una actualización a sus rutas definitivas. */
+    fun commitStagedFiles(prefix: String) {
+        synchronized(lock) {
+            val stageDir = fileFor(prefix)
+            require(stageDir.isDirectory) { "No hay archivos preparados para actualizar" }
+            val files = stageDir.walkTopDown()
+                .filter { it.isFile && !it.name.endsWith(".part") && !it.name.endsWith(".tmp") }
+                .toList()
+            for (source in files) {
+                val relative = source.relativeTo(stageDir).path.replace(File.separatorChar, '/')
+                val target = fileFor(relative)
+                target.parentFile?.mkdirs()
+                if (!source.renameTo(target)) {
+                    source.copyTo(target, overwrite = true)
+                    source.delete()
+                }
+            }
+            stageDir.deleteRecursively()
+            deleteEmptyParents(stageDir.parentFile)
+        }
+    }
+
     fun deleteZone(zoneId: String): List<OfflineZone> = synchronized(lock) {
         val meta = readMeta()
         val array = meta.optJSONArray(KEY_ZONES) ?: JSONArray()
@@ -147,10 +190,44 @@ class OfflineStore(context: Context) {
 
     fun deletePlaceIndex(zoneId: String) {
         synchronized(lock) {
-            val file = runCatching { fileFor("places/$zoneId.json") }.getOrNull() ?: return
-            if (file.exists()) {
-                file.delete()
-                deleteEmptyParents(file.parentFile)
+            listOf("places/$zoneId.json", "places/$zoneId.checked").forEach { path ->
+                val file = runCatching { fileFor(path) }.getOrNull() ?: return@forEach
+                if (file.exists()) {
+                    file.delete()
+                    deleteEmptyParents(file.parentFile)
+                }
+            }
+        }
+    }
+
+    /** Indica si la zona ya tiene índice de lugares o se comprobó que no tenía lugares. */
+    fun hasPlaceRecord(zoneId: String): Boolean = synchronized(lock) {
+        val dataFile = runCatching { fileFor("places/$zoneId.json") }.getOrNull()
+        if (dataFile != null && dataFile.isFile && dataFile.length() > 0L) return@synchronized true
+        val checkedFile = runCatching { fileFor("places/$zoneId.checked") }.getOrNull()
+        checkedFile != null && checkedFile.isFile
+    }
+
+    /** Marca que la zona ya se indexó y no tenía lugares guardables. */
+    fun markPlaceChecked(zoneId: String) {
+        synchronized(lock) {
+            val oldFile = runCatching { fileFor("places/$zoneId.json") }.getOrNull()
+            if (oldFile != null && oldFile.exists()) oldFile.delete()
+            writeBytes("places/$zoneId.checked", ByteArray(0))
+        }
+    }
+
+    /** Actualiza la cantidad de lugares indexados de una zona descargada. */
+    fun updatePlaceCount(zoneId: String, placeCount: Int) {
+        synchronized(lock) {
+            val meta = readMeta()
+            val array = meta.optJSONArray(KEY_ZONES) ?: return
+            for (index in 0 until array.length()) {
+                val item = array.optJSONObject(index) ?: continue
+                if (item.optString(KEY_ID) != zoneId) continue
+                item.put(KEY_PLACE_COUNT, placeCount)
+                writeMeta(meta)
+                return
             }
         }
     }
@@ -189,7 +266,11 @@ class OfflineStore(context: Context) {
 
     /** Marca que la zona ya se consultó y no tenía límites ni radares OSM. */
     fun markOsmChecked(zoneId: String) {
-        writeBytes("osm/$zoneId.checked", ByteArray(0))
+        synchronized(lock) {
+            val oldFile = runCatching { fileFor("osm/$zoneId.dat") }.getOrNull()
+            if (oldFile != null && oldFile.exists()) oldFile.delete()
+            writeBytes("osm/$zoneId.checked", ByteArray(0))
+        }
     }
 
     /** Carga los datos OSM guardados de las zonas que cubren una ruta, sin usar Internet. */
@@ -233,7 +314,7 @@ class OfflineStore(context: Context) {
     }
 
     /** Guarda la descarga en curso para poder retomarla si la app se cierra. */
-    fun savePendingDownload(request: OfflineArea) {
+    fun savePendingDownload(request: OfflineArea, updateZoneId: String? = null) {
         synchronized(lock) {
             rootDir.mkdirs()
             val json = JSONObject()
@@ -244,6 +325,7 @@ class OfflineStore(context: Context) {
                 .put(KEY_PENDING_RADIUS_KM, request.radiusKm)
             request.bounds?.let { box -> json.put(KEY_BOUNDS, boundsToJson(box)) }
             if (request.rings.isNotEmpty()) json.put(KEY_RINGS, ringsToJson(request.rings))
+            if (!updateZoneId.isNullOrBlank()) json.put(KEY_PENDING_UPDATE_ZONE_ID, updateZoneId)
             val temp = File(rootDir, "pending.json.tmp")
             temp.writeText(json.toString(), Charsets.UTF_8)
             if (!temp.renameTo(pendingFile)) {
@@ -253,7 +335,7 @@ class OfflineStore(context: Context) {
         }
     }
 
-    fun loadPendingDownload(): OfflineArea? = synchronized(lock) {
+    fun loadPendingDownload(): OfflinePendingDownload? = synchronized(lock) {
         if (!pendingFile.isFile) return@synchronized null
         val json = runCatching { JSONObject(pendingFile.readText(Charsets.UTF_8)) }.getOrNull()
             ?: return@synchronized null
@@ -285,7 +367,9 @@ class OfflineStore(context: Context) {
             pendingFile.delete()
             return@synchronized null
         }
-        area
+        val zoneId = json.optString(KEY_PENDING_UPDATE_ZONE_ID)
+            .takeIf { it.isNotBlank() }
+        OfflinePendingDownload(area = area, zoneId = zoneId)
     }
 
     fun clearPendingDownload() {
@@ -304,6 +388,8 @@ class OfflineStore(context: Context) {
             leftovers.forEach { file ->
                 if (file.delete()) deleteEmptyParents(file.parentFile)
             }
+            val staging = File(rootDir, UPDATE_TEMP_DIR)
+            if (staging.exists()) staging.deleteRecursively()
         }
     }
 
@@ -384,13 +470,15 @@ class OfflineStore(context: Context) {
                 item.optString(KEY_KIND, OfflineAreaKind.CIRCLE.name),
             )
         }.getOrDefault(OfflineAreaKind.CIRCLE)
+        val createdAt = item.optLong(KEY_CREATED_AT, 0L)
         return OfflineZone(
             id = item.optString(KEY_ID),
             name = item.optString(KEY_NAME),
             centerLat = item.optDouble(KEY_CENTER_LAT, computedCenterLat(item)),
             centerLon = item.optDouble(KEY_CENTER_LON, computedCenterLon(item)),
             radiusKm = item.optDouble(KEY_RADIUS_KM, 5.0),
-            createdAt = item.optLong(KEY_CREATED_AT, 0L),
+            createdAt = createdAt,
+            updatedAt = item.optLong(KEY_UPDATED_AT, createdAt),
             sizeBytes = item.optLong(KEY_SIZE_BYTES, 0L),
             tileCount = item.optInt(KEY_TILE_COUNT, tiles.size),
             tiles = tiles,
@@ -414,6 +502,7 @@ class OfflineStore(context: Context) {
         put(KEY_CENTER_LON, zone.centerLon)
         put(KEY_RADIUS_KM, zone.radiusKm)
         put(KEY_CREATED_AT, zone.createdAt)
+        put(KEY_UPDATED_AT, zone.updatedAt)
         put(KEY_SIZE_BYTES, zone.sizeBytes)
         put(KEY_TILE_COUNT, zone.tileCount)
         put(KEY_TILES, JSONArray(zone.tiles))
@@ -487,6 +576,7 @@ class OfflineStore(context: Context) {
         private const val KEY_CENTER_LON = "centerLon"
         private const val KEY_RADIUS_KM = "radiusKm"
         private const val KEY_CREATED_AT = "createdAt"
+        private const val KEY_UPDATED_AT = "updatedAt"
         private const val KEY_SIZE_BYTES = "sizeBytes"
         private const val KEY_TILE_COUNT = "tileCount"
         private const val KEY_TILES = "tiles"
@@ -501,5 +591,7 @@ class OfflineStore(context: Context) {
         private const val KEY_PENDING_LATITUDE = "latitude"
         private const val KEY_PENDING_LONGITUDE = "longitude"
         private const val KEY_PENDING_RADIUS_KM = "radiusKm"
+        private const val KEY_PENDING_UPDATE_ZONE_ID = "updateZoneId"
+        const val UPDATE_TEMP_DIR = "update-tmp"
     }
 }

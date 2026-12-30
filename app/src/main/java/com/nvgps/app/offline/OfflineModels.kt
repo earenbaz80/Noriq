@@ -71,6 +71,7 @@ data class OfflineZone(
     val centerLon: Double,
     val radiusKm: Double,
     val createdAt: Long,
+    val updatedAt: Long = createdAt,
     val sizeBytes: Long,
     val tileCount: Int,
     val tiles: List<String>,
@@ -701,6 +702,12 @@ fun formatOfflineStorage(bytes: Long): String {
 /** Indica si el almacenamiento libre alcanza para la descarga estimada de una zona. */
 fun hasEnoughOfflineSpace(estimatedBytes: Long, freeBytes: Long): Boolean =
     freeBytes >= estimatedBytes
+
+/** Descarga o actualización guardada para retomarla si la app se cierra. */
+data class OfflinePendingDownload(
+    val area: OfflineArea,
+    val zoneId: String? = null,
+)
 
 data class OfflineZoneGap(
     val zone: OfflineZone,

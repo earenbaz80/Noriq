@@ -3,16 +3,21 @@ package com.nvgps.app.ui
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -38,32 +43,49 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nvgps.app.AppSettings
 import com.nvgps.app.R
 import com.nvgps.app.navigation.CountryRules
+import com.nvgps.app.navigation.CruiseGuidance
+import com.nvgps.app.navigation.LaneDirection
+import com.nvgps.app.navigation.LaneGuide
 import com.nvgps.app.navigation.NavigationGuidance
+import com.nvgps.app.navigation.OsmLimitsState
+import com.nvgps.app.navigation.SpeedCameraType
 import com.nvgps.app.navigation.PlaceResult
 import com.nvgps.app.navigation.RouteResult
 import com.nvgps.app.navigation.TripStats
@@ -93,6 +115,7 @@ import com.nvgps.app.ui.theme.pressSink
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
@@ -102,7 +125,6 @@ private val UiTextPrimary = RetroInk
 private val UiTextSecondary = RetroMuted
 private val UiNavy = RetroNavy
 private val UiBorder = RetroBorder
-private val UiSurfaceTint = RetroSand
 private val UiError = RetroError
 
 sealed interface SearchUiState {
@@ -288,24 +310,6 @@ fun SearchPanel(
                         text = stringResource(R.string.search_close),
                         color = UiTextSecondary,
                         fontWeight = FontWeight.Medium,
-                    )
-                }
-                Spacer(Modifier.width(6.dp))
-                Button(
-                    onClick = {
-                        focusManager.clearFocus()
-                        onSearch()
-                    },
-                    enabled = query.isNotBlank() && state !is SearchUiState.Loading,
-                    shape = RoundedCornerShape(0.dp),
-                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
-                    modifier = Modifier
-                        .height(42.dp)
-                        .pressSink(),
-                ) {
-                    Text(
-                        text = stringResource(R.string.search_action),
-                        fontWeight = FontWeight.SemiBold,
                     )
                 }
             }
@@ -619,6 +623,7 @@ fun RouteSummaryCard(
     onExportGpx: (() -> Unit)? = null,
     metric: Boolean = country?.metric ?: true,
     use24h: Boolean = true,
+    limitsState: OsmLimitsState? = null,
     modifier: Modifier = Modifier,
 ) {
     val eta = remember(route, use24h) { formatEta(route.durationSeconds, use24h) }
@@ -687,6 +692,7 @@ fun RouteSummaryCard(
                         route = route,
                         country = country,
                         eta = eta,
+                        limitsState = limitsState,
                         onExportGpx = onExportGpx,
                         modifier = Modifier.weight(1f),
                     )
@@ -709,6 +715,7 @@ fun RouteSummaryCard(
                     route = route,
                     country = country,
                     eta = eta,
+                    limitsState = limitsState,
                     onExportGpx = onExportGpx,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -732,6 +739,7 @@ private fun RouteMeta(
     route: RouteResult,
     country: CountryRules?,
     eta: String,
+    limitsState: OsmLimitsState?,
     onExportGpx: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
@@ -752,6 +760,32 @@ private fun RouteMeta(
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
             )
+        }
+        limitsState?.takeIf { it != OsmLimitsState.AVAILABLE }?.let { state ->
+            Spacer(Modifier.height(6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (state == OsmLimitsState.LOADING) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(12.dp),
+                        color = UiBlue,
+                        strokeWidth = 1.6.dp,
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(R.string.route_osm_limits_loading),
+                        color = UiTextSecondary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                } else {
+                    Text(
+                        text = stringResource(R.string.route_osm_limits_unavailable),
+                        color = RetroCoral,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
         }
         if (country != null || onExportGpx != null) {
             Spacer(Modifier.height(6.dp))
@@ -903,7 +937,284 @@ private fun InfoChip(text: String, accent: Color, background: Color) {
 }
 
 @Composable
-fun NavigationHud(
+private fun GlassPanel(
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val shape = RoundedCornerShape(18.dp)
+    Box(modifier = modifier.shadow(10.dp, shape, clip = false)) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .blur(18.dp)
+                .background(RetroCream.copy(alpha = 0.55f), shape),
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            Color.White.copy(alpha = 0.82f),
+                            RetroCream.copy(alpha = 0.74f),
+                        ),
+                    ),
+                )
+                .border(1.dp, Color.White.copy(alpha = 0.70f), shape),
+        ) {
+            content()
+        }
+    }
+}
+
+@Composable
+private fun CompactAlertChip(
+    text: String,
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(6.dp),
+        color = color,
+        modifier = modifier,
+    ) {
+        Text(
+            text = text,
+            color = RetroOnAccent,
+            fontWeight = FontWeight.Bold,
+            fontSize = 11.5.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+        )
+    }
+}
+
+@Composable
+private fun NavigationManeuverRow(
+    guidance: NavigationGuidance,
+    metric: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            modifier = Modifier
+                .size(42.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(UiBlue),
+            contentAlignment = Alignment.Center,
+        ) {
+            ManeuverIcon(
+                type = guidance.maneuverType,
+                modifier = Modifier.size(26.dp),
+                tint = RetroOnAccent,
+            )
+        }
+        Spacer(Modifier.width(9.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = maneuverDistanceLabel(guidance),
+                    color = UiBlue,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 17.sp,
+                    lineHeight = 20.sp,
+                    maxLines = 1,
+                )
+                val limit = guidance.speedLimitKmh
+                if (limit != null && limit > 0) {
+                    Spacer(Modifier.width(6.dp))
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = RetroMustard,
+                    ) {
+                        Text(
+                            text = formatSpeedLimit(limit, metric),
+                            color = RetroInk,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 10.5.sp,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                        )
+                    }
+                }
+            }
+            Text(
+                text = guidance.instruction,
+                color = UiTextPrimary,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 13.5.sp,
+                lineHeight = 17.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+private fun hasNavigationExtras(guidance: NavigationGuidance): Boolean =
+    guidance.averageZoneActive ||
+        guidance.averageZoneDistanceMeters != null ||
+        guidance.radarDistanceMeters != null ||
+        guidance.laneGuide != null ||
+        !guidance.laneHint.isNullOrBlank() ||
+        !guidance.signpost.isNullOrBlank()
+
+@Composable
+private fun NavigationExtras(
+    guidance: NavigationGuidance,
+    metric: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val zoneText = averageZoneWarningText(
+        active = guidance.averageZoneActive,
+        distanceMeters = guidance.averageZoneDistanceMeters,
+        speedLimitKmh = guidance.averageZoneSpeedLimitKmh,
+        metric = metric,
+    )
+    val radarText = guidance.radarDistanceMeters?.let { distance ->
+        radarWarningText(
+            guidance.radarType,
+            distance,
+            guidance.radarSpeedLimitKmh,
+            metric,
+        )
+    }
+    val laneGuide = guidance.laneGuide
+    val laneHint = guidance.laneHint?.takeIf { it.isNotBlank() }
+    val signpost = guidance.signpost?.takeIf { it.isNotBlank() }
+    if (zoneText == null && radarText == null && laneGuide == null && laneHint == null && signpost == null) return
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        zoneText?.let { CompactAlertChip(it, RetroPlum) }
+        radarText?.let { CompactAlertChip(it, RetroCoral) }
+        if (laneGuide != null) {
+            LaneGuidancePanel(guide = laneGuide, fallbackText = guidance.laneHint)
+        } else if (laneHint != null) {
+            Text(
+                text = stringResource(R.string.nav_lane_hint, laneHint),
+                color = RetroPlum,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        signpost?.let { sign ->
+            Text(
+                text = stringResource(R.string.nav_signpost, sign),
+                color = UiTextSecondary,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun NavigationFooter(
+    guidance: NavigationGuidance,
+    isRerouting: Boolean,
+    rerouteMessage: String?,
+    following: Boolean,
+    onBackToRoute: () -> Unit,
+    use24h: Boolean,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(modifier = Modifier.weight(1f)) {
+            when {
+                isRerouting -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(12.dp),
+                        color = UiBlue,
+                        strokeWidth = 1.8.dp,
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(R.string.nav_rerouting),
+                        color = UiBlue,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                rerouteMessage != null -> Text(
+                    text = rerouteMessage,
+                    color = UiError,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                else -> Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(
+                            R.string.nav_remaining,
+                            formatDistanceMeters(guidance.remainingDistanceMeters),
+                            formatDuration(guidance.remainingDurationSeconds),
+                        ),
+                        color = UiTextSecondary,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(
+                            R.string.nav_eta,
+                            formatEta(guidance.remainingDurationSeconds, use24h),
+                        ),
+                        color = UiTextSecondary,
+                        fontSize = 11.5.sp,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+        if (!following) {
+            Spacer(Modifier.width(8.dp))
+            Row(
+                modifier = Modifier
+                    .height(28.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(RetroPlumSoft)
+                    .pressSink()
+                    .plainClickable(onClick = onBackToRoute)
+                    .padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_navigation),
+                    contentDescription = null,
+                    tint = RetroPlum,
+                    modifier = Modifier.size(14.dp),
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    text = stringResource(R.string.nav_back_to_route),
+                    color = RetroPlum,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.5.sp,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LegacyNavigationHud(
     guidance: NavigationGuidance?,
     destinationName: String,
     isRerouting: Boolean,
@@ -915,268 +1226,926 @@ fun NavigationHud(
     use24h: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
-    Surface(
-        shape = RoundedCornerShape(0.dp),
-        color = RetroCream.copy(alpha = 0.97f),
-        shadowElevation = 10.dp,
-        modifier = modifier.fillMaxWidth(),
-    ) {
-        Column {
-        when {
-            guidance == null -> Row(
-                modifier = Modifier.padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(22.dp),
-                    color = UiBlue,
-                    strokeWidth = 2.5.dp,
-                )
-                Spacer(Modifier.width(12.dp))
-                Text(
-                    text = stringResource(R.string.nav_preparing),
-                    color = UiTextPrimary,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 14.sp,
-                )
-            }
-            guidance.arrived -> Row(
-                modifier = Modifier.padding(14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(58.dp)
-                        .clip(RoundedCornerShape(0.dp))
-                        .background(RetroMint),
-                    contentAlignment = Alignment.Center,
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        val wide = maxWidth >= 600.dp
+        GlassPanel(modifier = Modifier.fillMaxWidth()) {
+            when {
+                guidance == null -> Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    ManeuverIcon(
-                        type = 4,
-                        modifier = Modifier.size(36.dp),
-                        tint = RetroOnAccent,
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        color = UiBlue,
+                        strokeWidth = 2.dp,
                     )
-                }
-                Spacer(Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
+                    Spacer(Modifier.width(9.dp))
                     Text(
-                        text = stringResource(R.string.nav_arrived_title),
+                        text = stringResource(R.string.nav_preparing),
                         color = UiTextPrimary,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 18.sp,
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = destinationName,
-                        color = UiTextSecondary,
+                        fontWeight = FontWeight.SemiBold,
                         fontSize = 13.sp,
-                        lineHeight = 17.sp,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
                     )
-                    tripStats?.let { stats ->
-                        val altitude = stats.maxAltitudeMeters?.let { "${it.roundToInt()} m" } ?: "—"
-                        val slope = stats.slopePercent()?.let { "$it %" } ?: "—"
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = stringResource(
-                                R.string.nav_trip_stats,
-                                stats.speedFor(metric),
-                                if (metric) "km/h" else "mph",
-                                altitude,
-                                slope,
-                            ),
-                            color = UiTextSecondary,
-                            fontSize = 11.5.sp,
-                        )
-                    }
                 }
-            }
-            else -> Column(modifier = Modifier.padding(14.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                guidance.arrived -> Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Box(
                         modifier = Modifier
-                            .size(62.dp)
-                            .clip(RoundedCornerShape(0.dp))
-                            .background(UiBlue),
+                            .size(42.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(RetroMint),
                         contentAlignment = Alignment.Center,
                     ) {
                         ManeuverIcon(
-                            type = guidance.maneuverType,
-                            modifier = Modifier.size(38.dp),
+                            type = 4,
+                            modifier = Modifier.size(26.dp),
                             tint = RetroOnAccent,
                         )
                     }
-                    Spacer(Modifier.width(12.dp))
+                    Spacer(Modifier.width(9.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = maneuverDistanceLabel(guidance),
-                                color = UiBlue,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 20.sp,
-                                lineHeight = 24.sp,
-                                maxLines = 1,
-                            )
-                            val limit = guidance.speedLimitKmh
-                            if (limit != null && limit > 0) {
-                                Spacer(Modifier.width(8.dp))
-                                Surface(
-                                    shape = RoundedCornerShape(0.dp),
-                                    color = RetroMustard,
-                                ) {
-                                    Text(
-                                        text = formatSpeedLimit(limit, metric),
-                                        color = RetroInk,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 11.5.sp,
-                                        maxLines = 1,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                    )
-                                }
-                            }
-                        }
-                        Spacer(Modifier.height(2.dp))
                         Text(
-                            text = guidance.instruction,
+                            text = stringResource(R.string.nav_arrived_title),
                             color = UiTextPrimary,
-                            fontWeight = FontWeight.SemiBold,
+                            fontWeight = FontWeight.Bold,
                             fontSize = 15.sp,
-                            lineHeight = 20.sp,
-                            maxLines = 3,
+                        )
+                        Text(
+                            text = destinationName,
+                            color = UiTextSecondary,
+                            fontSize = 12.sp,
+                            lineHeight = 15.sp,
+                            maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
+                        tripStats?.let { stats ->
+                            val altitude = stats.maxAltitudeMeters?.let { "${it.roundToInt()} m" } ?: "—"
+                            val slope = stats.slopePercent()?.let { "$it %" } ?: "—"
+                            Text(
+                                text = stringResource(
+                                    R.string.nav_trip_stats,
+                                    stats.speedFor(metric),
+                                    if (metric) "km/h" else "mph",
+                                    altitude,
+                                    slope,
+                                ),
+                                color = UiTextSecondary,
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
-                guidance.radarDistanceMeters?.let { distance ->
-                    val radarLimit = guidance.radarSpeedLimitKmh
-                    Spacer(Modifier.height(6.dp))
-                    Surface(
-                        shape = RoundedCornerShape(0.dp),
-                        color = RetroCoral,
-                        shadowElevation = 6.dp,
-                    ) {
+                else -> Column(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    val hasExtras = hasNavigationExtras(guidance)
+                    if (wide && hasExtras) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            NavigationManeuverRow(
+                                guidance = guidance,
+                                metric = metric,
+                                modifier = Modifier.weight(1f),
+                            )
+                            NavigationExtras(
+                                guidance = guidance,
+                                metric = metric,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    } else {
+                        NavigationManeuverRow(guidance = guidance, metric = metric)
+                        if (hasExtras) NavigationExtras(guidance = guidance, metric = metric)
+                    }
+                    NavigationFooter(
+                        guidance = guidance,
+                        isRerouting = isRerouting,
+                        rerouteMessage = rerouteMessage,
+                        following = following,
+                        onBackToRoute = onBackToRoute,
+                        use24h = use24h,
+                    )
+                }
+            }
+        }
+    }
+}
+
+private val NavigationBlue = Color(0xFF2F6FB2)
+private val NavigationArrivalGreen = Color(0xFF2E8B6E)
+private val NavigationSidebarColor = Color(0xFF5B6168)
+private val NavigationAlertRed = Color(0xFFD6453D)
+
+@Composable
+fun NavigationHud(
+    guidance: NavigationGuidance?,
+    destinationName: String,
+    isRerouting: Boolean,
+    rerouteMessage: String?,
+    following: Boolean,
+    onBackToRoute: () -> Unit,
+    metric: Boolean = true,
+    tripStats: TripStats? = null,
+    use24h: Boolean = true,
+    limitsState: OsmLimitsState? = null,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .widthIn(max = 360.dp),
+        verticalArrangement = Arrangement.spacedBy(7.dp),
+    ) {
+        when {
+            guidance == null -> NavigationCardSurface {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        color = Color.White,
+                        strokeWidth = 2.dp,
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = stringResource(R.string.nav_preparing),
+                        color = Color.White,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 14.sp,
+                    )
+                }
+            }
+            guidance.arrived -> NavigationCardSurface(color = NavigationArrivalGreen) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    ManeuverIcon(
+                        type = 4,
+                        modifier = Modifier.size(42.dp),
+                        tint = Color.White,
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = if (radarLimit != null && radarLimit > 0) {
-                                stringResource(
-                                    R.string.nav_radar,
-                                    formatDistanceMeters(distance),
-                                    formatSpeedLimit(radarLimit, metric),
-                                )
-                            } else {
-                                stringResource(R.string.nav_radar_no_limit, formatDistanceMeters(distance))
-                            },
-                            color = RetroOnAccent,
+                            text = stringResource(R.string.nav_arrived_title),
+                            color = Color.White,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 12.5.sp,
-                            maxLines = 1,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            fontSize = 17.sp,
+                            lineHeight = 20.sp,
                         )
+                        Text(
+                            text = destinationName,
+                            color = Color.White.copy(alpha = 0.88f),
+                            fontSize = 12.5.sp,
+                            lineHeight = 16.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        tripStats?.let { stats ->
+                            val altitude = stats.maxAltitudeMeters?.let { "${it.roundToInt()} m" } ?: "—"
+                            val slope = stats.slopePercent()?.let { "$it %" } ?: "—"
+                            Text(
+                                text = stringResource(
+                                    R.string.nav_trip_stats,
+                                    stats.speedFor(metric),
+                                    if (metric) "km/h" else "mph",
+                                    altitude,
+                                    slope,
+                                ),
+                                color = Color.White.copy(alpha = 0.82f),
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
-                guidance.laneHint?.takeIf { it.isNotBlank() }?.let { hint ->
-                    Spacer(Modifier.height(4.dp))
+            }
+            else -> {
+                NavigationInstructionCard(guidance = guidance)
+                if (hasNavigationExtras(guidance)) {
+                    NavigationAlertCards(guidance = guidance, metric = metric)
+                }
+                if (isRerouting || rerouteMessage != null || !following) {
+                    NavigationStatusCard(
+                        isRerouting = isRerouting,
+                        rerouteMessage = rerouteMessage,
+                        following = following,
+                        onBackToRoute = onBackToRoute,
+                    )
+                }
+                limitsState?.takeIf { it != OsmLimitsState.AVAILABLE }?.let { state ->
+                    NavigationLimitStatusCard(state = state)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NavigationLimitStatusCard(state: OsmLimitsState) {
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = Color(0xF2FFFFFF),
+        shadowElevation = 5.dp,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (state == OsmLimitsState.LOADING) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(11.dp),
+                    color = NavigationBlue,
+                    strokeWidth = 1.6.dp,
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = stringResource(R.string.route_osm_limits_loading),
+                    color = UiTextSecondary,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(NavigationAlertRed),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = stringResource(R.string.route_osm_limits_unavailable),
+                    color = NavigationAlertRed,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun NavigationCardSurface(
+    color: Color = NavigationBlue,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(9.dp),
+        color = color,
+        shadowElevation = 8.dp,
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        content()
+    }
+}
+
+@Composable
+private fun NavigationInstructionCard(guidance: NavigationGuidance) {
+    NavigationCardSurface {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ManeuverIcon(
+                type = guidance.maneuverType,
+                modifier = Modifier.size(58.dp),
+                tint = Color.White,
+            )
+            Spacer(Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = tomTomManeuverDistance(guidance),
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 25.sp,
+                    lineHeight = 27.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(1.dp))
+                Text(
+                    text = guidance.instruction,
+                    color = Color.White.copy(alpha = 0.96f),
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 14.sp,
+                    lineHeight = 17.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+private fun tomTomManeuverDistance(guidance: NavigationGuidance): String {
+    if (!guidance.isFinalStep && guidance.distanceToManeuverMeters <= 12.0) return "Ahora"
+    return formatDistanceMeters(guidance.distanceToManeuverMeters)
+}
+
+@Composable
+private fun NavigationAlertCards(
+    guidance: NavigationGuidance,
+    metric: Boolean,
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (guidance.laneGuide != null) {
+            Surface(
+                shape = RoundedCornerShape(9.dp),
+                color = Color.White.copy(alpha = 0.95f),
+                shadowElevation = 6.dp,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                ) {
+                    LaneGuidancePanel(
+                        guide = guidance.laneGuide,
+                        fallbackText = guidance.laneHint,
+                    )
+                }
+            }
+        } else {
+            guidance.laneHint?.takeIf { it.isNotBlank() }?.let { hint ->
+                Surface(
+                    shape = RoundedCornerShape(9.dp),
+                    color = Color.White.copy(alpha = 0.95f),
+                    shadowElevation = 6.dp,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
                     Text(
                         text = stringResource(R.string.nav_lane_hint, hint),
-                        color = RetroPlum,
-                        fontSize = 12.sp,
+                        color = RetroInk,
+                        fontSize = 12.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
                     )
                 }
-                guidance.signpost?.takeIf { it.isNotBlank() }?.let { sign ->
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = stringResource(R.string.nav_signpost, sign),
-                        color = UiTextSecondary,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                Spacer(Modifier.height(10.dp))
+            }
+        }
+        averageZoneWarningText(
+            active = guidance.averageZoneActive,
+            distanceMeters = guidance.averageZoneDistanceMeters,
+            speedLimitKmh = guidance.averageZoneSpeedLimitKmh,
+            metric = metric,
+        )?.let { text -> NavigationBannerCard(text = text, color = RetroPlum) }
+        guidance.radarDistanceMeters?.let { distance ->
+            NavigationBannerCard(
+                text = radarWarningText(
+                    guidance.radarType,
+                    distance,
+                    guidance.radarSpeedLimitKmh,
+                    metric,
+                ),
+                color = RetroCoral,
+            )
+        }
+        guidance.signpost?.takeIf { it.isNotBlank() }?.let { sign ->
+            Surface(
+                shape = RoundedCornerShape(9.dp),
+                color = NavigationSidebarColor.copy(alpha = 0.92f),
+                shadowElevation = 5.dp,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = stringResource(R.string.nav_signpost, sign),
+                    color = Color.White,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun NavigationBannerCard(text: String, color: Color) {
+    Surface(
+        shape = RoundedCornerShape(9.dp),
+        color = color,
+        shadowElevation = 5.dp,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Text(
+            text = text,
+            color = Color.White,
+            fontWeight = FontWeight.Bold,
+            fontSize = 12.5.sp,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+        )
+    }
+}
+
+@Composable
+private fun NavigationStatusCard(
+    isRerouting: Boolean,
+    rerouteMessage: String?,
+    following: Boolean,
+    onBackToRoute: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(9.dp),
+        color = Color.White.copy(alpha = 0.94f),
+        shadowElevation = 5.dp,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(modifier = Modifier.weight(1f)) {
                 when {
                     isRerouting -> Row(verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(
-                            modifier = Modifier.size(14.dp),
+                            modifier = Modifier.size(13.dp),
                             color = UiBlue,
                             strokeWidth = 2.dp,
                         )
-                        Spacer(Modifier.width(7.dp))
+                        Spacer(Modifier.width(6.dp))
                         Text(
                             text = stringResource(R.string.nav_rerouting),
                             color = UiBlue,
-                            fontSize = 12.5.sp,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                     rerouteMessage != null -> Text(
                         text = rerouteMessage,
                         color = UiError,
-                        fontSize = 12.5.sp,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    else -> Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = stringResource(
-                                R.string.nav_remaining,
-                                formatDistanceMeters(guidance.remainingDistanceMeters),
-                                formatDuration(guidance.remainingDurationSeconds),
-                            ),
-                            color = UiTextSecondary,
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                        )
-                        Spacer(Modifier.weight(1f))
-                        Text(
-                            text = stringResource(
-                                R.string.nav_eta,
-                                formatEta(guidance.remainingDurationSeconds, use24h),
-                            ),
-                            color = UiTextSecondary,
-                            fontSize = 12.5.sp,
-                            maxLines = 1,
-                        )
-                    }
+                    else -> Spacer(Modifier.height(1.dp))
                 }
             }
-        }
             if (!following) {
+                Spacer(Modifier.width(8.dp))
                 Row(
                     modifier = Modifier
-                        .padding(start = 14.dp, end = 14.dp, bottom = 14.dp)
-                        .fillMaxWidth()
-                        .height(42.dp)
+                        .height(30.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(RetroPlumSoft)
                         .pressSink()
                         .plainClickable(onClick = onBackToRoute)
-                        .padding(horizontal = 14.dp),
+                        .padding(horizontal = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center,
                 ) {
                     Icon(
                         painter = painterResource(R.drawable.ic_navigation),
                         contentDescription = null,
                         tint = RetroPlum,
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(14.dp),
                     )
-                    Spacer(Modifier.width(7.dp))
+                    Spacer(Modifier.width(4.dp))
                     Text(
                         text = stringResource(R.string.nav_back_to_route),
                         color = RetroPlum,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp,
+                        fontSize = 11.5.sp,
+                        maxLines = 1,
                     )
                 }
             }
         }
+    }
+}
+
+@Composable
+fun NavigationSidebar(
+    guidance: NavigationGuidance?,
+    destinationName: String,
+    routeTotalDistanceMeters: Double? = null,
+    use24h: Boolean = true,
+    modifier: Modifier = Modifier,
+) {
+    var now by remember { mutableStateOf(LocalTime.now()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            now = LocalTime.now()
+            delay(15_000L)
+        }
+    }
+    val clockPattern = if (use24h) "HH:mm" else "h:mm a"
+    val clock = remember(now, use24h) {
+        now.format(DateTimeFormatter.ofPattern(clockPattern, Locale.US))
+    }
+    val remainingDuration = guidance?.remainingDurationSeconds
+    val totalDistance = routeTotalDistanceMeters?.takeIf { it > 1.0 }
+    val progress = if (guidance != null && totalDistance != null) {
+        ((totalDistance - guidance.remainingDistanceMeters) / totalDistance)
+            .coerceIn(0.0, 1.0)
+            .toFloat()
+    } else {
+        0f
+    }
+    val eta = remainingDuration?.let { formatEta(it, use24h) } ?: "--:--"
+
+    Surface(
+        shape = RoundedCornerShape(9.dp),
+        color = NavigationSidebarColor.copy(alpha = 0.93f),
+        shadowElevation = 8.dp,
+        modifier = modifier
+            .width(82.dp)
+            .fillMaxHeight(),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .fillMaxHeight()
+                .padding(horizontal = 6.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                text = clock,
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+                fontSize = 15.sp,
+                lineHeight = 17.sp,
+                maxLines = 1,
+            )
+            Spacer(Modifier.height(3.dp))
+            Text(
+                text = stringResource(R.string.nav_sidebar_remaining),
+                color = Color.White.copy(alpha = 0.72f),
+                fontSize = 8.5.sp,
+                maxLines = 1,
+            )
+            Text(
+                text = guidance?.remainingDistanceMeters?.let { formatSidebarDistance(it) } ?: "—",
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+                fontSize = 13.sp,
+                lineHeight = 15.sp,
+                maxLines = 1,
+            )
+            Spacer(Modifier.height(5.dp))
+            Surface(
+                shape = RoundedCornerShape(5.dp),
+                color = NavigationAlertRed,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = remainingDuration?.let { formatDuration(it) } ?: "—",
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.5.sp,
+                    maxLines = 1,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 2.dp, vertical = 4.dp),
+                )
+            }
+            Spacer(Modifier.height(5.dp))
+            Text(
+                text = stringResource(R.string.nav_sidebar_eta),
+                color = Color.White.copy(alpha = 0.72f),
+                fontSize = 8.5.sp,
+                maxLines = 1,
+            )
+            Text(
+                text = eta,
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+                fontSize = 11.5.sp,
+                maxLines = 1,
+            )
+            Spacer(Modifier.height(4.dp))
+            RouteProgressBar(
+                progress = progress,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .heightIn(min = 80.dp),
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = destinationName,
+                color = Color.White.copy(alpha = 0.90f),
+                fontSize = 8.5.sp,
+                lineHeight = 10.5.sp,
+                fontWeight = FontWeight.Medium,
+                textAlign = TextAlign.Center,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+private fun formatSidebarDistance(meters: Double): String {
+    val value = meters.coerceAtLeast(0.0)
+    if (value < 1000.0) {
+        val rounded = ((value / 10.0).roundToInt() * 10).coerceAtLeast(0)
+        return "$rounded m"
+    }
+    val km = value / 1000.0
+    val roundedTenth = (km * 10.0).roundToInt() / 10.0
+    return if (roundedTenth % 1.0 == 0.0) {
+        "${roundedTenth.toInt()} km"
+    } else {
+        String.format(Locale.US, "%.1f", roundedTenth).replace('.', ',') + " km"
+    }
+}
+
+@Composable
+private fun RouteProgressBar(
+    progress: Float,
+    modifier: Modifier = Modifier,
+) {
+    val clamped = progress.coerceIn(0f, 1f)
+    BoxWithConstraints(modifier = modifier) {
+        val density = LocalDensity.current
+        val barHeight = if (maxHeight.value.isFinite()) maxHeight else 160.dp
+        val heightPx = with(density) { barHeight.toPx() }
+        val topPad = with(density) { 12.dp.toPx() }
+        val bottomPad = with(density) { 18.dp.toPx() }
+        val usable = (heightPx - topPad - bottomPad).coerceAtLeast(1f)
+        val carY = topPad + usable * clamped
+        val carSize = 24.dp
+        val carSizePx = with(density) { carSize.toPx() }
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val cx = size.width / 2f
+            val top = topPad
+            val bottom = (size.height - bottomPad).coerceAtLeast(top + 8f)
+            val stroke = 3.5.dp.toPx()
+            drawLine(
+                color = Color.White.copy(alpha = 0.28f),
+                start = Offset(cx, top),
+                end = Offset(cx, bottom),
+                strokeWidth = stroke,
+                cap = StrokeCap.Round,
+            )
+            drawLine(
+                color = Color.White.copy(alpha = 0.88f),
+                start = Offset(cx, carY),
+                end = Offset(cx, bottom),
+                strokeWidth = stroke,
+                cap = StrokeCap.Round,
+            )
+            drawLine(
+                color = NavigationAlertRed,
+                start = Offset(cx, top),
+                end = Offset(cx, carY),
+                strokeWidth = stroke,
+                cap = StrokeCap.Round,
+            )
+            drawCircle(
+                color = Color.White,
+                radius = 3.dp.toPx(),
+                center = Offset(cx, top),
+            )
+            val destinationFlag = Path().apply {
+                moveTo(cx, bottom + 2.dp.toPx())
+                lineTo(cx - 6.dp.toPx(), bottom + 12.dp.toPx())
+                lineTo(cx + 6.dp.toPx(), bottom + 12.dp.toPx())
+                close()
+            }
+            drawPath(destinationFlag, color = Color.White)
+        }
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .offset { IntOffset(0, (carY - carSizePx / 2f).roundToInt()) }
+                .size(carSize)
+                .clip(CircleShape)
+                .background(NavigationAlertRed),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_profile_car),
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(15.dp),
+            )
+        }
+    }
+}
+
+@Composable
+fun NavigationRoundButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    background: Color = Color.White.copy(alpha = 0.94f),
+    description: String? = null,
+    content: @Composable () -> Unit,
+) {
+    Box(
+        modifier = modifier
+            .size(42.dp)
+            .shadow(4.dp, CircleShape)
+            .clip(CircleShape)
+            .background(background)
+            .pressSink()
+            .plainClickable(onClick = onClick)
+            .then(
+                if (description != null) {
+                    Modifier.semantics { contentDescription = description }
+                } else {
+                    Modifier
+                },
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        content()
+    }
+}
+
+@Composable
+fun CruiseHud(
+    guidance: CruiseGuidance?,
+    hasFix: Boolean,
+    hasData: Boolean,
+    dataLoading: Boolean,
+    restrictedCountryName: String?,
+    metric: Boolean = true,
+    onExit: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val statusText = when {
+        !hasFix -> stringResource(R.string.cruise_waiting_gps)
+        dataLoading && !hasData -> stringResource(R.string.cruise_loading)
+        !hasData -> stringResource(R.string.cruise_no_data)
+        else -> null
+    }
+    val zoneText = guidance?.let { current ->
+        averageZoneWarningText(
+            active = current.averageZoneActive,
+            distanceMeters = current.averageZoneDistanceMeters,
+            speedLimitKmh = current.averageZoneSpeedLimitKmh,
+            metric = metric,
+        )
+    }
+    val radarText = guidance?.radarDistanceMeters?.let { distance ->
+        radarWarningText(
+            guidance.radarType,
+            distance,
+            guidance.radarSpeedLimitKmh,
+            metric,
+        )
+    }
+    GlassPanel(modifier = modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = stringResource(R.string.cruise_title),
+                    color = UiTextPrimary,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp,
+                    modifier = Modifier.weight(1f),
+                )
+                val limit = guidance?.speedLimitKmh
+                if (limit != null && limit > 0) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = RetroMustard,
+                    ) {
+                        Text(
+                            text = formatSpeedLimit(limit, metric),
+                            color = RetroInk,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 11.5.sp,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
+                } else if (hasFix && !dataLoading && hasData) {
+                    Text(
+                        text = stringResource(R.string.cruise_limit_unknown),
+                        color = UiTextSecondary,
+                        fontSize = 11.5.sp,
+                    )
+                }
+                Spacer(Modifier.width(6.dp))
+                Row(
+                    modifier = Modifier
+                        .height(28.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(UiSoftBlue)
+                        .pressSink()
+                        .plainClickable(onClick = onExit)
+                        .padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.cruise_stop),
+                        color = UiBlue,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.5.sp,
+                    )
+                }
+            }
+            statusText?.let { text ->
+                Text(
+                    text = text,
+                    color = UiTextSecondary,
+                    fontSize = 11.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            restrictedCountryName?.let { name ->
+                Text(
+                    text = stringResource(R.string.cruise_radar_restricted, name),
+                    color = RetroCoral,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            zoneText?.let { CompactAlertChip(it, RetroPlum) }
+            radarText?.let { CompactAlertChip(it, RetroCoral) }
+        }
+    }
+}
+
+@Composable
+internal fun radarWarningText(
+    type: SpeedCameraType?,
+    distanceMeters: Double,
+    speedLimitKmh: Int?,
+    metric: Boolean,
+): String {
+    val distance = formatDistanceMeters(distanceMeters)
+    val limit = speedLimitKmh?.takeIf { it > 0 }
+    val kind = when (type) {
+        SpeedCameraType.FIXED -> stringResource(R.string.camera_type_fixed)
+        SpeedCameraType.MOBILE -> stringResource(R.string.camera_type_mobile)
+        SpeedCameraType.RED_LIGHT -> stringResource(R.string.camera_type_red_light)
+        SpeedCameraType.AVERAGE_SPEED -> stringResource(R.string.camera_type_average_speed)
+        null -> null
+    }
+    return when {
+        kind != null && limit != null -> stringResource(
+            R.string.nav_radar_kind,
+            kind,
+            distance,
+            formatSpeedLimit(limit, metric),
+        )
+        kind != null -> stringResource(R.string.nav_radar_kind_no_limit, kind, distance)
+        limit != null -> stringResource(
+            R.string.nav_radar,
+            distance,
+            formatSpeedLimit(limit, metric),
+        )
+        else -> stringResource(R.string.nav_radar_no_limit, distance)
+    }
+}
+
+@Composable
+internal fun averageZoneWarningText(
+    active: Boolean,
+    distanceMeters: Double?,
+    speedLimitKmh: Int?,
+    metric: Boolean,
+): String? {
+    val limit = speedLimitKmh?.takeIf { it > 0 }?.let { formatSpeedLimit(it, metric) }
+    return when {
+        active && limit != null -> stringResource(R.string.nav_average_zone_active_limit, limit)
+        active -> stringResource(R.string.nav_average_zone_active)
+        distanceMeters != null && limit != null -> stringResource(
+            R.string.nav_average_zone_ahead_limit,
+            formatDistanceMeters(distanceMeters),
+            limit,
+        )
+        distanceMeters != null -> stringResource(
+            R.string.nav_average_zone_ahead,
+            formatDistanceMeters(distanceMeters),
+        )
+        else -> null
     }
 }
 
@@ -1252,6 +2221,80 @@ fun TachometerOverlay(
                     color = if (overLimit) Color.White else UiTextPrimary,
                     fontWeight = FontWeight.Bold,
                     fontSize = 16.sp,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun NavigationSpeedCapsule(
+    speedKmh: Float,
+    speedLimitKmh: Int?,
+    metric: Boolean = true,
+    overspeedAlert: Boolean = true,
+    overspeedMarginPercent: Int = 5,
+    modifier: Modifier = Modifier,
+) {
+    val speed = (if (metric) speedKmh else speedKmh / 1.609344f).roundToInt().coerceAtLeast(0)
+    val speedUnit = if (metric) "km/h" else "mph"
+    val overLimit = isOverspeed(speedKmh, speedLimitKmh, overspeedAlert, overspeedMarginPercent)
+    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
+        val limit = speedLimitKmh?.takeIf { it > 0 }
+        if (limit != null) {
+            val limitValue = if (metric) limit else (limit / 1.609344f).roundToInt()
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .shadow(4.dp, CircleShape)
+                    .clip(CircleShape)
+                    .background(if (overLimit) Color(0xFFD32F2F) else Color.White),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (!overLimit) {
+                    Canvas(modifier = Modifier.matchParentSize()) {
+                        drawCircle(
+                            color = Color(0xFFD93A3A),
+                            radius = size.minDimension / 2f - 3.dp.toPx(),
+                            style = Stroke(width = 3.5.dp.toPx()),
+                        )
+                    }
+                }
+                Text(
+                    text = limitValue.toString(),
+                    color = if (overLimit) Color.White else Color(0xFF1C1C1E),
+                    fontFamily = FontFamily.SansSerif,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp,
+                )
+            }
+            Spacer(Modifier.width(6.dp))
+        }
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = Color(0xFF2B2F36).copy(alpha = 0.92f),
+            shadowElevation = 6.dp,
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.Bottom,
+            ) {
+                Text(
+                    text = speed.toString(),
+                    color = if (overLimit) Color(0xFFFF6B6B) else Color.White,
+                    fontFamily = FontFamily.SansSerif,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 24.sp,
+                    lineHeight = 26.sp,
+                )
+                Spacer(Modifier.width(3.dp))
+                Text(
+                    text = speedUnit,
+                    color = Color.White.copy(alpha = 0.85f),
+                    fontFamily = FontFamily.SansSerif,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 11.sp,
+                    modifier = Modifier.padding(bottom = 3.dp),
                 )
             }
         }
@@ -1359,6 +2402,95 @@ private fun maneuverKind(type: Int): ManeuverKind = when (type) {
     12, 13 -> ManeuverKind.UTURN
     26, 27 -> ManeuverKind.ROUNDABOUT
     else -> ManeuverKind.STRAIGHT
+}
+
+@Composable
+private fun LaneGuidancePanel(
+    guide: LaneGuide,
+    fallbackText: String?,
+) {
+    val description = fallbackText?.trim()?.takeIf { it.isNotEmpty() }?.let {
+        stringResource(R.string.nav_lane_hint, it)
+    } ?: stringResource(R.string.nav_lanes_title)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics { contentDescription = description },
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.nav_lanes_title),
+                color = UiTextSecondary,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+            )
+            if (guide.recommendedIndex != null) {
+                Spacer(Modifier.weight(1f))
+                Text(
+                    text = stringResource(R.string.nav_lane_recommended),
+                    color = UiBlue,
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                )
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            guide.lanes.forEachIndexed { index, lane ->
+                val recommended = index == guide.recommendedIndex
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = if (recommended) UiBlue else RetroCream.copy(alpha = 0.72f),
+                    border = if (recommended) null else BorderStroke(1.dp, UiBorder),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(36.dp),
+                        horizontalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterHorizontally),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        val iconSize = when {
+                            lane.arrows.size >= 3 -> 13.dp
+                            lane.arrows.size == 2 -> 16.dp
+                            else -> 22.dp
+                        }
+                        lane.arrows.forEach { direction ->
+                            Icon(
+                                painter = painterResource(laneArrowIconRes(direction)),
+                                contentDescription = null,
+                                tint = if (recommended) RetroOnAccent else UiNavy,
+                                modifier = Modifier.size(iconSize),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+internal fun laneArrowIconRes(direction: LaneDirection): Int = when (direction) {
+    LaneDirection.LEFT -> R.drawable.ic_lane_left
+    LaneDirection.SLIGHT_LEFT -> R.drawable.ic_lane_slight_left
+    LaneDirection.SHARP_LEFT -> R.drawable.ic_lane_sharp_left
+    LaneDirection.THROUGH -> R.drawable.ic_lane_straight
+    LaneDirection.SLIGHT_RIGHT -> R.drawable.ic_lane_slight_right
+    LaneDirection.SHARP_RIGHT -> R.drawable.ic_lane_sharp_right
+    LaneDirection.RIGHT -> R.drawable.ic_lane_right
+    LaneDirection.UTURN -> R.drawable.ic_lane_uturn
+    LaneDirection.MERGE_LEFT -> R.drawable.ic_lane_merge_left
+    LaneDirection.MERGE_RIGHT -> R.drawable.ic_lane_merge_right
 }
 
 @Composable

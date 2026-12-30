@@ -40,7 +40,14 @@ object NavigationApi {
     private const val READ_TIMEOUT_MS = 20_000
 
     private val executor = Executors.newSingleThreadExecutor()
+    private val osmExecutor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
+
+    private data class FetchedRoute(
+        val route: RouteResult,
+        val baseRoute: RouteResult? = null,
+        val localData: OsmRoadResponse? = null,
+    )
 
     fun search(query: String, onResult: (Result<List<PlaceResult>>) -> Unit) {
         executor.execute {
@@ -56,13 +63,78 @@ object NavigationApi {
         toLongitude: Double,
         options: RouteOptions = RouteOptions(),
         offlineOsm: OfflineOsmProvider? = null,
+        onOsmLimits: ((RouteResult?, Boolean) -> Unit)? = null,
+        onOsmDetails: ((RouteResult) -> Unit)? = null,
         onResult: (Result<RouteResult>) -> Unit,
     ) {
         executor.execute {
-            val result = runCatching {
+            val fetched = runCatching {
                 fetchRoute(fromLatitude, fromLongitude, toLatitude, toLongitude, options, offlineOsm)
             }
-            mainHandler.post { onResult(result) }
+            mainHandler.post { onResult(fetched.map { it.route }) }
+            val initial = fetched.getOrNull() ?: return@execute
+            val baseRoute = initial.baseRoute ?: return@execute
+            if (onOsmLimits == null && onOsmDetails == null) return@execute
+            // Overpass va en otro hilo: no bloquea la ruta ni la cola de búsquedas.
+            osmExecutor.execute {
+                val localData = initial.localData
+                var limitsData: OsmRoadResponse? = null
+                val limitsResult = runCatching {
+                    OsmRoadRepository.loadRouteLimits(baseRoute)
+                }.getOrNull()
+                if (limitsResult != null && limitsResult.success && limitsResult.response.hasData()) {
+                    val limitsResponse = limitsResult.response
+                    limitsData = limitsResponse
+                    val merged = if (localData != null) {
+                        OsmRoadData.mergeResponses(limitsResponse, localData)
+                    } else {
+                        limitsResponse
+                    }
+                    val limitsRoute = runCatching {
+                        OsmRoadData.apply(baseRoute, merged).forVehicleProfile(options.profile)
+                    }.getOrNull()
+                    val available = limitsRoute?.hasSpeedLimits() == true
+                    onOsmLimits?.let { callback ->
+                        val update = limitsRoute.takeIf { available }
+                        mainHandler.post { callback(update, available) }
+                    }
+                } else {
+                    onOsmLimits?.let { callback ->
+                        mainHandler.post { callback(null, false) }
+                    }
+                }
+
+                val detailsResult = runCatching {
+                    OsmRoadRepository.loadRouteDetails(baseRoute)
+                }.getOrNull()
+                val detailsData = detailsResult?.response?.takeIf {
+                    detailsResult.success && it.hasData()
+                }
+                val limitsForMerge = limitsData
+                var merged = detailsData
+                if (limitsForMerge != null) {
+                    merged = if (merged != null) {
+                        OsmRoadData.mergeResponses(limitsForMerge, merged)
+                    } else {
+                        limitsForMerge
+                    }
+                }
+                if (localData != null) {
+                    merged = if (merged != null) {
+                        OsmRoadData.mergeResponses(merged, localData)
+                    } else {
+                        localData
+                    }
+                }
+                if (onOsmDetails != null && merged != null) {
+                    val fullRoute = runCatching {
+                        OsmRoadData.apply(baseRoute, merged).forVehicleProfile(options.profile)
+                    }.getOrNull()
+                    if (fullRoute != null) {
+                        mainHandler.post { onOsmDetails(fullRoute) }
+                    }
+                }
+            }
         }
     }
 
@@ -143,7 +215,7 @@ object NavigationApi {
         toLongitude: Double,
         options: RouteOptions,
         offlineOsm: OfflineOsmProvider?,
-    ): RouteResult {
+    ): FetchedRoute {
         val payload = buildRouteRequestBody(
             fromLatitude, fromLongitude, toLatitude, toLongitude, options,
         )
@@ -181,13 +253,18 @@ object NavigationApi {
         }
         val route = parseRoute(body)
         // En bicicleta o a pie no se añaden radares, carriles ni límites de velocidad.
-        if (!options.profile.motorized) return route
-        // Datos de vía y radares de OpenStreetMap: en línea o guardados en las zonas descargadas.
+        if (!options.profile.motorized) return FetchedRoute(route)
+        // Los datos guardados se aplican al instante; Overpass se consulta en segundo plano.
         val localData = runCatching { offlineOsm?.load(route) }.getOrNull()
-        return runCatching { OsmRoadData.enrichSync(route, localData) }.getOrElse { error ->
-            Log.w(TAG, "No se pudieron obtener datos de vía de OSM: ${error.message}")
+        val initialRoute = if (localData != null) {
+            runCatching { OsmRoadData.enrichLocal(route, localData) }.getOrElse { error ->
+                Log.w(TAG, "No se pudieron aplicar datos OSM guardados: ${error.message}")
+                route
+            }
+        } else {
             route
         }
+        return FetchedRoute(route = initialRoute, baseRoute = route, localData = localData)
     }
 
     private fun parseRoute(body: String): RouteResult {

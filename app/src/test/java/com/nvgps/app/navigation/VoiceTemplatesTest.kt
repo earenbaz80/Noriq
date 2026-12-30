@@ -99,4 +99,31 @@ class VoiceTemplatesTest {
         assertEquals("Has llegado a tu destino.", templates.arrived())
         assertEquals("Recalculando ruta.", templates.rerouting())
     }
+
+    @Test
+    fun radarTypesAndAverageZonesUseOwnPhrases() {
+        val templates = VoiceTemplates(SpanishVariant.SPAIN)
+        assertEquals(
+            "Radar móvil a 200 metros. Límite 50 km/h.",
+            templates.radar(200.0, 50, SpeedCameraType.MOBILE),
+        )
+        assertEquals(
+            "Cámara de semáforo a 100 metros.",
+            templates.radar(100.0, null, SpeedCameraType.RED_LIGHT),
+        )
+        assertEquals(
+            "Entras en un tramo de velocidad media. Límite 60 km/h.",
+            templates.averageSpeedZoneEntry(60),
+        )
+        assertEquals(
+            "Entras en un tramo de velocidad media.",
+            templates.averageSpeedZoneEntry(null),
+        )
+        assertEquals("Sales del tramo de velocidad media.", templates.averageSpeedZoneExit())
+        val usa = VoiceTemplates(SpanishVariant.UNITED_STATES)
+        assertEquals(
+            "Entras en un tramo de velocidad media. Límite 37 mph.",
+            usa.averageSpeedZoneEntry(60),
+        )
+    }
 }

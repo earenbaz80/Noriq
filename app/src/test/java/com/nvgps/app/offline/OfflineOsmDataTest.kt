@@ -1,5 +1,6 @@
 package com.nvgps.app.offline
 
+import com.nvgps.app.navigation.AverageSpeedZone
 import com.nvgps.app.navigation.GpxCodec
 import com.nvgps.app.navigation.GpxTrack
 import com.nvgps.app.navigation.LatLng
@@ -10,6 +11,8 @@ import com.nvgps.app.navigation.OsmWay
 import com.nvgps.app.navigation.RouteResult
 import com.nvgps.app.navigation.RouteStep
 import com.nvgps.app.navigation.SpeedCamera
+import com.nvgps.app.navigation.SpeedCameraType
+import com.nvgps.app.navigation.TrafficSignal
 import com.nvgps.app.navigation.haversineMeters
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -53,6 +56,31 @@ class OfflineOsmDataTest {
     }
 
     @Test
+    fun encodesAndDecodesTrafficSignals() {
+        val data = OfflineOsmData(
+            signals = listOf(
+                TrafficSignal(701L, 40.002, -3.7),
+                TrafficSignal(702L, 40.006, -3.7),
+            ),
+        )
+        val decoded = OfflineOsmCodec.decode(OfflineOsmCodec.encode(data))
+        assertNotNull(decoded)
+        assertEquals(data.signals, decoded!!.signals)
+
+        val stored = OfflineOsmData.fromOsmResponse(
+            OsmRoadResponse(
+                signals = listOf(
+                    TrafficSignal(701L, 40.002, -3.7),
+                    TrafficSignal(0L, 40.003, -3.7),
+                    TrafficSignal(703L, 200.0, -3.7),
+                ),
+            ),
+        )
+        assertEquals(listOf(701L), stored.signals.map { it.id })
+        assertEquals(701L, stored.toOsmRoadResponse().signals.single().id)
+    }
+
+    @Test
     fun decodeRejectsInvalidHeaderAndSkipsBrokenLines() {
         assertNull(OfflineOsmCodec.decode(""))
         assertNull(OfflineOsmCodec.decode("otro-formato\n"))
@@ -67,6 +95,48 @@ class OfflineOsmDataTest {
         assertEquals(1, decoded!!.cameras.size)
         assertEquals(1, decoded.ways.size)
         assertEquals(60, decoded.ways.single().forwardLimitKmh)
+        assertNull(decoded.cameras.single().type)
+    }
+
+    @Test
+    fun encodesAndDecodesCameraTypesAndAverageSpeedZones() {
+        val data = OfflineOsmData(
+            cameras = listOf(
+                SpeedCamera(
+                    id = 501L,
+                    latitude = 40.002,
+                    longitude = -3.7,
+                    name = "Radar fijo",
+                    speedLimitKmh = 50,
+                    type = SpeedCameraType.FIXED,
+                ),
+                SpeedCamera(
+                    id = 502L,
+                    latitude = 40.006,
+                    longitude = -3.7,
+                    type = SpeedCameraType.RED_LIGHT,
+                ),
+            ),
+            zones = listOf(
+                AverageSpeedZone(
+                    id = "r77",
+                    path = listOf(start, mid, finish),
+                    speedLimitKmh = 60,
+                    directional = true,
+                ),
+                AverageSpeedZone(
+                    id = "w88",
+                    path = listOf(mid, finish),
+                    directional = false,
+                ),
+            ),
+        )
+
+        val decoded = OfflineOsmCodec.decode(OfflineOsmCodec.encode(data))
+
+        assertNotNull(decoded)
+        assertEquals(data.cameras, decoded!!.cameras)
+        assertEquals(data.zones, decoded.zones)
     }
 
     @Test
@@ -107,6 +177,28 @@ class OfflineOsmDataTest {
         assertEquals(30, offline.ways[1].forwardLimitKmh)
         assertEquals(30, offline.ways[1].backwardLimitKmh)
         assertEquals(1, offline.cameras.size)
+    }
+
+    @Test
+    fun storedZoneKeepsRedLightCameraTypeForMatching() {
+        val response = OsmRoadResponse(
+            cameras = listOf(
+                SpeedCamera(
+                    id = 77L,
+                    latitude = 40.00225,
+                    longitude = -3.7,
+                    name = "Cámara de semáforo",
+                    speedLimitKmh = 50,
+                    type = SpeedCameraType.RED_LIGHT,
+                ),
+            ),
+        )
+        val stored = OfflineOsmData.fromOsmResponse(response)
+
+        assertEquals(SpeedCameraType.RED_LIGHT, stored.cameras.single().type)
+        val result = OsmRoadData.apply(route(), stored.toOsmRoadResponse())
+        assertEquals(1, result.speedCameras.size)
+        assertEquals(SpeedCameraType.RED_LIGHT, result.speedCameras.single().type)
     }
 
     @Test
@@ -226,7 +318,7 @@ class OfflineOsmDataTest {
         val legacy = zone("legacy")
         val saved = mutableListOf<Pair<String, OfflineOsmData>>()
         val checked = mutableListOf<String>()
-        val finished = mutableListOf<Pair<String, OfflineOsmStatus>>()
+        val finished = mutableListOf<Pair<String, OfflineBackfillStatus>>()
         val osmData = OfflineOsmData(
             ways = listOf(OfflineSpeedWay(7L, listOf(start, mid), 50, 50)),
             cameras = listOf(SpeedCamera(99L, mid.latitude, mid.longitude, "Radar", 50)),
@@ -245,7 +337,7 @@ class OfflineOsmDataTest {
 
         assertEquals(listOf("legacy" to osmData), saved)
         assertTrue(checked.isEmpty())
-        assertEquals(listOf("legacy" to OfflineOsmStatus.UPDATED), finished)
+        assertEquals(listOf("legacy" to OfflineBackfillStatus.UPDATED), finished)
     }
 
     @Test
@@ -254,7 +346,7 @@ class OfflineOsmDataTest {
         val failing = zone("failing")
         val saved = mutableListOf<String>()
         val checked = mutableListOf<String>()
-        val finished = mutableListOf<Pair<String, OfflineOsmStatus>>()
+        val finished = mutableListOf<Pair<String, OfflineBackfillStatus>>()
 
         OfflineOsmBackfill.sync(
             zones = listOf(empty, failing),
@@ -269,26 +361,26 @@ class OfflineOsmDataTest {
         assertEquals(listOf("empty"), checked)
         assertTrue(saved.isEmpty())
         assertEquals(
-            listOf("empty" to OfflineOsmStatus.UPDATED, "failing" to OfflineOsmStatus.PENDING),
+            listOf("empty" to OfflineBackfillStatus.UPDATED, "failing" to OfflineBackfillStatus.PENDING),
             finished,
         )
     }
 
     @Test
-    fun statusMapMarksZonesUpdatedUpdatingOrPending() {
+    fun backfillStatusesMarkZonesUpdatedUpdatingOrPending() {
         val legacy = zone("legacy")
         val current = zone("current")
         val pending = zone("pending")
 
-        val statuses = OfflineOsmBackfill.statusMap(
+        val statuses = buildBackfillStatuses(
             zones = listOf(legacy, current, pending),
-            hasOsmRecord = { it == "current" },
+            hasRecord = { it == "current" },
             updatingIds = setOf("legacy"),
         )
 
-        assertEquals(OfflineOsmStatus.UPDATING, statuses["legacy"])
-        assertEquals(OfflineOsmStatus.UPDATED, statuses["current"])
-        assertEquals(OfflineOsmStatus.PENDING, statuses["pending"])
+        assertEquals(OfflineBackfillStatus.UPDATING, statuses["legacy"])
+        assertEquals(OfflineBackfillStatus.UPDATED, statuses["current"])
+        assertEquals(OfflineBackfillStatus.PENDING, statuses["pending"])
     }
 
     @Test

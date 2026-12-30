@@ -46,6 +46,8 @@
     <string name="route_cancel">Cancelar</string>
     <string name="route_eta">Llegada %1$s</string>
     <string name="route_radars">%1$d avisos de radar OSM en la ruta</string>
+    <string name="route_osm_limits_loading">Límites OSM: cargando…</string>
+    <string name="route_osm_limits_unavailable">Límites OSM: no disponibles</string>
     <string name="cd_close_route">Cerrar ruta</string>
 
     <string name="nav_preparing">Preparando navegación…</string>
@@ -53,8 +55,23 @@
     <string name="nav_rerouting">Recalculando ruta…</string>
     <string name="nav_remaining">Quedan %1$s · %2$s</string>
     <string name="nav_eta">Llegada %1$s</string>
+    <string name="nav_sidebar_remaining">Restante</string>
+    <string name="nav_sidebar_eta">Llegada</string>
     <string name="nav_finish">Finalizar</string>
     <string name="nav_back_to_route">Volver a la ruta</string>
+    <string name="cruise_start">Crucero</string>
+    <string name="cruise_stop">Salir</string>
+    <string name="cruise_title">Modo crucero</string>
+    <string name="cruise_waiting_gps">Esperando GPS…</string>
+    <string name="cruise_loading">Buscando datos OSM…</string>
+    <string name="cruise_no_data">Sin datos OSM de límites ni radares en esta zona.</string>
+    <string name="cruise_limit_unknown">Sin límite OSM</string>
+    <string name="cruise_radar_restricted">Avisos de radar restringidos en %1$s.</string>
+    <string name="cruise_motorized_only">El modo crucero solo está disponible en coche o moto.</string>
+    <string name="cruise_notification_title">Modo crucero activo</string>
+    <string name="cruise_notification_body">Los límites y avisos de radar siguen activos en segundo plano.</string>
+    <string name="cruise_notification_channel">Modo crucero</string>
+    <string name="cruise_notification_channel_desc">Mantiene activos los avisos de límite y radar mientras la app está en segundo plano.</string>
 
     <string name="attribution_copyright">©</string>
     <string name="attribution_osm">OpenStreetMap</string>
@@ -83,6 +100,20 @@
     <string name="offline_osm_updating">Actualizando límites y radares OSM…</string>
     <string name="offline_osm_updated">Límites y radares OSM actualizados</string>
     <string name="offline_osm_pending">Límites y radares OSM pendientes</string>
+    <string name="offline_places_updating">Actualizando índice de lugares…</string>
+    <string name="offline_places_updated">Índice de lugares actualizado</string>
+    <string name="offline_places_pending">Índice de lugares pendiente</string>
+    <string name="offline_update">Actualizar</string>
+    <string name="offline_updating_title">Actualizando zona…</string>
+    <string name="offline_updating_prepare">Preparando actualización…</string>
+    <string name="offline_update_done">Zona actualizada (%1$s). Ya tienes el mapa, los datos OSM y el índice de lugares al día.</string>
+    <string name="offline_update_error_title">No se pudo actualizar la zona</string>
+    <string name="offline_update_waiting_title">Actualización en espera de WiFi</string>
+    <string name="offline_update_waiting_body">La actualización empieza cuando te conectes a una red WiFi.</string>
+    <string name="offline_zone_updated_at">Actualizado: %1$s</string>
+    <string name="offline_notification_updating_title">Actualizando zona sin conexión</string>
+    <string name="offline_notification_update_done_title">Zona actualizada</string>
+    <string name="offline_notification_update_done_body">Mapa, datos OSM e índice de lugares actualizados (%1$s).</string>
     <string name="offline_view">Ver</string>
     <string name="offline_delete">Borrar</string>
     <string name="offline_close">Cerrar</string>
@@ -122,6 +153,8 @@
     <string name="offline_no_space_body">Necesitas ≈ %1$s y tienes %2$s libres. Borra una zona o elige un radio menor.</string>
     <string name="offline_error_no_space">No hay espacio suficiente para descargar la zona. Necesitas ≈ %1$s y tienes %2$s libres. Borra una zona o elige un radio menor.</string>
     <string name="offline_error_resume_no_space">No hay espacio suficiente para reanudar la descarga. Necesitas ≈ %1$s y tienes %2$s libres. Borra una zona o elige un radio menor.</string>
+    <string name="offline_error_update_no_space">No hay espacio suficiente para actualizar la zona. Necesitas ≈ %1$s y tienes %2$s libres. Borra una zona o libera espacio.</string>
+    <string name="offline_error_update_resume_no_space">No hay espacio suficiente para reanudar la actualización. Necesitas ≈ %1$s y tienes %2$s libres. Borra una zona o libera espacio.</string>
     <string name="offline_wifi_only_title">Descargar solo con WiFi</string>
     <string name="offline_wifi_only_body">Las descargas esperan a una red WiFi.</string>
     <string name="offline_waiting_wifi_title">Descarga en espera de WiFi</string>
@@ -164,12 +197,25 @@
     <string name="gpx_step_arrive">Llegada a tu destino.</string>
     <string name="nav_hud">HUD</string>
     <string name="nav_lane_hint">Carril: %1$s</string>
+    <string name="nav_lanes_title">Carriles</string>
+    <string name="nav_lane_recommended">Carril recomendado</string>
     <string name="nav_radar">Radar a %1$s · Límite %2$s</string>
     <string name="nav_radar_no_limit">Radar a %1$s</string>
+    <string name="nav_radar_kind">%1$s a %2$s · Límite %3$s</string>
+    <string name="nav_radar_kind_no_limit">%1$s a %2$s</string>
+    <string name="camera_type_fixed">Radar fijo</string>
+    <string name="camera_type_mobile">Radar móvil</string>
+    <string name="camera_type_red_light">Cámara de semáforo</string>
+    <string name="camera_type_average_speed">Radar de velocidad media</string>
+    <string name="nav_average_zone_active_limit">Tramo de velocidad media · Límite %1$s</string>
+    <string name="nav_average_zone_active">Tramo de velocidad media</string>
+    <string name="nav_average_zone_ahead_limit">Tramo de velocidad media a %1$s · Límite %2$s</string>
+    <string name="nav_average_zone_ahead">Tramo de velocidad media a %1$s</string>
     <string name="nav_signpost">Señal: %1$s</string>
     <string name="nav_trip_stats">Máx %1$d %2$s · Altitud %3$s · Pendiente %4$s</string>
     <string name="hud_exit">Salir</string>
     <string name="hud_stats_line">Máx %1$d %2$s · Alt %3$s · Pend %4$s</string>
+    <string name="hud_remaining_eta">Quedan %1$s · Llegada %2$s</string>
     <string name="widget_search_label">Noriq: buscar destino</string>
     <string name="widget_search_description">Buscador de destinos de Noriq.</string>
     <string name="widget_search_text">¿A dónde quieres ir?</string>
@@ -181,7 +227,6 @@
 
     <string name="cd_favorites">Favoritos</string>
     <string name="cd_settings">Ajustes</string>
-    <string name="cd_language">Idioma</string>
     <string name="close_panel">Cerrar</string>
     <string name="favorites_title">Favoritos</string>
     <string name="favorites_empty">Aún no tienes favoritos. Busca un lugar y pulsa la estrella para guardarlo aquí.</string>
@@ -201,7 +246,7 @@
     <string name="profile_bicycle">Bicicleta</string>
     <string name="profile_pedestrian">A pie</string>
     <string name="settings_section_units">Unidades y hora</string>
-    <string name="settings_section_video">Vídeo</string>
+    <string name="settings_section_app">Aplicación</string>
     <string name="settings_radar_title">Avisos de radar</string>
     <string name="settings_radar_body">Aviso en pantalla y por voz al acercarse a un radar.</string>
     <string name="settings_lane_title">Avisos de carril</string>
@@ -214,7 +259,6 @@
     <string name="settings_buildings_body">Muestra los edificios con volumen en el mapa.</string>
     <string name="settings_relief_title">Relieve 3D</string>
     <string name="settings_relief_body">Relieve Copernicus y sombreado del terreno.</string>
-    <string name="settings_route_note">Se aplican al calcular la ruta. El resultado depende del servicio de rutas.</string>
     <string name="settings_route_type_title">Tipo de ruta</string>
     <string name="settings_route_type_body">Elige la ruta más rápida o la más corta. Se aplica al calcular la ruta.</string>
     <string name="route_type_fastest">Más rápida</string>
@@ -239,7 +283,6 @@
     <string name="settings_attribution_title">Atribución</string>
     <string name="settings_language_title">Idioma</string>
     <string name="settings_language_body">Elige el idioma de la interfaz.</string>
-    <string name="language_title">Idioma</string>
     <string name="language_spanish">Español</string>
     <string name="language_english">English</string>
 
@@ -281,11 +324,11 @@
     <string name="settings_housenumbers_title">Números de casa</string>
     <string name="settings_housenumbers_body">Muestra el número de portal al acercar el mapa.</string>
     <string name="settings_map_radars_title">Radares en el mapa</string>
-    <string name="settings_map_radars_body">Muestra en el mapa los radares de OpenStreetMap de la ruta.</string>
-    <string name="settings_map_limits_title">Límites de velocidad en el mapa</string>
-    <string name="settings_map_limits_body">Muestra señales con el límite de cada tramo de la ruta.</string>
+    <string name="settings_map_radars_body">Muestra los radares de OpenStreetMap cerca de la zona visible.</string>
+    <string name="settings_map_limits_title">Señales de límite en el mapa</string>
+    <string name="settings_map_limits_body">Muestra señales con el límite de las vías cercanas.</string>
     <string name="settings_map_signals_title">Semáforos en el mapa</string>
-    <string name="settings_map_signals_body">Muestra los semáforos de OpenStreetMap de la ruta.</string>
+    <string name="settings_map_signals_body">Muestra los semáforos de OpenStreetMap cerca de la zona visible.</string>
     <string name="settings_tachometer_title">Velocímetro en el mapa</string>
     <string name="settings_tachometer_body">Muestra la velocidad actual y el límite en la pantalla de mapa.</string>
     <string name="settings_overspeed_title">Aviso de exceso de velocidad</string>

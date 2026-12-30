@@ -28,12 +28,17 @@ data class OsmRoadResponse(
     val cameras: List<SpeedCamera> = emptyList(),
     val junctions: List<OsmJunction> = emptyList(),
     val signals: List<TrafficSignal> = emptyList(),
+    val averageSpeedZones: List<AverageSpeedZone> = emptyList(),
 )
 
 /** Devuelve los datos OSM guardados para una ruta en zonas descargadas, sin usar Internet. */
 fun interface OfflineOsmProvider {
     fun load(route: RouteResult): OsmRoadResponse?
 }
+
+internal fun OsmRoadResponse.hasData(): Boolean =
+    ways.isNotEmpty() || cameras.isNotEmpty() || junctions.isNotEmpty() ||
+        signals.isNotEmpty() || averageSpeedZones.isNotEmpty()
 
 /**
  * Enriquece una ruta con datos abiertos de OpenStreetMap obtenidos por Overpass:
@@ -44,17 +49,47 @@ fun interface OfflineOsmProvider {
  * ruta se mantiene sin estos datos.
  */
 object OsmRoadData {
-    private const val ROUTE_BUDGET_MS = 7_000L
+    private const val ROUTE_BUDGET_MS = 5_000L
+    private const val ROUTE_READ_TIMEOUT_MS = 4_500
     private const val MAX_CHUNKS = 12
     private const val CHUNK_SPAN_DEGREES = 0.12
     private const val BBOX_PADDING_DEGREES = 0.0015
     private const val WAY_MATCH_METERS = 32.0
     private const val CAMERA_MATCH_METERS = 42.0
+    private const val ZONE_MATCH_METERS = 45.0
+    private const val ZONE_MIN_LENGTH_METERS = 15.0
     private const val SIGNAL_MATCH_METERS = 28.0
     private const val MAX_SIGNALS = 400
+    private const val SIGN_MIN_LENGTH_METERS = 2.0
+    private const val SIGN_MIN_MATCHED_FRACTION = 0.5
+    private const val SIGN_WAY_MAX_DISTANCE_METERS = 6.0
+    private const val SIGN_BREAK_EPSILON_METERS = 0.5
+    private const val MAX_SPEED_LIMIT_SIGNS = 240
     private const val JUNCTION_MATCH_METERS = 50.0
     private const val APPROACH_METERS = 30.0
     private const val TOUCH_TOLERANCE_METERS = 22.0
+
+    /**
+     * Aplica solo los datos OSM locales (zonas descargadas), sin consultar la red.
+     * Nunca lanza: si no hay datos, devuelve [route].
+     */
+    fun enrichLocal(route: RouteResult, offlineData: OsmRoadResponse? = null): RouteResult {
+        if (route.geometry.size < 2) return route
+        val local = offlineData?.takeIf { it.hasData() } ?: return route
+        return apply(route, local)
+    }
+
+    /**
+     * Consulta Overpass y devuelve la ruta enriquecida. Devuelve null si no hay datos
+     * en línea para no reemplazar una ruta ya visible. Nunca lanza.
+     */
+    fun enrichOnline(route: RouteResult, offlineData: OsmRoadResponse? = null): RouteResult? {
+        if (route.geometry.size < 2) return null
+        val online = fetchOnlineData(route) ?: return null
+        val local = offlineData?.takeIf { it.hasData() }
+        val data = if (local != null) mergeResponses(online, local) else online
+        return apply(route, data)
+    }
 
     /**
      * Consulta Overpass y aplica los datos a la ruta. Si Overpass falla o no responde,
@@ -62,29 +97,26 @@ object OsmRoadData {
      */
     fun enrichSync(route: RouteResult, offlineData: OsmRoadResponse? = null): RouteResult {
         if (route.geometry.size < 2) return route
-        val fallback = offlineData?.takeIf { it.hasData() }
-        val query = buildRoadQuery(route)
-        val online = if (query != null) {
-            try {
-                val body = OsmOverpass.query(query, ROUTE_BUDGET_MS)
-                runCatching { parseResponse(body) }.getOrNull()
-            } catch (error: Exception) {
-                android.util.Log.w("NvGpsOsm", "Sin datos de vía OSM: ${error.message}")
-                null
-            }
-        } else {
-            null
-        }
+        val local = offlineData?.takeIf { it.hasData() }
+        val online = fetchOnlineData(route)
         val data = when {
-            online != null && fallback != null -> mergeResponses(online, fallback)
-            online != null -> online.takeIf { it.hasData() }
-            else -> fallback
+            online != null && local != null -> mergeResponses(online, local)
+            online != null -> online
+            else -> local
         } ?: return route
         return apply(route, data)
     }
 
-    internal fun OsmRoadResponse.hasData(): Boolean =
-        ways.isNotEmpty() || cameras.isNotEmpty() || junctions.isNotEmpty() || signals.isNotEmpty()
+    private fun fetchOnlineData(route: RouteResult): OsmRoadResponse? {
+        val query = buildRoadQuery(route) ?: return null
+        return try {
+            val body = OsmOverpass.query(query, ROUTE_BUDGET_MS, ROUTE_READ_TIMEOUT_MS)
+            runCatching { parseResponse(body) }.getOrNull()?.takeIf { it.hasData() }
+        } catch (error: Exception) {
+            android.util.Log.w("NvGpsOsm", "Sin datos de vía OSM: ${error.message}")
+            null
+        }
+    }
 
     /** Une la respuesta en línea con la guardada; la en línea tiene prioridad por id. */
     internal fun mergeResponses(
@@ -103,11 +135,15 @@ object OsmRoadData {
         val signals = LinkedHashMap<Long, TrafficSignal>()
         fallback.signals.forEach { signal -> signals[signal.id] = signal }
         primary.signals.forEach { signal -> signals[signal.id] = signal }
+        val zones = LinkedHashMap<String, AverageSpeedZone>()
+        fallback.averageSpeedZones.forEach { zone -> zones[zone.id] = zone }
+        primary.averageSpeedZones.forEach { zone -> zones[zone.id] = zone }
         return OsmRoadResponse(
             ways = ways.values.toList(),
             cameras = cameras.values.toList(),
             junctions = junctions.values.toList(),
             signals = signals.values.toList(),
+            averageSpeedZones = zones.values.toList(),
         )
     }
 
@@ -121,36 +157,84 @@ object OsmRoadData {
         val bbox = "$south,$west,$north,$east"
         return "[out:json][timeout:20];\n(\n" +
             "  way[\"highway\"][\"maxspeed\"]($bbox);\n" +
+            "  node[\"highway\"=\"traffic_signals\"]($bbox);\n" +
             "  node[\"highway\"=\"speed_camera\"]($bbox);\n" +
-            ");\nout tags geom;"
+            "  node[\"highway\"=\"traffic_signals\"][\"enforcement\"]($bbox);\n" +
+            "  node[\"highway\"=\"traffic_signals\"][\"speed_camera\"]($bbox);\n" +
+            "  node[\"enforcement\"~\"mobile_speed_camera|mobile speed camera|red_light|redlight|red light\",i]($bbox);\n" +
+            "  node[\"speed_camera\"]($bbox);\n" +
+            "  way[\"enforcement\"=\"average_speed\"]($bbox);\n" +
+            "  rel[\"type\"=\"enforcement\"][\"enforcement\"~\"average_speed|average speed|maxspeed|traffic_signals|traffic signals|red_light|redlight|red light|mobile_speed_camera|mobile speed camera\",i]($bbox);\n" +
+            ");\nout body geom;"
+    }
+
+    private val LIMIT_FILTERS = listOf(
+        "way[\"highway\"][\"maxspeed\"]",
+    )
+
+    private val DETAIL_FILTERS = listOf(
+        "way[\"highway\"][\"turn:lanes\"]",
+        "way[\"highway\"][\"turn:lanes:forward\"]",
+        "way[\"highway\"][\"turn:lanes:backward\"]",
+        "way[\"highway\"][\"destination\"]",
+        "way[\"highway\"][\"destination:ref\"]",
+        "node[\"highway\"=\"motorway_junction\"]",
+        "node[\"highway\"=\"speed_camera\"]",
+        "node[\"highway\"=\"traffic_signals\"]",
+        "node[\"enforcement\"~\"mobile_speed_camera|mobile speed camera|red_light|redlight|red light\",i]",
+        "node[\"speed_camera\"]",
+        "way[\"enforcement\"=\"average_speed\"]",
+        "rel[\"type\"=\"enforcement\"][\"enforcement\"~\"average_speed|average speed|maxspeed|traffic_signals|traffic signals|red_light|redlight|red light|mobile_speed_camera|mobile speed camera\",i]",
+    )
+
+    internal fun buildLimitsQuery(route: RouteResult): String? =
+        buildLayerQueryFromGeometry(route.geometry, OsmDataLayer.LIMITS)
+
+    internal fun buildDetailsQuery(route: RouteResult): String? =
+        buildLayerQueryFromGeometry(route.geometry, OsmDataLayer.DETAILS)
+
+    private fun buildLayerQueryFromGeometry(
+        geometry: List<LatLng>,
+        layer: OsmDataLayer,
+    ): String? {
+        val chunks = routeChunks(geometry)
+        if (chunks.isEmpty()) return null
+        return buildLayerQuery(chunks, layer)
+    }
+
+    /** Genera la consulta liviana (límites) o la pesada (carriles y radares) para varias cajas. */
+    internal fun buildLayerQuery(boxes: List<BBox>, layer: OsmDataLayer): String {
+        val filters = when (layer) {
+            OsmDataLayer.LIMITS -> LIMIT_FILTERS
+            OsmDataLayer.DETAILS -> DETAIL_FILTERS
+        }
+        val timeout = if (layer == OsmDataLayer.LIMITS) 5 else 8
+        val builder = StringBuilder("[out:json][timeout:$timeout];\n(\n")
+        for (box in boxes) {
+            val bbox = "${box.south},${box.west},${box.north},${box.east}"
+            for (filter in filters) {
+                builder.append("  ").append(filter).append("(").append(bbox).append(");\n")
+            }
+        }
+        builder.append(");\nout body geom;")
+        return builder.toString()
     }
 
     internal fun buildRoadQuery(route: RouteResult): String? {
         val chunks = routeChunks(route.geometry)
         if (chunks.isEmpty()) return null
-        val filters = listOf(
-            "way[\"highway\"][\"maxspeed\"]",
-            "way[\"highway\"][\"turn:lanes\"]",
-            "way[\"highway\"][\"turn:lanes:forward\"]",
-            "way[\"highway\"][\"turn:lanes:backward\"]",
-            "way[\"highway\"][\"destination\"]",
-            "way[\"highway\"][\"destination:ref\"]",
-            "node[\"highway\"=\"motorway_junction\"]",
-            "node[\"highway\"=\"speed_camera\"]",
-            "node[\"highway\"=\"traffic_signals\"]",
-        )
         val builder = StringBuilder("[out:json][timeout:8];\n(\n")
         for (chunk in chunks) {
             val bbox = "${chunk.south},${chunk.west},${chunk.north},${chunk.east}"
-            for (filter in filters) {
+            for (filter in LIMIT_FILTERS + DETAIL_FILTERS) {
                 builder.append("  ").append(filter).append("(").append(bbox).append(");\n")
             }
         }
-        builder.append(");\nout tags geom;")
+        builder.append(");\nout body geom;")
         return builder.toString()
     }
 
-    private data class BBox(
+    internal data class BBox(
         val south: Double,
         val west: Double,
         val north: Double,
@@ -215,9 +299,11 @@ object OsmRoadData {
         val root = JSONObject(body)
         val elements = root.optJSONArray("elements") ?: JSONArray()
         val ways = ArrayList<OsmWay>()
-        val cameras = ArrayList<SpeedCamera>()
+        val nodeCameras = ArrayList<SpeedCamera>()
+        val relationCameras = LinkedHashMap<Long, SpeedCamera>()
         val junctions = ArrayList<OsmJunction>()
         val signals = ArrayList<TrafficSignal>()
+        val zones = ArrayList<AverageSpeedZone>()
         for (index in 0 until elements.length()) {
             val element = elements.optJSONObject(index) ?: continue
             val id = element.optLong("id", 0L)
@@ -226,35 +312,35 @@ object OsmRoadData {
             val tags = readTags(element.optJSONObject("tags"))
             when (type) {
                 "way" -> {
-                    if (tags["highway"].isNullOrBlank()) continue
                     val geometry = element.optJSONArray("geometry") ?: continue
-                    val nodes = ArrayList<LatLng>(geometry.length())
-                    for (nodeIndex in 0 until geometry.length()) {
-                        val point = geometry.optJSONObject(nodeIndex) ?: continue
-                        val latitude = point.optDouble("lat", Double.NaN)
-                        val longitude = point.optDouble("lon", Double.NaN)
-                        if (latitude.isFinite() && longitude.isFinite()) {
-                            nodes.add(LatLng(latitude, longitude))
-                        }
+                    val nodes = parseGeometry(geometry)
+                    if (nodes.size < 2) continue
+                    val isAverageSpeed = tags["enforcement"]
+                        ?.equals("average_speed", ignoreCase = true) == true
+                    if (!tags["highway"].isNullOrBlank()) ways.add(OsmWay(id, tags, nodes))
+                    if (isAverageSpeed) {
+                        averageSpeedZoneForWay(id, tags, nodes)?.let { zone -> zones.add(zone) }
                     }
-                    if (nodes.size >= 2) ways.add(OsmWay(id, tags, nodes))
+                }
+                "relation" -> {
+                    val isAverageSpeed = tags["enforcement"]
+                        ?.equals("average_speed", ignoreCase = true) == true
+                    val members = element.optJSONArray("members")
+                    if (isAverageSpeed) {
+                        parseAverageSpeedRelation(id, tags, members)
+                            ?.let { zone -> zones.add(zone) }
+                    } else {
+                        buildEnforcementCameras(id, tags, readEnforcementMembers(members))
+                            .forEach { camera -> relationCameras.putIfAbsent(camera.id, camera) }
+                    }
                 }
                 "node" -> {
                     val latitude = element.optDouble("lat", Double.NaN)
                     val longitude = element.optDouble("lon", Double.NaN)
                     if (!latitude.isFinite() || !longitude.isFinite()) continue
+                    speedCameraFromNode(id, latitude, longitude, tags)
+                        ?.let { camera -> nodeCameras.add(camera) }
                     when (tags["highway"]) {
-                        "speed_camera" -> cameras.add(
-                            SpeedCamera(
-                                id = id,
-                                latitude = latitude,
-                                longitude = longitude,
-                                name = tags["name"].orNullIfBlank() ?: tags["ref"].orNullIfBlank(),
-                                speedLimitKmh = parseSpeedLimitKmh(
-                                    tags["maxspeed"] ?: tags["maxspeed:forward"],
-                                ),
-                            ),
-                        )
                         "motorway_junction" -> junctions.add(
                             OsmJunction(
                                 id = id,
@@ -275,7 +361,13 @@ object OsmRoadData {
                 }
             }
         }
-        return OsmRoadResponse(ways, cameras, junctions, signals)
+        val cameras = LinkedHashMap<Long, SpeedCamera>()
+        nodeCameras.forEach { camera -> cameras[camera.id] = camera }
+        relationCameras.forEach { (cameraId, camera) ->
+            val existing = cameras[cameraId]
+            if (existing == null || existing.type == null) cameras[cameraId] = camera
+        }
+        return OsmRoadResponse(ways, cameras.values.toList(), junctions, signals, zones.distinctBy { it.id })
     }
 
     private fun readTags(tagsObject: JSONObject?): Map<String, String> {
@@ -288,6 +380,275 @@ object OsmRoadData {
             if (value.isNotEmpty()) tags[key] = value
         }
         return tags
+    }
+
+    private fun parseGeometry(geometry: JSONArray): List<LatLng> {
+        val nodes = ArrayList<LatLng>(geometry.length())
+        for (index in 0 until geometry.length()) {
+            val point = geometry.optJSONObject(index) ?: continue
+            val latitude = point.optDouble("lat", Double.NaN)
+            val longitude = point.optDouble("lon", Double.NaN)
+            if (latitude.isFinite() && longitude.isFinite()) {
+                nodes.add(LatLng(latitude, longitude))
+            }
+        }
+        return nodes
+    }
+
+    /**
+     * Tipo de cámara según las etiquetas OSM. `highway=speed_camera` sin tipo
+     * adicional es una cámara fija. Se reconocen valores de `enforcement`
+     * como `maxspeed`, `mobile_speed_camera`, `traffic_signals` y
+     * `red_light_camera`, además de `speed_camera` y `speed_camera:type`.
+     */
+    fun parseCameraType(tags: Map<String, String>): SpeedCameraType? {
+        val raw = listOf("speed_camera", "speed_camera:type", "speed_camera_type", "enforcement", "camera:type")
+            .mapNotNull { key ->
+                tags[key]?.trim()?.lowercase(Locale.ROOT)?.takeIf { value -> value.isNotEmpty() }
+            }
+            .joinToString("_")
+            .replace('-', '_')
+            .replace(' ', '_')
+        val highway = tags["highway"]?.trim()?.lowercase(Locale.ROOT)
+        val mobile = (raw.contains("mobile") && !raw.contains("mobile_phone")) ||
+            raw.contains("móvil") || raw.contains("movil")
+        return when {
+            raw.contains("average_speed") || raw.contains("specs") ||
+                raw.contains("section") -> SpeedCameraType.AVERAGE_SPEED
+            raw.contains("red_light") || raw.contains("redlight") ||
+                raw.contains("traffic_signals") || raw.contains("stop_lights") -> SpeedCameraType.RED_LIGHT
+            mobile -> SpeedCameraType.MOBILE
+            raw.contains("fixed") || raw.contains("fijo") || raw.contains("stationary") ||
+                raw.contains("gatso") || raw.contains("truvelo") || raw.contains("poliscan") ||
+                raw.contains("hadecs") || raw.contains("maxspeed") ||
+                raw.contains("speed_camera") || raw == "speed" || raw == "speed_limit" ->
+                SpeedCameraType.FIXED
+            highway == "speed_camera" -> SpeedCameraType.FIXED
+            else -> null
+        }
+    }
+
+    /** Convierte un nodo OSM en cámara si sus etiquetas indican radar o cámara de semáforo. */
+    internal fun speedCameraFromNode(
+        id: Long,
+        latitude: Double,
+        longitude: Double,
+        tags: Map<String, String>,
+    ): SpeedCamera? {
+        if (id <= 0L || !latitude.isFinite() || !longitude.isFinite()) return null
+        if (latitude !in -90.0..90.0 || longitude !in -180.0..180.0) return null
+        val highway = tags["highway"]?.trim()?.lowercase(Locale.ROOT)
+        val type = parseCameraType(tags)
+        val hasCameraTag = CAMERA_TAG_KEYS.any { key -> !tags[key].isNullOrBlank() }
+        if (highway != "speed_camera" && !(hasCameraTag && type != null)) return null
+        return SpeedCamera(
+            id = id,
+            latitude = latitude,
+            longitude = longitude,
+            name = tags["name"].orNullIfBlank() ?: tags["ref"].orNullIfBlank(),
+            speedLimitKmh = parseSpeedLimitKmh(tags["maxspeed"] ?: tags["maxspeed:forward"]),
+            type = type,
+        )
+    }
+
+    private val CAMERA_TAG_KEYS = listOf(
+        "enforcement", "speed_camera", "speed_camera:type", "speed_camera_type", "camera:type",
+    )
+
+    internal data class EnforcementMember(
+        val type: String,
+        val role: String = "",
+        val point: LatLng? = null,
+        val geometry: List<LatLng> = emptyList(),
+        val id: Long = 0L,
+    )
+
+    internal fun averageSpeedZoneForWay(
+        id: Long,
+        tags: Map<String, String>,
+        nodes: List<LatLng>,
+    ): AverageSpeedZone? {
+        if (tags["enforcement"]?.equals("average_speed", ignoreCase = true) != true) return null
+        if (nodes.size < 2) return null
+        return AverageSpeedZone(
+            id = "w$id",
+            path = nodes,
+            speedLimitKmh = parseSpeedLimitKmh(tags["maxspeed"] ?: tags["maxspeed:forward"]),
+            directional = false,
+        )
+    }
+
+    /** Convierte los nodos `device` de una relación de control en cámaras con su tipo. */
+    internal fun buildEnforcementCameras(
+        relationId: Long,
+        tags: Map<String, String>,
+        members: List<EnforcementMember>,
+    ): List<SpeedCamera> {
+        val type = parseCameraType(tags) ?: return emptyList()
+        if (type == SpeedCameraType.AVERAGE_SPEED) return emptyList()
+        val name = tags["name"].orNullIfBlank() ?: tags["ref"].orNullIfBlank()
+        val limit = parseSpeedLimitKmh(tags["maxspeed"] ?: tags["maxspeed:forward"])
+        val cameras = ArrayList<SpeedCamera>()
+        for (member in members) {
+            if (member.type != "node" || member.role != "device") continue
+            val point = member.point ?: continue
+            if (!point.latitude.isFinite() || !point.longitude.isFinite()) continue
+            if (point.latitude !in -90.0..90.0 || point.longitude !in -180.0..180.0) continue
+            val id = member.id.takeIf { it > 0L } ?: relationId
+            if (id <= 0L) continue
+            cameras.add(
+                SpeedCamera(
+                    id = id,
+                    latitude = point.latitude,
+                    longitude = point.longitude,
+                    name = name,
+                    speedLimitKmh = limit,
+                    type = type,
+                ),
+            )
+        }
+        return cameras.distinctBy { it.id }
+    }
+
+    internal fun buildAverageSpeedZone(
+        id: Long,
+        tags: Map<String, String>,
+        members: List<EnforcementMember>,
+    ): AverageSpeedZone? {
+        val wayParts = ArrayList<List<LatLng>>()
+        var fromPoint: LatLng? = null
+        var toPoint: LatLng? = null
+        for (member in members) {
+            if (member.type == "node") {
+                val point = member.point ?: continue
+                when (member.role) {
+                    "from" -> fromPoint = point
+                    "to" -> toPoint = point
+                }
+            } else if (member.type == "way") {
+                if (member.geometry.size >= 2) wayParts.add(member.geometry)
+            }
+        }
+        var path = chainWays(wayParts) ?: return null
+        if (fromPoint != null) {
+            if (haversineMeters(path.first(), fromPoint) > haversineMeters(path.last(), fromPoint)) {
+                path = path.reversed()
+            }
+        } else if (toPoint != null) {
+            if (haversineMeters(path.last(), toPoint) > haversineMeters(path.first(), toPoint)) {
+                path = path.reversed()
+            }
+        }
+        return AverageSpeedZone(
+            id = "r$id",
+            path = path,
+            speedLimitKmh = parseSpeedLimitKmh(tags["maxspeed"] ?: tags["maxspeed:forward"]),
+            directional = fromPoint != null && toPoint != null,
+        )
+    }
+
+    private fun parseAverageSpeedRelation(
+        id: Long,
+        tags: Map<String, String>,
+        members: JSONArray?,
+    ): AverageSpeedZone? = buildAverageSpeedZone(id, tags, readEnforcementMembers(members))
+
+    private fun readEnforcementMembers(members: JSONArray?): List<EnforcementMember> {
+        if (members == null) return emptyList()
+        val parsed = ArrayList<EnforcementMember>()
+        for (index in 0 until members.length()) {
+            val member = members.optJSONObject(index) ?: continue
+            val memberType = member.optString("type")
+            val role = member.optString("role")
+            val memberId = member.optLong("ref", 0L)
+            if (memberType == "node") {
+                val latitude = member.optDouble("lat", Double.NaN)
+                val longitude = member.optDouble("lon", Double.NaN)
+                if (!latitude.isFinite() || !longitude.isFinite()) continue
+                parsed.add(
+                    EnforcementMember(
+                        type = "node",
+                        role = role,
+                        point = LatLng(latitude, longitude),
+                        id = memberId,
+                    ),
+                )
+            } else if (memberType == "way") {
+                val geometry = member.optJSONArray("geometry") ?: continue
+                val nodes = parseGeometry(geometry)
+                if (nodes.size >= 2) {
+                    parsed.add(
+                        EnforcementMember(
+                            type = "way",
+                            role = role,
+                            geometry = nodes,
+                            id = memberId,
+                        ),
+                    )
+                }
+            }
+        }
+        return parsed
+    }
+
+    /** Une las vías de una relación en el tramo continuo más largo. */
+    private fun chainWays(parts: List<List<LatLng>>): List<LatLng>? {
+        if (parts.isEmpty()) return null
+        if (parts.size == 1) return parts[0]
+        val remaining = parts.toMutableList()
+        var best: List<LatLng> = emptyList()
+        while (remaining.isNotEmpty()) {
+            val chain = ArrayList(remaining.removeAt(0))
+            var extended = true
+            while (extended && remaining.isNotEmpty()) {
+                extended = false
+                var bestIndex = -1
+                var bestMode = 0
+                var bestReverse = false
+                var bestDistance = Double.MAX_VALUE
+                for (index in remaining.indices) {
+                    val candidate = remaining[index]
+                    val first = candidate.first()
+                    val last = candidate.last()
+                    val options = listOf(
+                        Triple(0, haversineMeters(chain.last(), first), false),
+                        Triple(1, haversineMeters(chain.last(), last), true),
+                        Triple(2, haversineMeters(chain.first(), last), false),
+                        Triple(3, haversineMeters(chain.first(), first), true),
+                    )
+                    for ((mode, distance, reverse) in options) {
+                        if (distance <= 40.0 && distance < bestDistance) {
+                            bestDistance = distance
+                            bestIndex = index
+                            bestMode = mode
+                            bestReverse = reverse
+                        }
+                    }
+                }
+                if (bestIndex >= 0) {
+                    val next = remaining.removeAt(bestIndex)
+                    val ordered = if (bestReverse) next.reversed() else next
+                    if (bestMode < 2) {
+                        val start = if (ordered.size > 1 && ordered.first() == chain.last()) 1 else 0
+                        for (index in start until ordered.size) chain.add(ordered[index])
+                    } else {
+                        val end = if (ordered.size > 1 && ordered.last() == chain.first()) {
+                            ordered.size - 1
+                        } else {
+                            ordered.size
+                        }
+                        val merged = ArrayList<LatLng>(ordered.size + chain.size)
+                        merged.addAll(ordered.subList(0, end))
+                        merged.addAll(chain)
+                        chain.clear()
+                        chain.addAll(merged)
+                    }
+                    extended = true
+                }
+            }
+            if (chain.size > best.size) best = chain
+        }
+        return best.takeIf { it.size >= 2 }
     }
 
     /** Aplica los datos OSM ya leídos a los pasos y radares de la ruta. */
@@ -310,15 +671,32 @@ object OsmRoadData {
             var minProgress = Double.MAX_VALUE
             var maxProgress = -Double.MAX_VALUE
             var matched = false
-            for (node in way.nodes) {
+            var maxNodeDistance = 0.0
+            var wayLength = 0.0
+            for (nodeIndex in way.nodes.indices) {
+                val node = way.nodes[nodeIndex]
+                if (nodeIndex > 0) wayLength += haversineMeters(way.nodes[nodeIndex - 1], node)
                 val nearest = index.nearest(node.latitude, node.longitude)
+                if (nearest.distanceMeters > maxNodeDistance) {
+                    maxNodeDistance = nearest.distanceMeters
+                }
                 if (nearest.distanceMeters <= WAY_MATCH_METERS) {
                     matched = true
                     if (nearest.progressMeters < minProgress) minProgress = nearest.progressMeters
                     if (nearest.progressMeters > maxProgress) maxProgress = nearest.progressMeters
                 }
             }
-            if (matched) matchedWays.add(MatchedWay(way, minProgress, maxProgress))
+            if (matched) {
+                matchedWays.add(
+                    MatchedWay(
+                        way = way,
+                        minProgress = minProgress,
+                        maxProgress = maxProgress,
+                        wayLengthMeters = wayLength,
+                        maxNodeDistanceMeters = maxNodeDistance,
+                    ),
+                )
+            }
         }
         val forwardById = HashMap<Long, Boolean>()
         for (matched in matchedWays) {
@@ -346,6 +724,45 @@ object OsmRoadData {
         }
         val uniqueCameras = cameras.distinctBy { it.id }.sortedBy { it.routeProgressMeters }
 
+        val zonesInBounds = data.averageSpeedZones.filter { zone ->
+            zone.path.any { point -> inside(point.latitude, point.longitude) }
+        }
+        val matchedZones = ArrayList<AverageSpeedZone>()
+        for (zone in zonesInBounds) {
+            if (zone.path.size < 2 || zone.id.isBlank()) continue
+            var minProgress = Double.MAX_VALUE
+            var maxProgress = -Double.MAX_VALUE
+            var matchedPoints = 0
+            for (point in zone.path) {
+                val nearest = index.nearest(point.latitude, point.longitude)
+                if (nearest.distanceMeters <= ZONE_MATCH_METERS) {
+                    matchedPoints += 1
+                    if (nearest.progressMeters < minProgress) minProgress = nearest.progressMeters
+                    if (nearest.progressMeters > maxProgress) maxProgress = nearest.progressMeters
+                }
+            }
+            if (matchedPoints < 2) continue
+            val firstNearest = index.nearest(zone.path.first().latitude, zone.path.first().longitude)
+            val lastNearest = index.nearest(zone.path.last().latitude, zone.path.last().longitude)
+            val firstProgress = if (firstNearest.distanceMeters <= ZONE_MATCH_METERS) {
+                firstNearest.progressMeters
+            } else {
+                minProgress
+            }
+            val lastProgress = if (lastNearest.distanceMeters <= ZONE_MATCH_METERS) {
+                lastNearest.progressMeters
+            } else {
+                maxProgress
+            }
+            if (zone.directional && lastProgress <= firstProgress) continue
+            val startProgress = if (zone.directional) firstProgress else minOf(firstProgress, lastProgress)
+            val endProgress = if (zone.directional) lastProgress else maxOf(firstProgress, lastProgress)
+            if (endProgress - startProgress < ZONE_MIN_LENGTH_METERS) continue
+            matchedZones.add(
+                zone.copy(routeStartMeters = startProgress, routeEndMeters = endProgress),
+            )
+        }
+
         val signals = signalsInBounds.mapNotNull { signal ->
             val nearest = index.nearest(signal.latitude, signal.longitude)
             if (nearest.distanceMeters <= SIGNAL_MATCH_METERS) signal else null
@@ -370,19 +787,23 @@ object OsmRoadData {
                 speedLimitFor(it.way, forwardById[it.way.id] ?: true)
             }
 
-            val laneHint = if (stepIndex > 0) {
+            val laneData = if (stepIndex > 0) {
                 val approach = (stepStart - APPROACH_METERS).coerceAtLeast(0.0)
                 matchedWays
                     .filter { it.touches(approach, TOUCH_TOLERANCE_METERS) }
                     .mapNotNull { matched ->
-                        val hint = turnLanesFor(matched.way, forwardById[matched.way.id] ?: true)
-                        if (hint == null) null else abs(matched.centerProgress - approach) to hint
+                        val raw = turnLanesRawFor(matched.way, forwardById[matched.way.id] ?: true)
+                        val guide = parseLaneGuide(raw, step.type) ?: return@mapNotNull null
+                        val hint = parseTurnLanes(raw)
+                        Triple(abs(matched.centerProgress - approach), guide, hint)
                     }
                     .minByOrNull { it.first }
-                    ?.second
+                    ?.let { it.second to it.third }
             } else {
                 null
             }
+            val laneGuide = laneData?.first
+            val laneHint = laneData?.second
 
             val junction = junctionsInBounds.mapNotNull { candidate ->
                 val nearest = index.nearest(candidate.latitude, candidate.longitude)
@@ -412,6 +833,7 @@ object OsmRoadData {
                 step.copy(
                     speedLimitKmh = step.speedLimitKmh ?: speedLimit,
                     laneHint = step.laneHint ?: laneHint,
+                    laneGuide = step.laneGuide ?: laneGuide,
                     signpost = step.signpost ?: signpost,
                 ),
             )
@@ -420,14 +842,75 @@ object OsmRoadData {
         return route.copy(
             steps = newSteps,
             speedCameras = uniqueCameras,
+            speedLimitSigns = buildSpeedLimitSigns(matchedWays, forwardById),
             trafficSignals = signals,
+            averageSpeedZones = matchedZones.distinctBy { it.id }
+                .sortedBy { it.routeStartMeters ?: 0.0 },
         )
+    }
+
+    /**
+     * Convierte los límites de las vías OSM que siguen la ruta en señales con su
+     * distancia recorrida. Así se detectan cambios dentro de un mismo tramo.
+     */
+    private fun buildSpeedLimitSigns(
+        matchedWays: List<MatchedWay>,
+        forwardById: Map<Long, Boolean>,
+    ): List<SpeedLimitSign> {
+        data class Candidate(val start: Double, val end: Double, val limit: Int) {
+            val center: Double get() = (start + end) / 2.0
+        }
+        val candidates = matchedWays.mapNotNull { matched ->
+            val limit = speedLimitFor(matched.way, forwardById[matched.way.id] ?: true)
+                ?.takeIf { it > 0 } ?: return@mapNotNull null
+            if (matched.maxNodeDistanceMeters > SIGN_WAY_MAX_DISTANCE_METERS) return@mapNotNull null
+            val start = matched.minProgress
+            val end = matched.maxProgress
+            if (!start.isFinite() || !end.isFinite()) return@mapNotNull null
+            val minLength = maxOf(
+                SIGN_MIN_LENGTH_METERS,
+                matched.wayLengthMeters * SIGN_MIN_MATCHED_FRACTION,
+            )
+            if (end - start < minLength) return@mapNotNull null
+            Candidate(start, end, limit)
+        }.sortedBy { it.start }
+        if (candidates.isEmpty()) return emptyList()
+        val allBreakpoints = ArrayList<Double>(candidates.size * 2)
+        for (candidate in candidates) {
+            allBreakpoints.add(candidate.start)
+            allBreakpoints.add(candidate.end)
+        }
+        allBreakpoints.sort()
+        val breakpoints = ArrayList<Double>(allBreakpoints.size)
+        for (point in allBreakpoints) {
+            if (breakpoints.isEmpty() || point - breakpoints.last() > SIGN_BREAK_EPSILON_METERS) {
+                breakpoints.add(point)
+            }
+        }
+        val signs = ArrayList<SpeedLimitSign>()
+        var lastLimit: Int? = null
+        for (index in 0 until breakpoints.size - 1) {
+            val start = breakpoints[index]
+            val end = breakpoints[index + 1]
+            if (end - start < SIGN_BREAK_EPSILON_METERS) continue
+            val mid = (start + end) / 2.0
+            val winner = candidates
+                .filter { it.start <= mid && mid <= it.end }
+                .minByOrNull { abs(it.center - mid) } ?: continue
+            if (winner.limit == lastLimit) continue
+            lastLimit = winner.limit
+            signs.add(SpeedLimitSign(routeProgressMeters = start, speedLimitKmh = winner.limit))
+            if (signs.size >= MAX_SPEED_LIMIT_SIGNS) break
+        }
+        return signs
     }
 
     private data class MatchedWay(
         val way: OsmWay,
         val minProgress: Double,
         val maxProgress: Double,
+        val wayLengthMeters: Double = 0.0,
+        val maxNodeDistanceMeters: Double = 0.0,
     ) {
         val centerProgress: Double get() = (minProgress + maxProgress) / 2.0
 
@@ -513,47 +996,163 @@ object OsmRoadData {
         return parseSpeedLimitKmh(raw)
     }
 
-    private fun turnLanesFor(way: OsmWay, forwardAlongRoute: Boolean): String? {
+    private fun turnLanesRawFor(way: OsmWay, forwardAlongRoute: Boolean): String? {
         val tags = way.tags
-        val raw = if (forwardAlongRoute) {
+        return if (forwardAlongRoute) {
             tags["turn:lanes:forward"] ?: tags["turn:lanes"]
         } else {
             tags["turn:lanes:backward"] ?: tags["turn:lanes"]
         }
-        return parseTurnLanes(raw)
+    }
+
+    /** Traduce `turn:lanes` de OSM a carriles con flechas y carril recomendado. */
+    fun parseLaneGuide(raw: String?, maneuverType: Int): LaneGuide? {
+        val lanes = parseLaneInfos(raw)
+        if (lanes.none { it.arrows.isNotEmpty() }) return null
+        val recommended = recommendedLaneIndex(lanes, maneuverType)
+        if (lanes.size <= MAX_VISUAL_LANES) {
+            return LaneGuide(lanes = lanes, recommendedIndex = recommended)
+        }
+        val anchor = recommended ?: (lanes.size - 1) / 2
+        val start = (anchor - MAX_VISUAL_LANES / 2)
+            .coerceIn(0, lanes.size - MAX_VISUAL_LANES)
+        return LaneGuide(
+            lanes = lanes.subList(start, start + MAX_VISUAL_LANES).toList(),
+            recommendedIndex = recommended?.minus(start),
+        )
     }
 
     /** Traduce `turn:lanes` de OSM a una pista breve en español. */
-    fun parseTurnLanes(raw: String?): String? {
-        val text = raw?.trim() ?: return null
-        if (text.isEmpty()) return null
-        val lanes = ArrayList<String>()
+    fun parseTurnLanes(raw: String?): String? =
+        parseLaneInfos(raw)
+            .asSequence()
+            .map { lane -> lane.arrows.map(::turnLabel).distinct().joinToString(" y ") }
+            .filter { it.isNotEmpty() }
+            .take(MAX_HINT_LANES)
+            .joinToString(" | ")
+            .takeIf { it.isNotEmpty() }
+
+    private fun parseLaneInfos(raw: String?): List<LaneInfo> {
+        val text = raw?.trim() ?: return emptyList()
+        if (text.isEmpty()) return emptyList()
+        val lanes = ArrayList<LaneInfo>()
         for (laneRaw in text.split('|')) {
-            val parts = ArrayList<String>()
+            if (lanes.size >= MAX_PARSED_LANES) break
+            val arrows = ArrayList<LaneDirection>()
             for (tokenRaw in laneRaw.split(';')) {
-                val token = tokenRaw.trim().lowercase(Locale.ROOT)
-                val label = TURN_LABELS[token] ?: continue
-                if (label !in parts) parts.add(label)
+                val direction = LANE_DIRECTIONS[tokenRaw.trim().lowercase(Locale.ROOT)]
+                    ?: continue
+                if (direction !in arrows) arrows.add(direction)
             }
-            if (parts.isNotEmpty()) lanes.add(parts.joinToString(" y "))
-            if (lanes.size >= 4) break
+            lanes.add(LaneInfo(arrows))
         }
-        return lanes.joinToString(" | ").takeIf { it.isNotEmpty() }
+        while (lanes.size > 1 && lanes.last().arrows.isEmpty()) lanes.removeAt(lanes.lastIndex)
+        return lanes
     }
 
-    private val TURN_LABELS = mapOf(
-        "through" to "recto",
-        "left" to "izquierda",
-        "slight_left" to "izquierda",
-        "sharp_left" to "izquierda",
-        "merge_to_left" to "izquierda",
-        "right" to "derecha",
-        "slight_right" to "derecha",
-        "sharp_right" to "derecha",
-        "merge_to_right" to "derecha",
-        "reverse" to "cambio de sentido",
-        "uturn" to "cambio de sentido",
+    private fun turnLabel(direction: LaneDirection): String = when (direction) {
+        LaneDirection.LEFT,
+        LaneDirection.SLIGHT_LEFT,
+        LaneDirection.SHARP_LEFT,
+        LaneDirection.MERGE_LEFT -> "izquierda"
+        LaneDirection.THROUGH -> "recto"
+        LaneDirection.RIGHT,
+        LaneDirection.SLIGHT_RIGHT,
+        LaneDirection.SHARP_RIGHT,
+        LaneDirection.MERGE_RIGHT -> "derecha"
+        LaneDirection.UTURN -> "cambio de sentido"
+    }
+
+    private const val MAX_VISUAL_LANES = 8
+    private const val MAX_PARSED_LANES = 32
+    private const val MAX_HINT_LANES = 4
+
+    private val LANE_DIRECTIONS = mapOf(
+        "left" to LaneDirection.LEFT,
+        "slight_left" to LaneDirection.SLIGHT_LEFT,
+        "sharp_left" to LaneDirection.SHARP_LEFT,
+        "merge_to_left" to LaneDirection.MERGE_LEFT,
+        "through" to LaneDirection.THROUGH,
+        "slight_right" to LaneDirection.SLIGHT_RIGHT,
+        "sharp_right" to LaneDirection.SHARP_RIGHT,
+        "right" to LaneDirection.RIGHT,
+        "merge_to_right" to LaneDirection.MERGE_RIGHT,
+        "reverse" to LaneDirection.UTURN,
+        "uturn" to LaneDirection.UTURN,
     )
+
+    private enum class LaneNeed {
+        LEFT,
+        SLIGHT_LEFT,
+        SHARP_LEFT,
+        THROUGH,
+        SLIGHT_RIGHT,
+        SHARP_RIGHT,
+        RIGHT,
+        UTURN,
+    }
+
+    private val LEFT_LANE_ARROWS = setOf(
+        LaneDirection.LEFT,
+        LaneDirection.SLIGHT_LEFT,
+        LaneDirection.SHARP_LEFT,
+    )
+    private val RIGHT_LANE_ARROWS = setOf(
+        LaneDirection.RIGHT,
+        LaneDirection.SLIGHT_RIGHT,
+        LaneDirection.SHARP_RIGHT,
+    )
+
+    private fun recommendedLaneIndex(lanes: List<LaneInfo>, maneuverType: Int): Int? {
+        val need = when (maneuverType) {
+            10 -> LaneNeed.RIGHT
+            11 -> LaneNeed.SHARP_RIGHT
+            9, 18, 20, 23, 42 -> LaneNeed.SLIGHT_RIGHT
+            14 -> LaneNeed.SHARP_LEFT
+            15 -> LaneNeed.LEFT
+            16, 19, 21, 24, 43 -> LaneNeed.SLIGHT_LEFT
+            12, 13 -> LaneNeed.UTURN
+            7, 8, 17, 22, 25 -> LaneNeed.THROUGH
+            else -> return null
+        }
+        val scored = lanes.mapIndexedNotNull { index, lane ->
+            val score = laneMatchScore(lane.arrows, need)
+            if (score > 0) index to score else null
+        }
+        val maxScore = scored.maxOfOrNull { it.second } ?: return null
+        val candidates = scored.filter { it.second == maxScore }.map { it.first }
+        return when (need) {
+            LaneNeed.LEFT, LaneNeed.SLIGHT_LEFT, LaneNeed.SHARP_LEFT, LaneNeed.UTURN -> candidates.min()
+            LaneNeed.RIGHT, LaneNeed.SLIGHT_RIGHT, LaneNeed.SHARP_RIGHT -> candidates.max()
+            LaneNeed.THROUGH -> candidates.minBy { abs(it - lanes.lastIndex / 2.0) }
+        }
+    }
+
+    private fun laneMatchScore(arrows: List<LaneDirection>, need: LaneNeed): Int {
+        if (arrows.isEmpty()) return -1
+        val exact = when (need) {
+            LaneNeed.LEFT -> LaneDirection.LEFT
+            LaneNeed.SLIGHT_LEFT -> LaneDirection.SLIGHT_LEFT
+            LaneNeed.SHARP_LEFT -> LaneDirection.SHARP_LEFT
+            LaneNeed.THROUGH -> LaneDirection.THROUGH
+            LaneNeed.SLIGHT_RIGHT -> LaneDirection.SLIGHT_RIGHT
+            LaneNeed.SHARP_RIGHT -> LaneDirection.SHARP_RIGHT
+            LaneNeed.RIGHT -> LaneDirection.RIGHT
+            LaneNeed.UTURN -> LaneDirection.UTURN
+        }
+        val group = when (need) {
+            LaneNeed.LEFT, LaneNeed.SLIGHT_LEFT, LaneNeed.SHARP_LEFT -> LEFT_LANE_ARROWS
+            LaneNeed.RIGHT, LaneNeed.SLIGHT_RIGHT, LaneNeed.SHARP_RIGHT -> RIGHT_LANE_ARROWS
+            LaneNeed.THROUGH -> setOf(LaneDirection.THROUGH)
+            LaneNeed.UTURN -> setOf(LaneDirection.UTURN)
+        }
+        if (arrows.none { it in group }) return -1
+        var score = 1
+        if (exact in arrows) score += 2
+        if (LaneDirection.THROUGH !in arrows) score += 1
+        if (arrows.size == 1) score += 1
+        return score
+    }
 
     /** Da formato a destinos y referencias de un cartel OSM. */
     fun formatSignpost(

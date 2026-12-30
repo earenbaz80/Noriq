@@ -12,6 +12,8 @@ enum class VoicePhase {
     IMMEDIATE,
     LANE,
     RADAR,
+    AVERAGE_SPEED_ZONE,
+    SPEED_LIMIT,
     ARRIVED,
     REROUTE,
 }
@@ -62,8 +64,19 @@ data class VoiceTemplates(
         return if (clean.isEmpty()) "Mantente en el carril indicado." else "Carril: $clean"
     }
 
-    fun radar(distanceMeters: Double, speedLimitKmh: Int?): String {
-        val base = "Radar a ${distancePhrase(distanceMeters)}."
+    fun radar(
+        distanceMeters: Double,
+        speedLimitKmh: Int?,
+        type: SpeedCameraType? = null,
+    ): String {
+        val label = when (type) {
+            SpeedCameraType.FIXED -> "Radar fijo"
+            SpeedCameraType.MOBILE -> "Radar móvil"
+            SpeedCameraType.RED_LIGHT -> "Cámara de semáforo"
+            SpeedCameraType.AVERAGE_SPEED -> "Radar de velocidad media"
+            null -> "Radar"
+        }
+        val base = "$label a ${distancePhrase(distanceMeters)}."
         if (speedLimitKmh == null || speedLimitKmh <= 0) return base
         val limit = if (metric) {
             "$speedLimitKmh km/h"
@@ -71,6 +84,28 @@ data class VoiceTemplates(
             "${(speedLimitKmh / 1.609344).roundToInt()} mph"
         }
         return "$base Límite $limit."
+    }
+
+    fun averageSpeedZoneEntry(speedLimitKmh: Int?): String {
+        val base = "Entras en un tramo de velocidad media."
+        if (speedLimitKmh == null || speedLimitKmh <= 0) return base
+        val limit = if (metric) {
+            "$speedLimitKmh km/h"
+        } else {
+            "${(speedLimitKmh / 1.609344).roundToInt()} mph"
+        }
+        return "$base Límite $limit."
+    }
+
+    fun averageSpeedZoneExit(): String = "Sales del tramo de velocidad media."
+
+    fun speedLimit(speedLimitKmh: Int): String {
+        val limit = if (metric) {
+            "$speedLimitKmh km/h"
+        } else {
+            "${(speedLimitKmh / 1.609344).roundToInt()} mph"
+        }
+        return "Límite $limit."
     }
 
     fun overspeed(speedLimitKmh: Int?): String {

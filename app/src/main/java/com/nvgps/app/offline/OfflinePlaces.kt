@@ -122,7 +122,12 @@ object OfflineTileIndex {
         "primary_link", "secondary_link", "tertiary_link",
     )
 
-    fun build(store: OfflineStore, plan: OfflinePlan, zoneName: String): List<OfflinePlace> {
+    fun build(
+        store: OfflineStore,
+        plan: OfflinePlan,
+        zoneName: String,
+        tilePrefix: String = "",
+    ): List<OfflinePlace> {
         val vectorTiles = plan.tiles.filter { it.layer == OfflineTileLayer.VECTOR }
         if (vectorTiles.isEmpty()) return emptyList()
         val maxZoom = vectorTiles.maxOf { it.z }
@@ -132,7 +137,9 @@ object OfflineTileIndex {
         for (tile in vectorTiles) {
             if (tile.z != maxZoom) continue
             if (named.size >= MAX_NAMED && (!includeStreets || streets.size >= MAX_STREETS)) break
-            val bytes = runCatching { store.fileFor(tile.relativePath).readBytes() }.getOrNull() ?: continue
+            val bytes = runCatching {
+                store.fileFor(tilePrefix + tile.relativePath).readBytes()
+            }.getOrNull() ?: continue
             val features = runCatching { VectorTileParser.parse(bytes) }.getOrNull() ?: continue
             for (feature in features) {
                 val name = (feature.tags["name"] ?: feature.tags["name:es"])

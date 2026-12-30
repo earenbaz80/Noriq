@@ -1,10 +1,13 @@
 package com.nvgps.app.offline
 
+import com.nvgps.app.navigation.AverageSpeedZone
 import com.nvgps.app.navigation.LatLng
 import com.nvgps.app.navigation.OsmRoadData
 import com.nvgps.app.navigation.OsmRoadResponse
 import com.nvgps.app.navigation.OsmWay
 import com.nvgps.app.navigation.SpeedCamera
+import com.nvgps.app.navigation.SpeedCameraType
+import com.nvgps.app.navigation.TrafficSignal
 import java.math.BigDecimal
 import java.util.Base64
 import kotlin.math.roundToLong
@@ -25,9 +28,11 @@ data class OfflineSpeedWay(
 data class OfflineOsmData(
     val ways: List<OfflineSpeedWay> = emptyList(),
     val cameras: List<SpeedCamera> = emptyList(),
+    val zones: List<AverageSpeedZone> = emptyList(),
+    val signals: List<TrafficSignal> = emptyList(),
 ) {
     val isEmpty: Boolean
-        get() = ways.isEmpty() && cameras.isEmpty()
+        get() = ways.isEmpty() && cameras.isEmpty() && zones.isEmpty() && signals.isEmpty()
 
     /** Convierte los datos guardados al mismo formato que la respuesta de Overpass. */
     fun toOsmRoadResponse(): OsmRoadResponse {
@@ -41,12 +46,19 @@ data class OfflineOsmData(
             tags["highway"] = "road"
             osmWays.add(OsmWay(id = way.id, tags = tags, nodes = way.nodes))
         }
-        return OsmRoadResponse(ways = osmWays, cameras = cameras)
+        return OsmRoadResponse(
+            ways = osmWays,
+            cameras = cameras,
+            signals = signals,
+            averageSpeedZones = zones,
+        )
     }
 
     companion object {
         private const val MAX_WAYS = 80_000
         private const val MAX_CAMERAS = 20_000
+        private const val MAX_ZONES = 5_000
+        private const val MAX_SIGNALS = 50_000
 
         /** Filtra una respuesta OSM y deja solo lo necesario para los avisos de velocidad. */
         fun fromOsmResponse(response: OsmRoadResponse): OfflineOsmData {
@@ -80,13 +92,44 @@ data class OfflineOsmData(
                 .take(MAX_CAMERAS)
                 .map { it.copy(routeProgressMeters = 0.0) }
                 .toList()
-            return OfflineOsmData(ways = ways, cameras = cameras)
+            val signals = response.signals
+                .asSequence()
+                .filter {
+                    it.id > 0L && it.latitude.isFinite() && it.longitude.isFinite() &&
+                        it.latitude in -90.0..90.0 && it.longitude in -180.0..180.0
+                }
+                .distinctBy { it.id }
+                .take(MAX_SIGNALS)
+                .toList()
+            val zones = ArrayList<AverageSpeedZone>()
+            for (zone in response.averageSpeedZones) {
+                if (zones.size >= MAX_ZONES) break
+                val cleanId = zone.id.trim()
+                if (!isValidZoneId(cleanId) || zone.path.size < 2) continue
+                if (zone.path.any { node -> !isValidOsmCoord(node) }) continue
+                zones.add(
+                    AverageSpeedZone(
+                        id = cleanId,
+                        path = zone.path,
+                        speedLimitKmh = zone.speedLimitKmh?.takeIf { it in 1..300 },
+                        directional = zone.directional,
+                    ),
+                )
+            }
+            return OfflineOsmData(
+                ways = ways,
+                cameras = cameras,
+                zones = zones.distinctBy { it.id },
+                signals = signals,
+            )
         }
 
-        /** Une los datos de varias zonas sin repetir vías ni radares. */
+        /** Une los datos de varias zonas sin repetir vías, radares ni semáforos. */
         fun merge(parts: Iterable<OfflineOsmData>): OfflineOsmData {
             val ways = LinkedHashMap<Long, OfflineSpeedWay>()
             val cameras = LinkedHashMap<Long, SpeedCamera>()
+            val zones = LinkedHashMap<String, AverageSpeedZone>()
+            val signals = LinkedHashMap<Long, TrafficSignal>()
             for (part in parts) {
                 for (way in part.ways) {
                     if (way.id !in ways) ways[way.id] = way
@@ -94,8 +137,19 @@ data class OfflineOsmData(
                 for (camera in part.cameras) {
                     if (camera.id !in cameras) cameras[camera.id] = camera
                 }
+                for (zone in part.zones) {
+                    if (zone.id !in zones) zones[zone.id] = zone
+                }
+                for (signal in part.signals) {
+                    if (signal.id !in signals) signals[signal.id] = signal
+                }
             }
-            return OfflineOsmData(ways = ways.values.toList(), cameras = cameras.values.toList())
+            return OfflineOsmData(
+                ways = ways.values.toList(),
+                cameras = cameras.values.toList(),
+                zones = zones.values.toList(),
+                signals = signals.values.toList(),
+            )
         }
 
         /** Zonas descargadas que contienen algún punto de la ruta. */
@@ -147,7 +201,29 @@ object OfflineOsmCodec {
                 .append(formatCoord(camera.latitude)).append('\t')
                 .append(formatCoord(camera.longitude)).append('\t')
                 .append(camera.speedLimitKmh?.toString() ?: NONE).append('\t')
-                .append(name).append('\n')
+                .append(name).append('\t')
+                .append(camera.type?.key ?: NONE).append('\n')
+        }
+        for (signal in data.signals) {
+            if (signal.id <= 0L) continue
+            builder.append('S').append('\t')
+                .append(signal.id).append('\t')
+                .append(formatCoord(signal.latitude)).append('\t')
+                .append(formatCoord(signal.longitude)).append('\n')
+        }
+        for (zone in data.zones) {
+            if (!isValidZoneId(zone.id) || zone.path.size < 2) continue
+            builder.append('A').append('\t')
+                .append(zone.id).append('\t')
+                .append(zone.speedLimitKmh?.toString() ?: NONE).append('\t')
+                .append(if (zone.directional) "1" else "0").append('\t')
+            zone.path.forEachIndexed { index, node ->
+                if (index > 0) builder.append(';')
+                builder.append(formatCoord(node.latitude))
+                    .append(',')
+                    .append(formatCoord(node.longitude))
+            }
+            builder.append('\n')
         }
         return builder.toString()
     }
@@ -158,6 +234,8 @@ object OfflineOsmCodec {
         if (lines.next().trim() != HEADER) return null
         val ways = ArrayList<OfflineSpeedWay>()
         val cameras = ArrayList<SpeedCamera>()
+        val zones = ArrayList<AverageSpeedZone>()
+        val signals = ArrayList<TrafficSignal>()
         while (lines.hasNext()) {
             val line = lines.next()
             if (line.isBlank()) continue
@@ -169,25 +247,33 @@ object OfflineOsmCodec {
                 "C" -> parseCamera(parts)?.let { camera ->
                     if (cameras.size < MAX_CAMERAS) cameras.add(camera)
                 }
+                "S" -> parseSignal(parts)?.let { signal ->
+                    if (signals.size < MAX_SIGNALS) signals.add(signal)
+                }
+                "A" -> parseZone(parts)?.let { zone ->
+                    if (zones.size < MAX_ZONES) zones.add(zone)
+                }
             }
         }
-        return OfflineOsmData(ways = ways, cameras = cameras)
+        return OfflineOsmData(ways = ways, cameras = cameras, zones = zones, signals = signals)
+    }
+
+    private fun parseSignal(parts: List<String>): TrafficSignal? {
+        if (parts.size < 4) return null
+        val id = parts[1].toLongOrNull() ?: return null
+        if (id <= 0L) return null
+        val latitude = parts[2].toDoubleOrNull() ?: return null
+        val longitude = parts[3].toDoubleOrNull() ?: return null
+        if (!latitude.isFinite() || !longitude.isFinite()) return null
+        if (latitude !in -90.0..90.0 || longitude !in -180.0..180.0) return null
+        return TrafficSignal(id = id, latitude = latitude, longitude = longitude)
     }
 
     private fun parseWay(parts: List<String>): OfflineSpeedWay? {
         if (parts.size < 5) return null
         val id = parts[1].toLongOrNull() ?: return null
         if (id <= 0L) return null
-        val nodes = ArrayList<LatLng>()
-        for (token in parts[2].split(';')) {
-            val coords = token.split(',')
-            if (coords.size != 2) continue
-            val latitude = coords[0].toDoubleOrNull() ?: continue
-            val longitude = coords[1].toDoubleOrNull() ?: continue
-            if (!latitude.isFinite() || !longitude.isFinite()) continue
-            if (latitude !in -90.0..90.0 || longitude !in -180.0..180.0) continue
-            nodes.add(LatLng(latitude, longitude))
-        }
+        val nodes = parseNodes(parts[2])
         if (nodes.size < 2) return null
         val forward = parseLimit(parts[3])
         val backward = parseLimit(parts[4])
@@ -218,13 +304,47 @@ object OfflineOsmCodec {
                     .takeIf { it.isNotEmpty() }
             }.getOrNull()
         }
+        val type = parts.getOrNull(6)
+            ?.takeIf { it != NONE && it.isNotEmpty() }
+            ?.let { SpeedCameraType.fromKey(it) }
         return SpeedCamera(
             id = id,
             latitude = latitude,
             longitude = longitude,
             name = name,
             speedLimitKmh = limit,
+            type = type,
         )
+    }
+
+    private fun parseZone(parts: List<String>): AverageSpeedZone? {
+        if (parts.size < 5) return null
+        val id = parts[1].trim()
+        if (!isValidZoneId(id)) return null
+        val limit = parseLimit(parts[2])
+        val directional = parts[3] == "1"
+        val nodes = parseNodes(parts[4])
+        if (nodes.size < 2) return null
+        return AverageSpeedZone(
+            id = id,
+            path = nodes,
+            speedLimitKmh = limit,
+            directional = directional,
+        )
+    }
+
+    private fun parseNodes(raw: String): List<LatLng> {
+        val nodes = ArrayList<LatLng>()
+        for (token in raw.split(';')) {
+            val coords = token.split(',')
+            if (coords.size != 2) continue
+            val latitude = coords[0].toDoubleOrNull() ?: continue
+            val longitude = coords[1].toDoubleOrNull() ?: continue
+            if (!latitude.isFinite() || !longitude.isFinite()) continue
+            if (latitude !in -90.0..90.0 || longitude !in -180.0..180.0) continue
+            nodes.add(LatLng(latitude, longitude))
+        }
+        return nodes
     }
 
     private fun parseLimit(raw: String): Int? {
@@ -241,4 +361,14 @@ object OfflineOsmCodec {
 
     private const val MAX_WAYS = 80_000
     private const val MAX_CAMERAS = 20_000
+    private const val MAX_ZONES = 5_000
+    private const val MAX_SIGNALS = 50_000
 }
+
+private fun isValidOsmCoord(node: LatLng): Boolean =
+    node.latitude.isFinite() && node.longitude.isFinite() &&
+        node.latitude in -90.0..90.0 && node.longitude in -180.0..180.0
+
+private fun isValidZoneId(id: String): Boolean =
+    id.isNotEmpty() && id.length <= 64 &&
+        id.none { it == '\t' || it == '\n' || it == '\r' }

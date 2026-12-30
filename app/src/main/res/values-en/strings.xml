@@ -46,6 +46,8 @@
     <string name="route_cancel">Cancel</string>
     <string name="route_eta">Arrival %1$s</string>
     <string name="route_radars">%1$d OSM speed camera alerts on the route</string>
+    <string name="route_osm_limits_loading">OSM limits: loading…</string>
+    <string name="route_osm_limits_unavailable">OSM limits: unavailable</string>
     <string name="cd_close_route">Close route</string>
 
     <string name="nav_preparing">Preparing navigation…</string>
@@ -53,8 +55,23 @@
     <string name="nav_rerouting">Recalculating route…</string>
     <string name="nav_remaining">%1$s left · %2$s</string>
     <string name="nav_eta">Arrival %1$s</string>
+    <string name="nav_sidebar_remaining">Remaining</string>
+    <string name="nav_sidebar_eta">Arrival</string>
     <string name="nav_finish">Finish</string>
     <string name="nav_back_to_route">Back to route</string>
+    <string name="cruise_start">Cruise</string>
+    <string name="cruise_stop">Exit</string>
+    <string name="cruise_title">Cruise mode</string>
+    <string name="cruise_waiting_gps">Waiting for GPS…</string>
+    <string name="cruise_loading">Loading OSM data…</string>
+    <string name="cruise_no_data">No OSM speed limit or speed camera data in this area.</string>
+    <string name="cruise_limit_unknown">No OSM limit</string>
+    <string name="cruise_radar_restricted">Speed camera alerts restricted in %1$s.</string>
+    <string name="cruise_motorized_only">Cruise mode is only available for car or motorcycle.</string>
+    <string name="cruise_notification_title">Cruise mode active</string>
+    <string name="cruise_notification_body">Speed limit and speed camera alerts stay active in the background.</string>
+    <string name="cruise_notification_channel">Cruise mode</string>
+    <string name="cruise_notification_channel_desc">Keeps speed limit and speed camera alerts active while the app is in the background.</string>
 
     <string name="attribution_copyright">©</string>
     <string name="attribution_osm">OpenStreetMap</string>
@@ -83,6 +100,20 @@
     <string name="offline_osm_updating">Updating OSM speed limits and cameras…</string>
     <string name="offline_osm_updated">OSM speed limits and cameras updated</string>
     <string name="offline_osm_pending">OSM speed limits and cameras pending</string>
+    <string name="offline_places_updating">Updating place index…</string>
+    <string name="offline_places_updated">Place index updated</string>
+    <string name="offline_places_pending">Place index pending</string>
+    <string name="offline_update">Update</string>
+    <string name="offline_updating_title">Updating area…</string>
+    <string name="offline_updating_prepare">Preparing update…</string>
+    <string name="offline_update_done">Area updated (%1$s). Your map, OSM data and place index are up to date.</string>
+    <string name="offline_update_error_title">Could not update the area</string>
+    <string name="offline_update_waiting_title">Update waiting for WiFi</string>
+    <string name="offline_update_waiting_body">The update starts when you connect to a WiFi network.</string>
+    <string name="offline_zone_updated_at">Updated: %1$s</string>
+    <string name="offline_notification_updating_title">Updating offline area</string>
+    <string name="offline_notification_update_done_title">Area updated</string>
+    <string name="offline_notification_update_done_body">Map, OSM data and place index updated (%1$s).</string>
     <string name="offline_view">View</string>
     <string name="offline_delete">Delete</string>
     <string name="offline_close">Close</string>
@@ -122,6 +153,8 @@
     <string name="offline_no_space_body">You need ≈ %1$s and have %2$s free. Delete a zone or choose a smaller radius.</string>
     <string name="offline_error_no_space">Not enough space to download the area. You need ≈ %1$s and have %2$s free. Delete a zone or choose a smaller radius.</string>
     <string name="offline_error_resume_no_space">Not enough space to resume the download. You need ≈ %1$s and have %2$s free. Delete a zone or choose a smaller radius.</string>
+    <string name="offline_error_update_no_space">Not enough space to update the area. You need ≈ %1$s and have %2$s free. Delete a zone or free up space.</string>
+    <string name="offline_error_update_resume_no_space">Not enough space to resume the update. You need ≈ %1$s and have %2$s free. Delete a zone or free up space.</string>
     <string name="offline_wifi_only_title">Download only on WiFi</string>
     <string name="offline_wifi_only_body">Downloads wait for a WiFi network.</string>
     <string name="offline_waiting_wifi_title">Download waiting for WiFi</string>
@@ -164,12 +197,25 @@
     <string name="gpx_step_arrive">Arrival at your destination.</string>
     <string name="nav_hud">HUD</string>
     <string name="nav_lane_hint">Lane: %1$s</string>
+    <string name="nav_lanes_title">Lanes</string>
+    <string name="nav_lane_recommended">Recommended lane</string>
     <string name="nav_radar">Speed camera in %1$s · Limit %2$s</string>
     <string name="nav_radar_no_limit">Speed camera in %1$s</string>
+    <string name="nav_radar_kind">%1$s in %2$s · Limit %3$s</string>
+    <string name="nav_radar_kind_no_limit">%1$s in %2$s</string>
+    <string name="camera_type_fixed">Fixed camera</string>
+    <string name="camera_type_mobile">Mobile camera</string>
+    <string name="camera_type_red_light">Red-light camera</string>
+    <string name="camera_type_average_speed">Average speed camera</string>
+    <string name="nav_average_zone_active_limit">Average speed zone · Limit %1$s</string>
+    <string name="nav_average_zone_active">Average speed zone</string>
+    <string name="nav_average_zone_ahead_limit">Average speed zone in %1$s · Limit %2$s</string>
+    <string name="nav_average_zone_ahead">Average speed zone in %1$s</string>
     <string name="nav_signpost">Sign: %1$s</string>
     <string name="nav_trip_stats">Max %1$d %2$s · Altitude %3$s · Slope %4$s</string>
     <string name="hud_exit">Exit</string>
     <string name="hud_stats_line">Max %1$d %2$s · Alt %3$s · Slope %4$s</string>
+    <string name="hud_remaining_eta">%1$s left · Arrival %2$s</string>
     <string name="widget_search_label">Noriq: search destination</string>
     <string name="widget_search_description">Noriq destination search.</string>
     <string name="widget_search_text">Where do you want to go?</string>
@@ -181,7 +227,6 @@
 
     <string name="cd_favorites">Favorites</string>
     <string name="cd_settings">Settings</string>
-    <string name="cd_language">Language</string>
     <string name="close_panel">Close</string>
     <string name="favorites_title">Favorites</string>
     <string name="favorites_empty">You have no favorites yet. Search for a place and tap the star to save it here.</string>
@@ -201,7 +246,7 @@
     <string name="profile_bicycle">Bicycle</string>
     <string name="profile_pedestrian">On foot</string>
     <string name="settings_section_units">Units and time</string>
-    <string name="settings_section_video">Video</string>
+    <string name="settings_section_app">App</string>
     <string name="settings_radar_title">Speed camera alerts</string>
     <string name="settings_radar_body">On-screen and voice alert when approaching a speed camera.</string>
     <string name="settings_lane_title">Lane alerts</string>
@@ -214,7 +259,6 @@
     <string name="settings_buildings_body">Show extruded buildings on the map.</string>
     <string name="settings_relief_title">3D terrain</string>
     <string name="settings_relief_body">Copernicus elevation and terrain shading.</string>
-    <string name="settings_route_note">Applied when calculating the route. The result depends on the routing service.</string>
     <string name="settings_route_type_title">Route type</string>
     <string name="settings_route_type_body">Choose the fastest or the shortest route. Applied when calculating the route.</string>
     <string name="route_type_fastest">Fastest</string>
@@ -239,7 +283,6 @@
     <string name="settings_attribution_title">Attribution</string>
     <string name="settings_language_title">Language</string>
     <string name="settings_language_body">Choose the interface language.</string>
-    <string name="language_title">Language</string>
     <string name="language_spanish">Español</string>
     <string name="language_english">English</string>
 
@@ -281,11 +324,11 @@
     <string name="settings_housenumbers_title">House numbers</string>
     <string name="settings_housenumbers_body">Show building numbers when zoomed in.</string>
     <string name="settings_map_radars_title">Speed cameras on the map</string>
-    <string name="settings_map_radars_body">Show OpenStreetMap speed cameras along the route.</string>
-    <string name="settings_map_limits_title">Speed limits on the map</string>
-    <string name="settings_map_limits_body">Show a sign with the limit of each route section.</string>
+    <string name="settings_map_radars_body">Show OpenStreetMap speed cameras near the visible map area.</string>
+    <string name="settings_map_limits_title">Speed limit signs on the map</string>
+    <string name="settings_map_limits_body">Show signs with the speed limit of nearby roads.</string>
     <string name="settings_map_signals_title">Traffic lights on the map</string>
-    <string name="settings_map_signals_body">Show OpenStreetMap traffic lights along the route.</string>
+    <string name="settings_map_signals_body">Show OpenStreetMap traffic lights near the visible map area.</string>
     <string name="settings_tachometer_title">Speedometer on the map</string>
     <string name="settings_tachometer_body">Show current speed and speed limit on the map screen.</string>
     <string name="settings_overspeed_title">Speeding alert</string>
