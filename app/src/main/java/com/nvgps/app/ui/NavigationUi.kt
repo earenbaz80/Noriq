@@ -1186,32 +1186,24 @@ fun OverlayTextButton(
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    containerColor: Color = RetroPlum,
 ) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(14.dp),
-        color = containerColor,
-        shadowElevation = 6.dp,
-        contentColor = RetroOnAccent,
+    Row(
         modifier = modifier
             .height(44.dp)
-            .pressSink(),
+            .pressSink()
+            .plainClickable(onClick = onClick)
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
-        ) {
-            Text(
-                text = label,
-                color = RetroOnAccent,
-                style = MaterialTheme.typography.labelLarge.copy(
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 15.sp,
-                ),
-            )
-        }
+        Text(
+            text = label,
+            color = UiTextPrimary,
+            style = MaterialTheme.typography.labelLarge.copy(
+                shadow = OverlayTextShadow,
+                fontWeight = FontWeight.Bold,
+                fontSize = 15.sp,
+            ),
+        )
     }
 }
 
@@ -1224,7 +1216,6 @@ fun EndNavigationButton(
         label = stringResource(R.string.nav_finish),
         onClick = onClick,
         modifier = modifier.height(48.dp),
-        containerColor = RetroCoral,
     )
 }
 

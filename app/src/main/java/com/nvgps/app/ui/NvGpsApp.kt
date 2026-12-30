@@ -2401,26 +2401,20 @@ private fun MapControlButton(
     tint: Color = BrandBlue,
     iconRotation: Float = 0f,
 ) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(14.dp),
-        color = tint,
-        shadowElevation = 6.dp,
-        contentColor = RetroOnAccent,
+    Box(
         modifier = modifier
             .size(size)
-            .pressSink(),
+            .pressSink()
+            .plainClickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(
-                painter = icon,
-                contentDescription = contentDescription,
-                tint = RetroOnAccent,
-                modifier = Modifier
-                    .size(if (size > 50.dp) 27.dp else 23.dp)
-                    .graphicsLayer { rotationZ = iconRotation },
-            )
-        }
+        ShadowedIcon(
+            painter = icon,
+            contentDescription = contentDescription,
+            tint = tint,
+            rotationZ = iconRotation,
+            modifier = Modifier.size(if (size > 50.dp) 28.dp else 25.dp),
+        )
     }
 }
 
@@ -2434,26 +2428,20 @@ private fun OverlayControlButton(
     rotation: Float = 0f,
     tint: Color = BrandBlue,
 ) {
-    Surface(
-        onClick = onClick,
-        shape = CircleShape,
-        color = tint,
-        shadowElevation = 6.dp,
-        contentColor = RetroOnAccent,
+    Box(
         modifier = modifier
             .size(size)
-            .pressSink(),
+            .pressSink()
+            .plainClickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(
-                painter = icon,
-                contentDescription = contentDescription,
-                tint = RetroOnAccent,
-                modifier = Modifier
-                    .size(if (size > 54.dp) 28.dp else 26.dp)
-                    .graphicsLayer { rotationZ = rotation },
-            )
-        }
+        ShadowedIcon(
+            painter = icon,
+            contentDescription = contentDescription,
+            tint = tint,
+            rotationZ = rotation,
+            modifier = Modifier.size(if (size > 54.dp) 30.dp else 28.dp),
+        )
     }
 }
 
@@ -2462,38 +2450,32 @@ private fun ModeButton(
     is3D: Boolean,
     onClick: () -> Unit,
 ) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(14.dp),
-        color = if (is3D) RetroPlum else RetroSky,
-        shadowElevation = 6.dp,
-        contentColor = RetroOnAccent,
+    Row(
         modifier = Modifier
             .height(46.dp)
-            .pressSink(),
+            .pressSink()
+            .plainClickable(onClick = onClick)
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                painter = painterResource(if (is3D) R.drawable.ic_terrain else R.drawable.ic_map),
-                contentDescription = stringResource(
-                    if (is3D) R.string.cd_toggle_3d else R.string.cd_toggle_2d,
-                ),
-                tint = RetroOnAccent,
-                modifier = Modifier.size(22.dp),
-            )
-            Spacer(Modifier.width(7.dp))
-            Text(
-                text = stringResource(if (is3D) R.string.mode_3d else R.string.mode_2d),
-                color = RetroOnAccent,
-                style = TextStyle(
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 15.sp,
-                ),
-            )
-        }
+        ShadowedIcon(
+            painter = painterResource(if (is3D) R.drawable.ic_terrain else R.drawable.ic_map),
+            contentDescription = stringResource(
+                if (is3D) R.string.cd_toggle_3d else R.string.cd_toggle_2d,
+            ),
+            tint = if (is3D) RetroPlum else RetroSky,
+            modifier = Modifier.size(24.dp),
+        )
+        Spacer(Modifier.width(7.dp))
+        Text(
+            text = stringResource(if (is3D) R.string.mode_3d else R.string.mode_2d),
+            color = TextPrimary,
+            style = TextStyle(
+                shadow = OverlayTextShadow,
+                fontWeight = FontWeight.Bold,
+                fontSize = 15.sp,
+            ),
+        )
     }
 }
 

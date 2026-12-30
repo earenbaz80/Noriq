@@ -139,27 +139,104 @@
     var SIGNAL_LAYER = 'nv-signals-layer';
     var locationMarkerStyle = 'dot';
     var CAR_MARKER_SVG =
-        '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">' +
-        '<rect x="4.6" y="7" width="2" height="3.6" rx="1" fill="#2b2b2a"/>' +
-        '<rect x="17.4" y="7" width="2" height="3.6" rx="1" fill="#2b2b2a"/>' +
-        '<rect x="4.6" y="13.4" width="2" height="3.6" rx="1" fill="#2b2b2a"/>' +
-        '<rect x="17.4" y="13.4" width="2" height="3.6" rx="1" fill="#2b2b2a"/>' +
-        '<rect x="6.5" y="2.5" width="11" height="19" rx="3.2" fill="#2b2b2a"/>' +
-        '<rect x="8" y="6.5" width="8" height="3.2" rx="1" fill="#ffffff"/>' +
-        '<rect x="8" y="13.5" width="8" height="2.6" rx="1" fill="#d9d9d8"/>' +
+        '<svg viewBox="0 0 64 64" width="52" height="52" aria-hidden="true">' +
+        '<defs>' +
+        '<linearGradient id="nvcar-body" x1="0.15" y1="0" x2="0.85" y2="1">' +
+        '<stop offset="0" stop-color="#ff9c80"/>' +
+        '<stop offset="0.42" stop-color="#ef5b3f"/>' +
+        '<stop offset="1" stop-color="#a82418"/>' +
+        '</linearGradient>' +
+        '<linearGradient id="nvcar-roof" x1="0.2" y1="0" x2="0.8" y2="1">' +
+        '<stop offset="0" stop-color="#ffb199"/>' +
+        '<stop offset="0.5" stop-color="#f4664a"/>' +
+        '<stop offset="1" stop-color="#c03224"/>' +
+        '</linearGradient>' +
+        '<linearGradient id="nvcar-glass" x1="0" y1="0" x2="1" y2="1">' +
+        '<stop offset="0" stop-color="#7ea4cc"/>' +
+        '<stop offset="0.45" stop-color="#2f4d70"/>' +
+        '<stop offset="1" stop-color="#12233a"/>' +
+        '</linearGradient>' +
+        '</defs>' +
+        '<rect x="13.2" y="13.5" width="5.6" height="11.5" rx="2.8" fill="#151a24"/>' +
+        '<rect x="45.2" y="13.5" width="5.6" height="11.5" rx="2.8" fill="#151a24"/>' +
+        '<rect x="13.2" y="39" width="5.6" height="11.5" rx="2.8" fill="#151a24"/>' +
+        '<rect x="45.2" y="39" width="5.6" height="11.5" rx="2.8" fill="#151a24"/>' +
+        '<rect x="13" y="22.5" width="6" height="3.4" rx="1.7" fill="#c8372a"/>' +
+        '<rect x="45" y="22.5" width="6" height="3.4" rx="1.7" fill="#c8372a"/>' +
+        '<rect x="17.5" y="4.5" width="29" height="55" rx="12" fill="url(#nvcar-body)" stroke="#8f1f14" stroke-width="0.8"/>' +
+        '<path d="M21 10.5 Q32 6.8 43 10.5" fill="none" stroke="#ffd2c2" stroke-width="1.6" stroke-linecap="round" opacity="0.75"/>' +
+        '<path d="M20.4 16 Q19.4 32 20.4 48" fill="none" stroke="#ffd9cc" stroke-width="1.5" stroke-linecap="round" opacity="0.5"/>' +
+        '<path d="M21 15.5 L43 15.5 L40.2 24 L23.8 24 Z" fill="url(#nvcar-glass)" stroke="#0f1e31" stroke-width="0.8"/>' +
+        '<path d="M23.2 16.8 L30.5 16.8 L26.4 22.8 L24.6 22.8 Z" fill="#ffffff" opacity="0.34"/>' +
+        '<rect x="22.8" y="24" width="18.4" height="16.5" rx="5.2" fill="url(#nvcar-roof)" stroke="#a3291c" stroke-width="0.6"/>' +
+        '<ellipse cx="28.4" cy="28.6" rx="5" ry="2.2" fill="#ffffff" opacity="0.42" transform="rotate(-18 28.4 28.6)"/>' +
+        '<path d="M23.8 40.5 L40.2 40.5 L42.4 47.5 L21.6 47.5 Z" fill="url(#nvcar-glass)" stroke="#0f1e31" stroke-width="0.8"/>' +
+        '<path d="M33.8 41.8 L40 41.8 L38.8 46.2 L35.6 46.2 Z" fill="#ffffff" opacity="0.22"/>' +
+        '<rect x="20.8" y="5.2" width="7" height="2.8" rx="1.4" fill="#fff3c4"/>' +
+        '<rect x="36.2" y="5.2" width="7" height="2.8" rx="1.4" fill="#fff3c4"/>' +
+        '<rect x="20.8" y="55.4" width="7" height="2.6" rx="1.3" fill="#ff5b4d"/>' +
+        '<rect x="36.2" y="55.4" width="7" height="2.6" rx="1.3" fill="#ff5b4d"/>' +
         '</svg>';
     var PERSON_MARKER_SVG =
-        '<svg viewBox="0 0 24 34" width="26" height="36" aria-hidden="true">' +
-        '<g class="nv-walker__leg nv-walker__leg--back">' +
-        '<rect x="10.4" y="16.5" width="2.8" height="14" rx="1.4" fill="#6b6b6a"/></g>' +
-        '<g class="nv-walker__leg nv-walker__leg--front">' +
-        '<rect x="10.8" y="16.5" width="2.8" height="14" rx="1.4" fill="#2b2b2a"/></g>' +
+        '<svg viewBox="0 0 40 54" width="36" height="48" aria-hidden="true">' +
+        '<defs>' +
+        '<linearGradient id="nvper-jacket" x1="0" y1="0" x2="0.9" y2="1">' +
+        '<stop offset="0" stop-color="#7bf0e2"/>' +
+        '<stop offset="0.5" stop-color="#12a0a0"/>' +
+        '<stop offset="1" stop-color="#07595c"/>' +
+        '</linearGradient>' +
+        '<linearGradient id="nvper-arm" x1="0" y1="0" x2="1" y2="1">' +
+        '<stop offset="0" stop-color="#5fe0d2"/>' +
+        '<stop offset="1" stop-color="#0b7f82"/>' +
+        '</linearGradient>' +
+        '<linearGradient id="nvper-arm-back" x1="0" y1="0" x2="1" y2="1">' +
+        '<stop offset="0" stop-color="#0e8f92"/>' +
+        '<stop offset="1" stop-color="#06494b"/>' +
+        '</linearGradient>' +
+        '<linearGradient id="nvper-pants" x1="0" y1="0" x2="1" y2="1">' +
+        '<stop offset="0" stop-color="#5b7599"/>' +
+        '<stop offset="1" stop-color="#243652"/>' +
+        '</linearGradient>' +
+        '<linearGradient id="nvper-pants-back" x1="0" y1="0" x2="1" y2="1">' +
+        '<stop offset="0" stop-color="#3d5273"/>' +
+        '<stop offset="1" stop-color="#162235"/>' +
+        '</linearGradient>' +
+        '<linearGradient id="nvper-shoe" x1="0" y1="0" x2="0" y2="1">' +
+        '<stop offset="0" stop-color="#4b586c"/>' +
+        '<stop offset="1" stop-color="#1a2433"/>' +
+        '</linearGradient>' +
+        '<radialGradient id="nvper-skin" cx="0.35" cy="0.3" r="0.85">' +
+        '<stop offset="0" stop-color="#ffe3c8"/>' +
+        '<stop offset="0.6" stop-color="#f2b48a"/>' +
+        '<stop offset="1" stop-color="#c97e55"/>' +
+        '</radialGradient>' +
+        '<linearGradient id="nvper-hair" x1="0" y1="0" x2="1" y2="1">' +
+        '<stop offset="0" stop-color="#5b3d2c"/>' +
+        '<stop offset="1" stop-color="#2a1a12"/>' +
+        '</linearGradient>' +
+        '</defs>' +
+        '<ellipse cx="20" cy="50.6" rx="12" ry="3.3" fill="#0f172a" opacity="0.32"/>' +
         '<g class="nv-walker__arm nv-walker__arm--back">' +
-        '<rect x="7.6" y="10.2" width="2.3" height="8.4" rx="1.15" fill="#6b6b6a"/></g>' +
-        '<rect x="8.6" y="8.6" width="6.8" height="11" rx="2.8" fill="#2b2b2a"/>' +
+        '<rect x="24.6" y="19.5" width="5.6" height="13.5" rx="2.8" fill="url(#nvper-arm-back)"/>' +
+        '<circle cx="27.4" cy="33.2" r="2.7" fill="#e0a07a"/></g>' +
+        '<g class="nv-walker__leg nv-walker__leg--back">' +
+        '<rect x="21.6" y="30" width="7.2" height="16.5" rx="3.6" fill="url(#nvper-pants-back)"/>' +
+        '<ellipse cx="25.4" cy="47" rx="4.8" ry="2.5" fill="#1c2738"/></g>' +
+        '<g class="nv-walker__leg nv-walker__leg--front">' +
+        '<rect x="11.2" y="30" width="7.2" height="16.5" rx="3.6" fill="url(#nvper-pants)"/>' +
+        '<ellipse cx="14.6" cy="47" rx="4.8" ry="2.5" fill="url(#nvper-shoe)"/></g>' +
+        '<rect x="9.5" y="14" width="21" height="20" rx="9.5" fill="url(#nvper-jacket)" stroke="#064e50" stroke-width="0.7"/>' +
+        '<path d="M20 15.5 L20 32" stroke="#d7fffa" stroke-width="1" opacity="0.35"/>' +
+        '<path d="M13 16.5 Q20 20.5 27 16.5" fill="none" stroke="#e6fffb" stroke-width="1.4" opacity="0.35" stroke-linecap="round"/>' +
+        '<rect x="13.5" y="12.5" width="13" height="4.2" rx="2.1" fill="#f0684c" stroke="#c94a34" stroke-width="0.6"/>' +
         '<g class="nv-walker__arm nv-walker__arm--front">' +
-        '<rect x="14.1" y="10.2" width="2.3" height="8.4" rx="1.15" fill="#2b2b2a"/></g>' +
-        '<circle cx="12" cy="4.8" r="3.4" fill="#2b2b2a" stroke="#ffffff" stroke-width="1.4"/>' +
+        '<rect x="9.8" y="19.5" width="5.6" height="13.5" rx="2.8" fill="url(#nvper-arm)"/>' +
+        '<circle cx="12.6" cy="33.2" r="2.7" fill="url(#nvper-skin)"/></g>' +
+        '<circle cx="13.4" cy="9" r="1.5" fill="#e0a07a"/>' +
+        '<circle cx="26.6" cy="9" r="1.5" fill="#e0a07a"/>' +
+        '<circle cx="20" cy="8.2" r="6.8" fill="url(#nvper-skin)" stroke="#b87450" stroke-width="0.6"/>' +
+        '<path d="M13.2 7.2 C13.8 2.8 17 1.1 20.2 1.1 C23.6 1.1 26.5 3 26.8 7.2 C24.4 5.1 16 5.1 13.2 7.2 Z" fill="url(#nvper-hair)"/>' +
+        '<ellipse cx="17.4" cy="7.7" rx="2.4" ry="1.4" fill="#ffffff" opacity="0.35" transform="rotate(-20 17.4 7.7)"/>' +
         '</svg>';
     var isReady = false;
     var hasFailed = false;
