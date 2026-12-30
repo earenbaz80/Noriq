@@ -183,40 +183,33 @@ fun FavoritesPanel(
                             .heightIn(max = if (wide) 380.dp else 320.dp)
                             .verticalScroll(rememberScrollState()),
                     ) {
-                        if (wide) {
-                            val rows = favorites.chunked(2)
-                            rows.forEachIndexed { rowIndex, row ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                                ) {
-                                    row.forEach { place ->
-                                        FavoriteRow(
-                                            place = place,
-                                            onSelect = onSelect,
-                                            onRemove = onRemove,
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                    }
-                                    if (row.size == 1) {
-                                        Spacer(Modifier.weight(1f))
-                                    }
+                        val columns = if (wide) 2 else 1
+                        val rows = favorites.chunked(columns)
+                        rows.forEachIndexed { rowIndex, row ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(
+                                    if (wide) 16.dp else 0.dp,
+                                ),
+                            ) {
+                                row.forEach { place ->
+                                    FavoriteRow(
+                                        place = place,
+                                        onSelect = onSelect,
+                                        onRemove = onRemove,
+                                        modifier = if (wide) {
+                                            Modifier.weight(1f)
+                                        } else {
+                                            Modifier.fillMaxWidth()
+                                        },
+                                    )
                                 }
-                                if (rowIndex < rows.lastIndex) {
-                                    FavoriteDivider()
+                                if (wide && row.size == 1) {
+                                    Spacer(Modifier.weight(1f))
                                 }
                             }
-                        } else {
-                            favorites.forEachIndexed { index, place ->
-                                FavoriteRow(
-                                    place = place,
-                                    onSelect = onSelect,
-                                    onRemove = onRemove,
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-                                if (index < favorites.lastIndex) {
-                                    FavoriteDivider()
-                                }
+                            if (rowIndex < rows.lastIndex) {
+                                FavoriteDivider()
                             }
                         }
                     }
@@ -552,6 +545,116 @@ private fun OptionButtons(
 }
 
 @Composable
+private fun OverspeedMarginGroup(
+    margin: String,
+    onMarginChange: (String) -> Unit,
+) {
+    OptionHeading(
+        title = stringResource(R.string.settings_overspeed_margin_title),
+        body = stringResource(R.string.settings_overspeed_margin_body),
+    )
+    OptionButtons(
+        options = listOf(
+            AppSettings.OVERSPEED_MARGIN_5 to stringResource(R.string.overspeed_margin_5),
+            AppSettings.OVERSPEED_MARGIN_10 to stringResource(R.string.overspeed_margin_10),
+            AppSettings.OVERSPEED_MARGIN_15 to stringResource(R.string.overspeed_margin_15),
+        ),
+        selectedValue = AppSettings.normalizeOverspeedMargin(margin),
+        onSelect = onMarginChange,
+    )
+}
+
+@Composable
+private fun OverspeedVoiceToggle(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    SettingSwitchRow(
+        title = stringResource(R.string.settings_overspeed_voice_title),
+        body = stringResource(R.string.settings_overspeed_voice_body),
+        checked = checked,
+        onCheckedChange = onCheckedChange,
+    )
+}
+
+@Composable
+private fun ThemeOptionGroup(
+    mapTheme: String,
+    onMapThemeChange: (String) -> Unit,
+) {
+    OptionGroup(
+        title = stringResource(R.string.settings_theme_title),
+        body = stringResource(R.string.settings_theme_body),
+        options = listOf(
+            AppSettings.THEME_DAY to stringResource(R.string.theme_day),
+            AppSettings.THEME_NIGHT to stringResource(R.string.theme_night),
+            AppSettings.THEME_AUTO to stringResource(R.string.theme_auto),
+        ),
+        selectedValue = AppSettings.normalizeTheme(mapTheme),
+        onSelect = onMapThemeChange,
+    )
+}
+
+@Composable
+private fun OrientationOptionGroup(
+    mapOrientation: String,
+    onMapOrientationChange: (String) -> Unit,
+) {
+    OptionGroup(
+        title = stringResource(R.string.settings_orientation_title),
+        body = stringResource(R.string.settings_orientation_body),
+        options = listOf(
+            AppSettings.ORIENT_HEADING to stringResource(R.string.orientation_heading),
+            AppSettings.ORIENT_NORTH to stringResource(R.string.orientation_north),
+        ),
+        selectedValue = AppSettings.normalizeOrientation(mapOrientation),
+        onSelect = onMapOrientationChange,
+    )
+}
+
+@Composable
+private fun StartViewOptionGroup(
+    startView: String,
+    onStartViewChange: (String) -> Unit,
+) {
+    OptionGroup(
+        title = stringResource(R.string.settings_start_view_title),
+        body = stringResource(R.string.settings_start_view_body),
+        options = listOf(
+            AppSettings.START_VIEW_3D to stringResource(R.string.start_view_3d),
+            AppSettings.START_VIEW_2D to stringResource(R.string.start_view_2d),
+        ),
+        selectedValue = AppSettings.normalizeStartView(startView),
+        onSelect = onStartViewChange,
+    )
+}
+
+@Composable
+private fun MarkerOptionGroup(
+    locationMarker: String,
+    onLocationMarkerChange: (String) -> Unit,
+) {
+    OptionGroup(
+        title = stringResource(R.string.settings_marker_title),
+        body = stringResource(R.string.settings_marker_body),
+        options = listOf(
+            AppSettings.MARKER_AUTO to stringResource(R.string.marker_auto),
+            AppSettings.MARKER_ARROW to stringResource(R.string.marker_arrow),
+            AppSettings.MARKER_MOTORCYCLE to stringResource(R.string.marker_motorcycle),
+            AppSettings.MARKER_BICYCLE to stringResource(R.string.marker_bicycle),
+            AppSettings.MARKER_SCOOTER to stringResource(R.string.marker_scooter),
+            AppSettings.MARKER_TRANSIT to stringResource(R.string.marker_transit),
+            AppSettings.MARKER_PERSON to stringResource(R.string.marker_person),
+            AppSettings.MARKER_HIKING to stringResource(R.string.marker_hiking),
+            AppSettings.MARKER_DOT to stringResource(R.string.marker_dot),
+        ),
+        selectedValue = AppSettings.normalizeMarker(locationMarker),
+        onSelect = onLocationMarkerChange,
+        columns = 3,
+    )
+}
+
+@Composable
 fun SettingsPanel(
     language: String,
     voiceEnabled: Boolean,
@@ -721,148 +824,43 @@ fun SettingsPanel(
                 items = navigationSwitches,
                 columns = if (wide) 2 else 1,
             )
-            val overspeedMarginOptions = listOf(
-                AppSettings.OVERSPEED_MARGIN_5 to stringResource(R.string.overspeed_margin_5),
-                AppSettings.OVERSPEED_MARGIN_10 to stringResource(R.string.overspeed_margin_10),
-                AppSettings.OVERSPEED_MARGIN_15 to stringResource(R.string.overspeed_margin_15),
-            )
             if (wide) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        OptionHeading(
-                            title = stringResource(R.string.settings_overspeed_margin_title),
-                            body = stringResource(R.string.settings_overspeed_margin_body),
-                        )
-                        OptionButtons(
-                            options = overspeedMarginOptions,
-                            selectedValue = AppSettings.normalizeOverspeedMargin(overspeedMargin),
-                            onSelect = onOverspeedMarginChange,
-                        )
+                        OverspeedMarginGroup(overspeedMargin, onOverspeedMarginChange)
                     }
                     Column(modifier = Modifier.weight(1f)) {
-                        SettingSwitchRow(
-                            title = stringResource(R.string.settings_overspeed_voice_title),
-                            body = stringResource(R.string.settings_overspeed_voice_body),
-                            checked = overspeedVoice,
-                            onCheckedChange = onOverspeedVoiceChange,
-                        )
+                        OverspeedVoiceToggle(overspeedVoice, onOverspeedVoiceChange)
                     }
                 }
             } else {
-                OptionHeading(
-                    title = stringResource(R.string.settings_overspeed_margin_title),
-                    body = stringResource(R.string.settings_overspeed_margin_body),
-                )
-                OptionButtons(
-                    options = overspeedMarginOptions,
-                    selectedValue = AppSettings.normalizeOverspeedMargin(overspeedMargin),
-                    onSelect = onOverspeedMarginChange,
-                )
-                SettingSwitchRow(
-                    title = stringResource(R.string.settings_overspeed_voice_title),
-                    body = stringResource(R.string.settings_overspeed_voice_body),
-                    checked = overspeedVoice,
-                    onCheckedChange = onOverspeedVoiceChange,
-                )
+                OverspeedMarginGroup(overspeedMargin, onOverspeedMarginChange)
+                OverspeedVoiceToggle(overspeedVoice, onOverspeedVoiceChange)
             }
 
             SettingsSectionTitle(stringResource(R.string.settings_section_map), accent = RetroCoral)
-            val themeOptions = listOf(
-                AppSettings.THEME_DAY to stringResource(R.string.theme_day),
-                AppSettings.THEME_NIGHT to stringResource(R.string.theme_night),
-                AppSettings.THEME_AUTO to stringResource(R.string.theme_auto),
-            )
-            val orientationOptions = listOf(
-                AppSettings.ORIENT_HEADING to stringResource(R.string.orientation_heading),
-                AppSettings.ORIENT_NORTH to stringResource(R.string.orientation_north),
-            )
-            val startViewOptions = listOf(
-                AppSettings.START_VIEW_3D to stringResource(R.string.start_view_3d),
-                AppSettings.START_VIEW_2D to stringResource(R.string.start_view_2d),
-            )
-            val markerOptions = listOf(
-                AppSettings.MARKER_AUTO to stringResource(R.string.marker_auto),
-                AppSettings.MARKER_ARROW to stringResource(R.string.marker_arrow),
-                AppSettings.MARKER_MOTORCYCLE to stringResource(R.string.marker_motorcycle),
-                AppSettings.MARKER_BICYCLE to stringResource(R.string.marker_bicycle),
-                AppSettings.MARKER_SCOOTER to stringResource(R.string.marker_scooter),
-                AppSettings.MARKER_TRANSIT to stringResource(R.string.marker_transit),
-                AppSettings.MARKER_PERSON to stringResource(R.string.marker_person),
-                AppSettings.MARKER_HIKING to stringResource(R.string.marker_hiking),
-                AppSettings.MARKER_DOT to stringResource(R.string.marker_dot),
-            )
             if (wide) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(20.dp),
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        OptionGroup(
-                            title = stringResource(R.string.settings_theme_title),
-                            body = stringResource(R.string.settings_theme_body),
-                            options = themeOptions,
-                            selectedValue = AppSettings.normalizeTheme(mapTheme),
-                            onSelect = onMapThemeChange,
-                        )
-                        OptionGroup(
-                            title = stringResource(R.string.settings_orientation_title),
-                            body = stringResource(R.string.settings_orientation_body),
-                            options = orientationOptions,
-                            selectedValue = AppSettings.normalizeOrientation(mapOrientation),
-                            onSelect = onMapOrientationChange,
-                        )
+                        ThemeOptionGroup(mapTheme, onMapThemeChange)
+                        OrientationOptionGroup(mapOrientation, onMapOrientationChange)
                     }
                     Column(modifier = Modifier.weight(1f)) {
-                        OptionGroup(
-                            title = stringResource(R.string.settings_start_view_title),
-                            body = stringResource(R.string.settings_start_view_body),
-                            options = startViewOptions,
-                            selectedValue = AppSettings.normalizeStartView(startView),
-                            onSelect = onStartViewChange,
-                        )
-                        OptionGroup(
-                            title = stringResource(R.string.settings_marker_title),
-                            body = stringResource(R.string.settings_marker_body),
-                            options = markerOptions,
-                            selectedValue = AppSettings.normalizeMarker(locationMarker),
-                            onSelect = onLocationMarkerChange,
-                            columns = 3,
-                        )
+                        StartViewOptionGroup(startView, onStartViewChange)
+                        MarkerOptionGroup(locationMarker, onLocationMarkerChange)
                     }
                 }
             } else {
-                OptionGroup(
-                    title = stringResource(R.string.settings_theme_title),
-                    body = stringResource(R.string.settings_theme_body),
-                    options = themeOptions,
-                    selectedValue = AppSettings.normalizeTheme(mapTheme),
-                    onSelect = onMapThemeChange,
-                )
-                OptionGroup(
-                    title = stringResource(R.string.settings_orientation_title),
-                    body = stringResource(R.string.settings_orientation_body),
-                    options = orientationOptions,
-                    selectedValue = AppSettings.normalizeOrientation(mapOrientation),
-                    onSelect = onMapOrientationChange,
-                )
-                OptionGroup(
-                    title = stringResource(R.string.settings_start_view_title),
-                    body = stringResource(R.string.settings_start_view_body),
-                    options = startViewOptions,
-                    selectedValue = AppSettings.normalizeStartView(startView),
-                    onSelect = onStartViewChange,
-                )
-                OptionGroup(
-                    title = stringResource(R.string.settings_marker_title),
-                    body = stringResource(R.string.settings_marker_body),
-                    options = markerOptions,
-                    selectedValue = AppSettings.normalizeMarker(locationMarker),
-                    onSelect = onLocationMarkerChange,
-                    columns = 3,
-                )
+                ThemeOptionGroup(mapTheme, onMapThemeChange)
+                OrientationOptionGroup(mapOrientation, onMapOrientationChange)
+                StartViewOptionGroup(startView, onStartViewChange)
+                MarkerOptionGroup(locationMarker, onLocationMarkerChange)
             }
             val mapSwitchesTop = listOf(
                 SwitchOption(
