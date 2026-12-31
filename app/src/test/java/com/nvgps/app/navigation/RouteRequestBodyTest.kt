@@ -24,6 +24,19 @@ class RouteRequestBodyTest {
     }
 
     @Test
+    fun hikingSendsMountainTrailOptions() {
+        val body = buildRouteRequestBody(
+            47.0, 15.4, 47.05, 15.45,
+            RouteOptions(profile = VehicleProfile.HIKING),
+        )
+        assertTrue(body.contains("\"costing\":\"pedestrian\""))
+        assertTrue(body.contains("\"max_hiking_difficulty\":6"))
+        assertTrue(body.contains("\"use_hills\":1.0"))
+        assertTrue(body.contains("\"use_tracks\":1.0"))
+        assertFalse(body.contains("\"use_tolls\""))
+    }
+
+    @Test
     fun alternatesAreRequestedOnlyWhenEnabled() {
         val withAlternates = buildRouteRequestBody(
             19.4326, -99.1332, 19.0414, -98.2063,

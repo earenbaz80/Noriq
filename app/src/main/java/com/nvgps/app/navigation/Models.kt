@@ -173,6 +173,7 @@ enum class VehicleProfile(
     MOTORCYCLE("motorcycle", "motorcycle", true),
     BICYCLE("bicycle", "bicycle", false),
     PEDESTRIAN("pedestrian", "pedestrian", false),
+    HIKING("hiking", "pedestrian", false),
     ;
 
     companion object {

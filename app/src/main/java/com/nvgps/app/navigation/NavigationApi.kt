@@ -512,6 +512,13 @@ internal fun buildRouteRequestBody(
         if (options.avoidUnpaved) costingOptions["use_tracks"] = 0.0
         if (options.avoidTunnels) costingOptions["tunnel_penalty"] = 3600
     }
+    if (options.profile == VehicleProfile.HIKING) {
+        // Senderos de montaña: permite hasta la dificultad máxima SAC (6) y prefiere
+        // colinas y senderos frente a caminos pavimentados.
+        costingOptions["max_hiking_difficulty"] = 6
+        costingOptions["use_hills"] = 1.0
+        costingOptions["use_tracks"] = 1.0
+    }
     if (options.shortest) costingOptions["shortest"] = true
 
     val request = LinkedHashMap<String, Any?>()

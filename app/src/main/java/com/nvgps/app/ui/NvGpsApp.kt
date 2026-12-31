@@ -1281,8 +1281,26 @@ fun NvGpsApp(
     val selectVehicleProfile: (String) -> Unit = { mode ->
         val next = AppSettings.normalizeProfile(mode)
         if (next != vehicleProfile) {
+            val wasHiking = VehicleProfile.fromKey(vehicleProfile) == VehicleProfile.HIKING
+            val isHiking = VehicleProfile.fromKey(next) == VehicleProfile.HIKING
             vehicleProfile = next
             settingsStore.vehicleProfile = next
+            if (isHiking && !wasHiking) {
+                if (!topoMap) {
+                    topoMap = true
+                    settingsStore.topoMap = true
+                    topoAutoEnabled = true
+                }
+                if (!is3D) is3D = true
+                if (!reliefEnabled) {
+                    reliefEnabled = true
+                    settingsStore.reliefEnabled = true
+                }
+            } else if (!isHiking && wasHiking && topoAutoEnabled) {
+                topoMap = false
+                settingsStore.topoMap = false
+                topoAutoEnabled = false
+            }
             val target = destination
             val location = userLocation
             if (target != null && location != null && isOnline && !offlineActive) {

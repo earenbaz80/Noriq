@@ -309,6 +309,7 @@ class AppSettings(context: Context) {
         const val PROFILE_MOTORCYCLE = "motorcycle"
         const val PROFILE_BICYCLE = "bicycle"
         const val PROFILE_PEDESTRIAN = "pedestrian"
+        const val PROFILE_HIKING = "hiking"
         private val POI_CATEGORIES = setOf(
             "food",
             "fuel",
@@ -405,6 +406,7 @@ class AppSettings(context: Context) {
                 VehicleProfile.MOTORCYCLE -> MARKER_MOTORCYCLE
                 VehicleProfile.BICYCLE -> MARKER_BICYCLE
                 VehicleProfile.PEDESTRIAN -> MARKER_PERSON
+                VehicleProfile.HIKING -> MARKER_HIKING
             }
         }
 
