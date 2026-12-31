@@ -240,6 +240,11 @@ function applyMarkerStyle(style) {
 beforeAll(() => {
     setupDom();
     setupMaplibre();
+    const iconsScript = readFileSync(
+        new URL('../../main/assets/map/markers3d.js', import.meta.url),
+        'utf8'
+    );
+    new Function(iconsScript)();
     const mapScript = readFileSync(
         new URL('../../main/assets/map/map.js', import.meta.url),
         'utf8'
@@ -251,15 +256,15 @@ beforeAll(() => {
 });
 
 describe('Location marker style mapping', () => {
-    test('legacy car style maps to the 3D arrow and falls back to arrow for unknown styles', () => {
-        const legacyCar = applyMarkerStyle('car');
-        expect(legacyCar.element.className).toBe('nv-user-marker nv-user-marker--arrow');
-        expect(legacyCar.options.anchor).toBe('center');
-        expect(legacyCar.options.rotationAlignment).toBe('map');
-        expect(legacyCar.options.pitchAlignment).toBe('map');
-        const legacyIcon = legacyCar.element.children[0];
-        expect(legacyIcon.className).toBe('nv-user-marker__icon');
-        expect(legacyIcon.innerHTML).toContain('id="nva-left"');
+    test('car style uses the car icon and unknown styles fall back to arrow', () => {
+        const car = applyMarkerStyle('car');
+        expect(car.element.className).toBe('nv-user-marker nv-user-marker--car');
+        expect(car.options.anchor).toBe('center');
+        expect(car.options.rotationAlignment).toBe('map');
+        expect(car.options.pitchAlignment).toBe('map');
+        const carIcon = car.element.children[0];
+        expect(carIcon.className).toBe('nv-user-marker__icon');
+        expect(carIcon.innerHTML).toContain('id="nv3c-body"');
 
         const unknown = applyMarkerStyle('unknown');
         expect(unknown.element.className).toBe('nv-user-marker nv-user-marker--arrow');
@@ -269,12 +274,13 @@ describe('Location marker style mapping', () => {
     test('each style uses its own icon and marker anchoring', () => {
         const expectations = [
             { style: 'arrow', icon: 'id="nva-left"', anchor: 'center', rotationAlignment: 'map' },
-            { style: 'motorcycle', icon: 'id="nvm-body"', anchor: 'bottom', rotationAlignment: 'viewport' },
-            { style: 'bicycle', icon: 'id="nvb-frame"', anchor: 'bottom', rotationAlignment: 'viewport' },
+            { style: 'car', icon: 'id="nv3c-body"', anchor: 'center', rotationAlignment: 'map' },
+            { style: 'motorcycle', icon: 'id="nv3m-body"', anchor: 'center', rotationAlignment: 'map' },
+            { style: 'bicycle', icon: 'id="nv3b-frame"', anchor: 'center', rotationAlignment: 'map' },
             { style: 'scooter', icon: 'id="nvs-deck"', anchor: 'bottom', rotationAlignment: 'viewport' },
             { style: 'transit', icon: 'id="nvt-body"', anchor: 'bottom', rotationAlignment: 'viewport' },
             { style: 'hiking', icon: 'id="nvh-jacket"', anchor: 'bottom', rotationAlignment: 'viewport' },
-            { style: 'person', icon: 'id="nvper-jacket"', anchor: 'bottom', rotationAlignment: 'viewport' },
+            { style: 'person', icon: 'id="nv3p-jacket"', anchor: 'bottom', rotationAlignment: 'viewport' },
         ];
 
         for (const expected of expectations) {

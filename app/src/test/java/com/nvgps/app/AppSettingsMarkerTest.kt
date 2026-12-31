@@ -5,8 +5,9 @@ import org.junit.Test
 
 class AppSettingsMarkerTest {
     @Test
-    fun normalizeMarkerKeepsKnownStylesAndMigratesLegacyCarToAuto() {
+    fun normalizeMarkerKeepsKnownStylesAndFallsBackToAuto() {
         assertEquals(AppSettings.MARKER_ARROW, AppSettings.normalizeMarker("arrow"))
+        assertEquals(AppSettings.MARKER_CAR, AppSettings.normalizeMarker("car"))
         assertEquals(AppSettings.MARKER_MOTORCYCLE, AppSettings.normalizeMarker("motorcycle"))
         assertEquals(AppSettings.MARKER_BICYCLE, AppSettings.normalizeMarker("bicycle"))
         assertEquals(AppSettings.MARKER_SCOOTER, AppSettings.normalizeMarker("scooter"))
@@ -14,22 +15,22 @@ class AppSettingsMarkerTest {
         assertEquals(AppSettings.MARKER_HIKING, AppSettings.normalizeMarker("hiking"))
         assertEquals(AppSettings.MARKER_PERSON, AppSettings.normalizeMarker("person"))
         assertEquals(AppSettings.MARKER_DOT, AppSettings.normalizeMarker("dot"))
-        assertEquals(AppSettings.MARKER_AUTO, AppSettings.normalizeMarker("car"))
         assertEquals(AppSettings.MARKER_AUTO, AppSettings.normalizeMarker(null))
         assertEquals(AppSettings.MARKER_AUTO, AppSettings.normalizeMarker(""))
         assertEquals(AppSettings.MARKER_AUTO, AppSettings.normalizeMarker("unknown"))
     }
 
     @Test
-    fun resolveMarkerStyleUsesNavigationProfileWhenAutoOrLegacyCar() {
-        assertEquals(AppSettings.MARKER_ARROW, AppSettings.resolveMarkerStyle("auto", "car"))
-        assertEquals(AppSettings.MARKER_ARROW, AppSettings.resolveMarkerStyle("car", "car"))
+    fun resolveMarkerStyleUsesNavigationProfileWhenAuto() {
+        assertEquals(AppSettings.MARKER_CAR, AppSettings.resolveMarkerStyle("auto", "car"))
+        assertEquals(AppSettings.MARKER_CAR, AppSettings.resolveMarkerStyle("car", "car"))
         assertEquals(AppSettings.MARKER_MOTORCYCLE, AppSettings.resolveMarkerStyle("auto", "motorcycle"))
-        assertEquals(AppSettings.MARKER_MOTORCYCLE, AppSettings.resolveMarkerStyle("car", "motorcycle"))
+        assertEquals(AppSettings.MARKER_CAR, AppSettings.resolveMarkerStyle("car", "motorcycle"))
         assertEquals(AppSettings.MARKER_BICYCLE, AppSettings.resolveMarkerStyle("auto", "bicycle"))
         assertEquals(AppSettings.MARKER_PERSON, AppSettings.resolveMarkerStyle("auto", "pedestrian"))
-        assertEquals(AppSettings.MARKER_ARROW, AppSettings.resolveMarkerStyle(null, null))
-        assertEquals(AppSettings.MARKER_ARROW, AppSettings.resolveMarkerStyle("auto", "unknown"))
+        assertEquals(AppSettings.MARKER_HIKING, AppSettings.resolveMarkerStyle("auto", "hiking"))
+        assertEquals(AppSettings.MARKER_CAR, AppSettings.resolveMarkerStyle(null, null))
+        assertEquals(AppSettings.MARKER_CAR, AppSettings.resolveMarkerStyle("auto", "unknown"))
     }
 
     @Test

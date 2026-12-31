@@ -337,7 +337,7 @@ describe('POI category filter with day and night themes', () => {
         expect(map.getLayer('poi_r20').filter).toEqual(['!=', ['get', 'class'], 'railway']);
         expect(map.getLayer('poi_r1').filter).toBeUndefined();
         expect(map.getPaintProperty('poi_r1', 'text-color')).toBe('#666');
-        expect(map.getPaintProperty('park', 'fill-color')).toBe('#d8e8c8');
+        expect(map.getPaintProperty('park', 'fill-color')).toBe('#CFE2B4');
     });
 
     test('night mode keeps the category filter and changes colors; day mode restores both', () => {
@@ -377,7 +377,7 @@ describe('POI category filter with day and night themes', () => {
         expect(poiMatches(map, 'poi_r20', 'park')).toBe(true);
         expect(poiMatches(map, 'poi_r20', 'restaurant')).toBe(false);
         expect(map.getPaintProperty('poi_r1', 'text-color')).toBe('#666');
-        expect(map.getPaintProperty('park', 'fill-color')).toBe('#d8e8c8');
+        expect(map.getPaintProperty('park', 'fill-color')).toBe('#CFE2B4');
 
         window.NvGps.setPoiCategories(ALL_CATEGORIES);
         expect(map.getLayer('poi_r20').filter).toEqual(['!=', ['get', 'class'], 'railway']);

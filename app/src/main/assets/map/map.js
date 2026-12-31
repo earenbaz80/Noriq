@@ -1764,7 +1764,7 @@
                 right: 0
             }
         };
-        applyRealisticMapStyle();
+        applyBuildingHeightMode();
         options.bearing = currentBearing();
         map.easeTo(options);
         scheduleExtrasRefresh();
@@ -1793,7 +1793,7 @@
         }
         applyTerrainState();
         routeArrowNavProgress = 0;
-        applyRealisticMapStyle();
+        applyBuildingHeightMode();
         var options = {
             center: lastLocation
                 ? [lastLocation.longitude, lastLocation.latitude]
@@ -3210,8 +3210,8 @@
         extras = extras || {};
         mapExtras = {
             cameras: Array.isArray(extras.cameras) ? extras.cameras.slice(0, 200) : [],
-            speedLimits: Array.isArray(extras.speedLimits) ? extras.speedLimits.slice(0, 120) : [],
-            signals: Array.isArray(extras.signals) ? extras.signals.slice(0, 250) : []
+            speedLimits: Array.isArray(extras.speedLimits) ? extras.speedLimits.slice(0, 240) : [],
+            signals: Array.isArray(extras.signals) ? extras.signals.slice(0, 400) : []
         };
         renderRouteExtras();
     }
@@ -3240,6 +3240,33 @@
         }
     }
 
+    function applyBuildingHeightMode() {
+        if (!map || !isReady) return;
+        var layers = (map.getStyle() && map.getStyle().layers) || [];
+        for (var i = 0; i < layers.length; i++) {
+            var layer = layers[i];
+            if (layer.type !== 'fill-extrusion') continue;
+            var buildingHeight = [
+                '*',
+                ['coalesce', ['get', 'render_height'], 0],
+                BUILDING_HEIGHT_SCALE
+            ];
+            var buildingBase = [
+                '*',
+                ['coalesce', ['get', 'render_min_height'], 0],
+                BUILDING_HEIGHT_SCALE
+            ];
+            // En navegación se limita la altura para que los edificios cercanos
+            // no tapen el coche ni la ruta.
+            if (navigationMode) {
+                buildingHeight = ['min', buildingHeight, NAV_BUILDING_HEIGHT_CAP];
+                buildingBase = ['min', buildingBase, NAV_BUILDING_HEIGHT_CAP];
+            }
+            setStylePaint(layer.id, 'fill-extrusion-height', buildingHeight);
+            setStylePaint(layer.id, 'fill-extrusion-base', buildingBase);
+        }
+    }
+
     function applyRealisticMapStyle() {
         if (!map || !isReady) return;
         var layers = (map.getStyle() && map.getStyle().layers) || [];
@@ -3262,25 +3289,8 @@
             setStylePaint(layer.id, 'fill-extrusion-color', buildingColor);
             setStylePaint(layer.id, 'fill-extrusion-opacity', 0.95);
             setStylePaint(layer.id, 'fill-extrusion-vertical-gradient', true);
-            var buildingHeight = [
-                '*',
-                ['coalesce', ['get', 'render_height'], 0],
-                BUILDING_HEIGHT_SCALE
-            ];
-            var buildingBase = [
-                '*',
-                ['coalesce', ['get', 'render_min_height'], 0],
-                BUILDING_HEIGHT_SCALE
-            ];
-            // En navegación se limita la altura para que los edificios cercanos
-            // no tapen el coche ni la ruta.
-            if (navigationMode) {
-                buildingHeight = ['min', buildingHeight, NAV_BUILDING_HEIGHT_CAP];
-                buildingBase = ['min', buildingBase, NAV_BUILDING_HEIGHT_CAP];
-            }
-            setStylePaint(layer.id, 'fill-extrusion-height', buildingHeight);
-            setStylePaint(layer.id, 'fill-extrusion-base', buildingBase);
         }
+        applyBuildingHeightMode();
         setStylePaint('background', 'background-color', '#E8E3DA');
         setStylePaint('building', 'fill-color', '#E1D4C2');
         setStylePaint('building', 'fill-outline-color', 'rgba(118, 105, 91, 0.55)');

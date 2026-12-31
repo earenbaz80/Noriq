@@ -42,6 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -1339,6 +1340,7 @@ private fun appVersionName(context: Context): String = runCatching {
 @Composable
 private fun AboutSection() {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val uriHandler = LocalUriHandler.current
     val scope = rememberCoroutineScope()
     val appVersion = remember(context) { appVersionName(context) }
@@ -1416,14 +1418,14 @@ private fun AboutSection() {
                             type = "text/plain"
                             putExtra(
                                 Intent.EXTRA_TEXT,
-                                context.getString(R.string.about_share_text),
+                                resources.getString(R.string.about_share_text),
                             )
                         }
                         try {
                             context.startActivity(
                                 Intent.createChooser(
                                     share,
-                                    context.getString(R.string.about_share_chooser),
+                                    resources.getString(R.string.about_share_chooser),
                                 ),
                             )
                         } catch (error: RuntimeException) {

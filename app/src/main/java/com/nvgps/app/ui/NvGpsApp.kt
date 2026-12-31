@@ -87,6 +87,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
@@ -216,6 +217,7 @@ fun NvGpsApp(
     onLanguageChange: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val activity = remember(context) { context.findActivity() }
     val lifecycleOwner = LocalLifecycleOwner.current
 
@@ -364,7 +366,7 @@ fun NvGpsApp(
 
     fun openSpeedLimitReport(latitude: Double, longitude: Double, limitKmh: Int) {
         speedLimitReport = SpeedLimitReport(latitude, longitude, limitKmh)
-        speedLimitReportText = context.getString(
+        speedLimitReportText = resources.getString(
             R.string.report_limit_default_text,
             formatSpeedLimit(limitKmh, useMetric),
         )
@@ -469,10 +471,10 @@ fun NvGpsApp(
         val importedRoute = GpxCodec.toRoute(track)
         val last = importedRoute.geometry.lastOrNull() ?: return
         val name = track.name?.takeIf { it.isNotBlank() }
-            ?: context.getString(R.string.gpx_default_name)
+            ?: resources.getString(R.string.gpx_default_name)
         val place = PlaceResult(
             name = name,
-            displayName = context.getString(R.string.gpx_imported_subtitle),
+            displayName = resources.getString(R.string.gpx_imported_subtitle),
             latitude = last.latitude,
             longitude = last.longitude,
         )
@@ -833,7 +835,7 @@ fun NvGpsApp(
                         Log.w(TAG, "No se pudo recalcular la ruta", error)
                         isRerouting = false
                         lastRerouteAt = SystemClock.elapsedRealtime()
-                        rerouteMessage = context.getString(R.string.route_reroute_failed)
+                        rerouteMessage = resources.getString(R.string.route_reroute_failed)
                         osmLimitsState = if (route?.hasSpeedLimits() == true) {
                             OsmLimitsState.AVAILABLE
                         } else {
@@ -842,7 +844,7 @@ fun NvGpsApp(
                     } else {
                         routeLoading = false
                         routeError = error.message
-                            ?: context.getString(R.string.route_error_generic)
+                            ?: resources.getString(R.string.route_error_generic)
                         osmLimitsState = OsmLimitsState.AVAILABLE
                     }
                 }
@@ -972,7 +974,7 @@ fun NvGpsApp(
                         SearchUiState.Results(places, offline = true)
                     } else {
                         SearchUiState.Error(
-                            error.message ?: context.getString(R.string.search_error_generic),
+                            error.message ?: resources.getString(R.string.search_error_generic),
                         )
                     }
                 }
@@ -1073,7 +1075,7 @@ fun NvGpsApp(
         routeError = null
         routeLoading = false
         if (offlineActive || !isOnline) {
-            routeError = context.getString(R.string.route_need_internet_offline)
+            routeError = resources.getString(R.string.route_need_internet_offline)
             if (mapReady && mapError == null) {
                 webView?.evaluateJavascript("window.NvGps && window.NvGps.clearRoute();", null)
             }
@@ -1081,7 +1083,7 @@ fun NvGpsApp(
         }
         val location = userLocation
         if (location == null) {
-            routeError = context.getString(R.string.route_need_location)
+            routeError = resources.getString(R.string.route_need_location)
             if (mapReady && mapError == null) {
                 webView?.evaluateJavascript("window.NvGps && window.NvGps.clearRoute();", null)
             }
@@ -1099,12 +1101,12 @@ fun NvGpsApp(
     fun retryRoute() {
         val target = destination ?: return
         if (offlineActive || !isOnline) {
-            routeError = context.getString(R.string.route_need_internet_offline)
+            routeError = resources.getString(R.string.route_need_internet_offline)
             return
         }
         val location = userLocation
         if (location == null) {
-            routeError = context.getString(R.string.route_need_location)
+            routeError = resources.getString(R.string.route_need_location)
             return
         }
         requestRoute(
@@ -1364,7 +1366,7 @@ fun NvGpsApp(
         freeSpaceBytes = freeBytes
         if (!hasEnoughOfflineSpace(resolvedPlan.estimatedBytes, freeBytes)) {
             offlineNoticeIsWarning = true
-            offlineNotice = context.getString(
+            offlineNotice = resources.getString(
                 R.string.offline_error_no_space,
                 formatOfflineStorage(resolvedPlan.estimatedBytes),
                 formatOfflineStorage(freeBytes),
@@ -1388,7 +1390,7 @@ fun NvGpsApp(
         freeSpaceBytes = freeBytes
         if (!hasEnoughOfflineSpace(plan.estimatedBytes, freeBytes)) {
             offlineNoticeIsWarning = true
-            offlineNotice = context.getString(
+            offlineNotice = resources.getString(
                 R.string.offline_error_update_no_space,
                 formatOfflineStorage(plan.estimatedBytes),
                 formatOfflineStorage(freeBytes),
@@ -1464,7 +1466,7 @@ fun NvGpsApp(
                     },
                     onFailure = { error ->
                         PlacePickerState.SearchError(
-                            error.message ?: context.getString(R.string.search_error_generic),
+                            error.message ?: resources.getString(R.string.search_error_generic),
                         )
                     },
                 )
@@ -1495,14 +1497,14 @@ fun NvGpsApp(
                     }.onFailure { error ->
                         placeState = PlacePickerState.PrepareError(
                             place,
-                            error.message ?: context.getString(R.string.offline_place_prepare_error),
+                            error.message ?: resources.getString(R.string.offline_place_prepare_error),
                         )
                     }
                 }
             }.onFailure { error ->
                 placeState = PlacePickerState.PrepareError(
                     place,
-                    error.message ?: context.getString(R.string.offline_place_prepare_error),
+                    error.message ?: resources.getString(R.string.offline_place_prepare_error),
                 )
             }
         }
@@ -1568,7 +1570,7 @@ fun NvGpsApp(
                     zoneSelecting = false
                     offlinePanelOpen = true
                     offlineNoticeIsWarning = true
-                    offlineNotice = context.getString(R.string.offline_error_center)
+                    offlineNotice = resources.getString(R.string.offline_error_center)
                     webView?.evaluateJavascript(
                         "window.NvGps && window.NvGps.clearZoneSelection();",
                         null,
@@ -1717,7 +1719,7 @@ fun NvGpsApp(
         if (!hasEnoughOfflineSpace(pendingPlan.estimatedBytes, freeBytes)) {
             freeSpaceBytes = freeBytes
             offlineNoticeIsWarning = true
-            offlineNotice = context.getString(
+            offlineNotice = resources.getString(
                 if (pending.zoneId != null) R.string.offline_error_update_resume_no_space
                 else R.string.offline_error_resume_no_space,
                 formatOfflineStorage(pendingPlan.estimatedBytes),
@@ -2224,7 +2226,7 @@ fun NvGpsApp(
                 offlineZones = offlineStore.loadZones()
                 offlineNoticeIsWarning = false
                 freeSpaceBytes = offlineStore.freeSpaceBytes()
-                offlineNotice = context.getString(
+                offlineNotice = resources.getString(
                     if (outcome.updated) R.string.offline_update_done
                     else R.string.offline_download_done,
                     formatOfflineMegabytes(outcome.zone.sizeBytes),
@@ -2250,7 +2252,7 @@ fun NvGpsApp(
             NoriqWidgets.updateNavigation(
                 context,
                 destinationName,
-                context.getString(R.string.nav_arrived_title),
+                resources.getString(R.string.nav_arrived_title),
                 "",
             )
         } else {
@@ -3493,7 +3495,7 @@ private fun ErrorOverlay(onRetry: () -> Unit) {
     }
 }
 
-@SuppressLint("SetJavaScriptEnabled")
+@SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
 @Composable
 private fun MapWebView(
     modifier: Modifier,
