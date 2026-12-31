@@ -47,6 +47,8 @@
     <string name="route_variant_economical">Económica</string>
     <string name="route_variant_alternative">Alternativa</string>
     <string name="route_start">Iniciar</string>
+    <string name="route_simulate">Simular</string>
+    <string name="nav_simulated_started">Navegación simulada</string>
     <string name="route_cancel">Cancelar</string>
     <string name="route_eta">Llegada %1$s</string>
     <string name="route_radars">%1$d avisos de radar OSM en la ruta</string>
@@ -82,6 +84,7 @@
     <string name="attribution_openmaptiles">OpenMapTiles</string>
     <string name="attribution_openfreemap">OpenFreeMap</string>
     <string name="attribution_relief">Relieve: ©</string>
+    <string name="attribution_topographic">Mapa topográfico: ©</string>
     <string name="attribution_mapterhorn">Mapterhorn</string>
     <string name="attribution_route">Ruta:</string>
     <string name="attribution_valhalla">Valhalla</string>
@@ -211,9 +214,6 @@
     <string name="camera_type_mobile">Radar móvil</string>
     <string name="camera_type_red_light">Cámara de semáforo</string>
     <string name="camera_type_average_speed">Radar de velocidad media</string>
-    <string name="nav_average_zone_active_limit">Tramo de velocidad media · Límite %1$s</string>
-    <string name="nav_average_zone_active">Tramo de velocidad media</string>
-    <string name="nav_average_zone_ahead_limit">Tramo de velocidad media a %1$s · Límite %2$s</string>
     <string name="camera_type_fixed_red_light">Cámara fija y semáforo</string>
     <string name="camera_type_restricted">Cámara de restricción de tráfico</string>
     <string name="nav_danger_zone_ahead">Zona de peligro a %1$s</string>
@@ -227,6 +227,9 @@
     <string name="report_limit_cancel">Cancelar</string>
     <string name="report_limit_sent">Nota enviada a OpenStreetMap. Gracias.</string>
     <string name="report_limit_failed">No se pudo enviar la nota. Inténtalo de nuevo.</string>
+    <string name="nav_average_zone_active_limit">Tramo de velocidad media · Límite %1$s</string>
+    <string name="nav_average_zone_active">Tramo de velocidad media</string>
+    <string name="nav_average_zone_ahead_limit">Tramo de velocidad media a %1$s · Límite %2$s</string>
     <string name="nav_average_zone_ahead">Tramo de velocidad media a %1$s</string>
     <string name="nav_signpost">Señal: %1$s</string>
     <string name="nav_trip_stats">Máx %1$d %2$s · Altitud %3$s · Pendiente %4$s</string>
@@ -257,11 +260,12 @@
     <string name="settings_section_route">Ruta</string>
     <string name="settings_section_vehicle">Vehículo</string>
     <string name="settings_profile_title">Perfil de vehículo</string>
-    <string name="settings_profile_body">Cambia el cálculo de ruta y los avisos. En bicicleta y a pie no se muestran radares, carriles ni límites de velocidad.</string>
+    <string name="settings_profile_body">Cambia el cálculo de ruta y los avisos. En bicicleta y a pie no se muestran radares, carriles ni límites de velocidad. Senderismo prioriza senderos de montaña y activa el mapa topográfico 3D.</string>
     <string name="profile_car">Coche</string>
     <string name="profile_motorcycle">Moto</string>
     <string name="profile_bicycle">Bicicleta</string>
     <string name="profile_pedestrian">A pie</string>
+    <string name="profile_hiking">Senderismo</string>
     <string name="settings_section_units">Unidades y hora</string>
     <string name="settings_section_app">Aplicación</string>
     <string name="settings_radar_title">Avisos de radar</string>
@@ -278,6 +282,8 @@
     <string name="settings_buildings_body">Muestra los edificios con volumen en el mapa.</string>
     <string name="settings_relief_title">Relieve 3D</string>
     <string name="settings_relief_body">Relieve Copernicus y sombreado del terreno.</string>
+    <string name="settings_topo_title">Mapa topográfico 3D</string>
+    <string name="settings_topo_body">OpenTopoMap con curvas, sombreado y senderos, y relieve 3D más marcado. Necesita conexión.</string>
     <string name="settings_route_type_title">Tipo de ruta</string>
     <string name="settings_route_type_body">Elige la ruta más rápida o la más corta. Se aplica al calcular la ruta.</string>
     <string name="route_type_fastest">Más rápida</string>
@@ -328,6 +334,7 @@
     <string name="marker_transit">Transporte</string>
     <string name="marker_person">A pie</string>
     <string name="marker_hiking">Senderismo</string>
+    <string name="marker_car">Coche</string>
     <string name="marker_dot">Punto</string>
     <string name="settings_pois_title">Lugares de interés (POI)</string>
     <string name="settings_pois_body">Muestra comercios, servicios y puntos de interés del mapa.</string>

@@ -47,6 +47,8 @@
     <string name="route_variant_economical">Cheapest</string>
     <string name="route_variant_alternative">Alternative</string>
     <string name="route_start">Start</string>
+    <string name="route_simulate">Simulate</string>
+    <string name="nav_simulated_started">Simulated navigation</string>
     <string name="route_cancel">Cancel</string>
     <string name="route_eta">Arrival %1$s</string>
     <string name="route_radars">%1$d OSM speed camera alerts on the route</string>
@@ -82,6 +84,7 @@
     <string name="attribution_openmaptiles">OpenMapTiles</string>
     <string name="attribution_openfreemap">OpenFreeMap</string>
     <string name="attribution_relief">Relief: ©</string>
+    <string name="attribution_topographic">Topographic map: ©</string>
     <string name="attribution_mapterhorn">Mapterhorn</string>
     <string name="attribution_route">Route:</string>
     <string name="attribution_valhalla">Valhalla</string>
@@ -211,9 +214,6 @@
     <string name="camera_type_mobile">Mobile camera</string>
     <string name="camera_type_red_light">Red-light camera</string>
     <string name="camera_type_average_speed">Average speed camera</string>
-    <string name="nav_average_zone_active_limit">Average speed zone · Limit %1$s</string>
-    <string name="nav_average_zone_active">Average speed zone</string>
-    <string name="nav_average_zone_ahead_limit">Average speed zone in %1$s · Limit %2$s</string>
     <string name="camera_type_fixed_red_light">Fixed speed and red-light camera</string>
     <string name="camera_type_restricted">Traffic restriction camera</string>
     <string name="nav_danger_zone_ahead">Danger zone in %1$s</string>
@@ -227,6 +227,9 @@
     <string name="report_limit_cancel">Cancel</string>
     <string name="report_limit_sent">Note sent to OpenStreetMap. Thank you.</string>
     <string name="report_limit_failed">Could not send the note. Try again.</string>
+    <string name="nav_average_zone_active_limit">Average speed zone · Limit %1$s</string>
+    <string name="nav_average_zone_active">Average speed zone</string>
+    <string name="nav_average_zone_ahead_limit">Average speed zone in %1$s · Limit %2$s</string>
     <string name="nav_average_zone_ahead">Average speed zone in %1$s</string>
     <string name="nav_signpost">Sign: %1$s</string>
     <string name="nav_trip_stats">Max %1$d %2$s · Altitude %3$s · Slope %4$s</string>
@@ -257,11 +260,12 @@
     <string name="settings_section_route">Route</string>
     <string name="settings_section_vehicle">Vehicle</string>
     <string name="settings_profile_title">Vehicle profile</string>
-    <string name="settings_profile_body">Changes route calculation and warnings. Bicycle and on foot hide speed cameras, lanes and speed limits.</string>
+    <string name="settings_profile_body">Changes route calculation and warnings. Bicycle and on foot hide speed cameras, lanes and speed limits. Hiking prioritises mountain trails and enables the 3D topographic map.</string>
     <string name="profile_car">Car</string>
     <string name="profile_motorcycle">Motorcycle</string>
     <string name="profile_bicycle">Bicycle</string>
     <string name="profile_pedestrian">On foot</string>
+    <string name="profile_hiking">Hiking</string>
     <string name="settings_section_units">Units and time</string>
     <string name="settings_section_app">App</string>
     <string name="settings_radar_title">Speed camera alerts</string>
@@ -278,6 +282,8 @@
     <string name="settings_buildings_body">Show extruded buildings on the map.</string>
     <string name="settings_relief_title">3D terrain</string>
     <string name="settings_relief_body">Copernicus elevation and terrain shading.</string>
+    <string name="settings_topo_title">3D topographic map</string>
+    <string name="settings_topo_body">OpenTopoMap with contours, shading and trails, plus stronger 3D relief. Needs a connection.</string>
     <string name="settings_route_type_title">Route type</string>
     <string name="settings_route_type_body">Choose the fastest or the shortest route. Applied when calculating the route.</string>
     <string name="route_type_fastest">Fastest</string>
@@ -328,6 +334,7 @@
     <string name="marker_transit">Transit</string>
     <string name="marker_person">Walking</string>
     <string name="marker_hiking">Hiking</string>
+    <string name="marker_car">Car</string>
     <string name="marker_dot">Dot</string>
     <string name="settings_pois_title">Points of interest (POI)</string>
     <string name="settings_pois_body">Show shops, services and points of interest on the map.</string>
