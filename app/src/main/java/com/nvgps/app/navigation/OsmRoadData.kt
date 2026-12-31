@@ -23,12 +23,20 @@ data class OsmJunction(
     val name: String?,
 )
 
+/** Paso de peatones de OpenStreetMap (`highway=crossing` o `footway=crossing`). */
+data class OsmCrossing(
+    val id: Long,
+    val latitude: Double,
+    val longitude: Double,
+)
+
 data class OsmRoadResponse(
     val ways: List<OsmWay> = emptyList(),
     val cameras: List<SpeedCamera> = emptyList(),
     val junctions: List<OsmJunction> = emptyList(),
     val signals: List<TrafficSignal> = emptyList(),
     val averageSpeedZones: List<AverageSpeedZone> = emptyList(),
+    val crossings: List<OsmCrossing> = emptyList(),
 )
 
 /** Devuelve los datos OSM guardados para una ruta en zonas descargadas, sin usar Internet. */
@@ -39,6 +47,9 @@ fun interface OfflineOsmProvider {
 internal fun OsmRoadResponse.hasData(): Boolean =
     ways.isNotEmpty() || cameras.isNotEmpty() || junctions.isNotEmpty() ||
         signals.isNotEmpty() || averageSpeedZones.isNotEmpty()
+
+/** Para el mapa los pasos de peatones ya son un dato útil por sí solos. */
+internal fun OsmRoadResponse.hasMapData(): Boolean = hasData() || crossings.isNotEmpty()
 
 /**
  * Enriquece una ruta con datos abiertos de OpenStreetMap obtenidos por Overpass:
@@ -135,6 +146,9 @@ object OsmRoadData {
         val signals = LinkedHashMap<Long, TrafficSignal>()
         fallback.signals.forEach { signal -> signals[signal.id] = signal }
         primary.signals.forEach { signal -> signals[signal.id] = signal }
+        val crossings = LinkedHashMap<Long, OsmCrossing>()
+        fallback.crossings.forEach { crossing -> crossings[crossing.id] = crossing }
+        primary.crossings.forEach { crossing -> crossings[crossing.id] = crossing }
         val zones = LinkedHashMap<String, AverageSpeedZone>()
         fallback.averageSpeedZones.forEach { zone -> zones[zone.id] = zone }
         primary.averageSpeedZones.forEach { zone -> zones[zone.id] = zone }
@@ -144,6 +158,7 @@ object OsmRoadData {
             junctions = junctions.values.toList(),
             signals = signals.values.toList(),
             averageSpeedZones = zones.values.toList(),
+            crossings = crossings.values.toList(),
         )
     }
 
@@ -170,6 +185,11 @@ object OsmRoadData {
 
     private val LIMIT_FILTERS = listOf(
         "way[\"highway\"][\"maxspeed\"]",
+    )
+
+    private val CROSSING_FILTERS = listOf(
+        "node[\"highway\"=\"crossing\"]",
+        "node[\"footway\"=\"crossing\"]",
     )
 
     private const val NODE_ENFORCEMENT_REGEX =
@@ -211,7 +231,7 @@ object OsmRoadData {
     /** Genera la consulta liviana (límites) o la pesada (carriles y radares) para varias cajas. */
     internal fun buildLayerQuery(boxes: List<BBox>, layer: OsmDataLayer): String {
         val filters = when (layer) {
-            OsmDataLayer.LIMITS -> LIMIT_FILTERS
+            OsmDataLayer.LIMITS -> LIMIT_FILTERS + CROSSING_FILTERS
             OsmDataLayer.DETAILS -> DETAIL_FILTERS
         }
         val timeout = if (layer == OsmDataLayer.LIMITS) 5 else 8
@@ -309,6 +329,7 @@ object OsmRoadData {
         val relationCameras = LinkedHashMap<Long, SpeedCamera>()
         val junctions = ArrayList<OsmJunction>()
         val signals = ArrayList<TrafficSignal>()
+        val crossings = ArrayList<OsmCrossing>()
         val zones = ArrayList<AverageSpeedZone>()
         for (index in 0 until elements.length()) {
             val element = elements.optJSONObject(index) ?: continue
@@ -346,6 +367,17 @@ object OsmRoadData {
                     if (!latitude.isFinite() || !longitude.isFinite()) continue
                     speedCameraFromNode(id, latitude, longitude, tags)
                         ?.let { camera -> nodeCameras.add(camera) }
+                    val isCrossing = tags["highway"] == "crossing" ||
+                        tags["footway"] == "crossing"
+                    if (isCrossing) {
+                        crossings.add(
+                            OsmCrossing(
+                                id = id,
+                                latitude = latitude,
+                                longitude = longitude,
+                            ),
+                        )
+                    }
                     when (tags["highway"]) {
                         "motorway_junction" -> junctions.add(
                             OsmJunction(
@@ -373,7 +405,14 @@ object OsmRoadData {
             val existing = cameras[cameraId]
             if (existing == null || existing.type == null) cameras[cameraId] = camera
         }
-        return OsmRoadResponse(ways, cameras.values.toList(), junctions, signals, zones.distinctBy { it.id })
+        return OsmRoadResponse(
+            ways = ways,
+            cameras = cameras.values.toList(),
+            junctions = junctions,
+            signals = signals,
+            averageSpeedZones = zones.distinctBy { it.id },
+            crossings = crossings.distinctBy { it.id },
+        )
     }
 
     private fun readTags(tagsObject: JSONObject?): Map<String, String> {

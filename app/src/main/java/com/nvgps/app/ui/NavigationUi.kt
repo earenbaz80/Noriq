@@ -1,5 +1,11 @@
 package com.nvgps.app.ui
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -50,6 +56,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
@@ -70,6 +77,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -491,8 +499,7 @@ fun RouteLoadingCard(
         shape = RoundedCornerShape(0.dp),
         color = RetroCream.copy(alpha = 0.97f),
         shadowElevation = 10.dp,
-        modifier = modifier
-            .widthIn(max = 360.dp),
+        modifier = modifier,
     ) {
         Row(
             modifier = Modifier.padding(start = 16.dp, end = 6.dp, top = 14.dp, bottom = 14.dp),
@@ -504,7 +511,7 @@ fun RouteLoadingCard(
                 strokeWidth = 2.5.dp,
             )
             Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.widthIn(max = 260.dp)) {
+            Column {
                 Text(
                     text = stringResource(R.string.route_loading),
                     color = UiTextPrimary,
@@ -544,8 +551,7 @@ fun RouteErrorCard(
         shape = RoundedCornerShape(0.dp),
         color = RetroCream.copy(alpha = 0.97f),
         shadowElevation = 10.dp,
-        modifier = modifier
-            .widthIn(max = 420.dp),
+        modifier = modifier,
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -564,7 +570,7 @@ fun RouteErrorCard(
                     )
                 }
                 Spacer(Modifier.width(12.dp))
-                Column(modifier = Modifier.widthIn(max = 280.dp)) {
+                Column {
                     Text(
                         text = stringResource(R.string.route_error_title),
                         color = UiTextPrimary,
@@ -586,7 +592,6 @@ fun RouteErrorCard(
                 color = UiTextSecondary,
                 fontSize = 13.sp,
                 lineHeight = 17.sp,
-                modifier = Modifier.widthIn(max = 340.dp),
             )
             Spacer(Modifier.height(6.dp))
             Row(
@@ -635,6 +640,8 @@ fun RouteSummaryCard(
     variants: List<RouteVariant> = emptyList(),
     selectedVariantIndex: Int = -1,
     onSelectVariant: ((Int) -> Unit)? = null,
+    profile: String = AppSettings.PROFILE_CAR,
+    onProfileChange: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val eta = remember(route, use24h) { formatEta(route.durationSeconds, use24h) }
@@ -642,6 +649,7 @@ fun RouteSummaryCard(
         modifier = modifier.widthIn(max = RoutePanelMaxWidth),
     ) {
         val wide = maxWidth >= 560.dp
+        val actionColumnWidth = (maxWidth * 0.34f).coerceIn(160.dp, 208.dp)
         Surface(
             shape = RoundedCornerShape(0.dp),
             color = RetroCream.copy(alpha = 0.97f),
@@ -664,7 +672,7 @@ fun RouteSummaryCard(
                     )
                 }
                 Spacer(Modifier.width(12.dp))
-                Column(modifier = Modifier.widthIn(max = 220.dp)) {
+                Column(modifier = Modifier.weight(1f, fill = false)) {
                     Text(
                         text = stringResource(R.string.route_to),
                         color = UiTextSecondary,
@@ -688,6 +696,37 @@ fun RouteSummaryCard(
                         tint = UiTextSecondary,
                         modifier = Modifier.size(20.dp),
                     )
+                }
+            }
+            if (onProfileChange != null) {
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    val modes = vehicleProfileOptions()
+                    val currentProfile = AppSettings.normalizeProfile(profile)
+                    modes.forEach { (key, label) ->
+                        val isSelected = key == currentProfile
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (isSelected) UiBlue else UiSoftBlue,
+                            shadowElevation = if (isSelected) 3.dp else 0.dp,
+                            modifier = Modifier
+                                .pressSink()
+                                .plainClickable { onProfileChange(key) }
+                                .semantics { selected = isSelected },
+                        ) {
+                            Text(
+                                text = label,
+                                color = if (isSelected) Color.White else UiBlue,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            )
+                        }
+                    }
                 }
             }
             if (variants.size > 1 && onSelectVariant != null) {
@@ -719,10 +758,10 @@ fun RouteSummaryCard(
                         eta = eta,
                         limitsState = limitsState,
                         onExportGpx = onExportGpx,
-                        modifier = Modifier.widthIn(max = 280.dp),
+                        modifier = Modifier.weight(1f, fill = false),
                     )
                     Column(
-                        modifier = Modifier.width(208.dp),
+                        modifier = Modifier.width(actionColumnWidth),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         RouteStartButton(
@@ -748,7 +787,6 @@ fun RouteSummaryCard(
                     eta = eta,
                     limitsState = limitsState,
                     onExportGpx = onExportGpx,
-                    modifier = Modifier.widthIn(max = 300.dp),
                 )
                 Spacer(Modifier.height(10.dp))
                 if (onSimulate != null) {
@@ -1569,8 +1607,7 @@ fun NavigationHud(
     modifier: Modifier = Modifier,
 ) {
     Column(
-        modifier = modifier
-            .widthIn(max = 360.dp),
+        modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(7.dp),
     ) {
         when {
@@ -1604,7 +1641,7 @@ fun NavigationHud(
                         tint = Color.White,
                     )
                     Spacer(Modifier.width(10.dp))
-                    Column(modifier = Modifier.widthIn(max = 250.dp)) {
+                    Column {
                         Text(
                             text = stringResource(R.string.nav_arrived_title),
                             color = Color.White,
@@ -1727,8 +1764,31 @@ private fun NavigationCardSurface(
     }
 }
 
+// El próximo giro solo parpadea cuando faltan pocos metros para la maniobra.
+internal const val NEXT_TURN_BLINK_METERS = 60.0
+
+internal fun nextTurnBlinks(guidance: NavigationGuidance): Boolean =
+    !guidance.isFinalStep && !guidance.arrived && guidance.distanceToManeuverMeters <= NEXT_TURN_BLINK_METERS
+
+@Composable
+internal fun rememberNextTurnBlinkAlpha(blinking: Boolean): Float {
+    if (!blinking) return 1f
+    val blink = rememberInfiniteTransition(label = "nextTurnBlink")
+    val blinkAlpha by blink.animateFloat(
+        initialValue = 1f,
+        targetValue = 0.3f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 550, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "nextTurnBlinkAlpha",
+    )
+    return blinkAlpha
+}
+
 @Composable
 private fun NavigationInstructionCard(guidance: NavigationGuidance) {
+    val blinkAlpha = rememberNextTurnBlinkAlpha(nextTurnBlinks(guidance))
     NavigationCardSurface {
         Row(
             modifier = Modifier
@@ -1737,11 +1797,13 @@ private fun NavigationInstructionCard(guidance: NavigationGuidance) {
         ) {
             ManeuverIcon(
                 type = guidance.maneuverType,
-                modifier = Modifier.size(58.dp),
+                modifier = Modifier
+                    .size(58.dp)
+                    .alpha(blinkAlpha),
                 tint = Color.White,
             )
             Spacer(Modifier.width(10.dp))
-            Column(modifier = Modifier.widthIn(max = 250.dp)) {
+            Column {
                 Text(
                     text = tomTomManeuverDistance(guidance),
                     color = Color.White,
@@ -1784,13 +1846,10 @@ private fun NavigationAlertCards(
             Surface(
                 shape = RoundedCornerShape(9.dp),
                 color = Color.White.copy(alpha = 0.95f),
-                shadowElevation = 6.dp,
-                modifier = Modifier.widthIn(max = 340.dp),
+                shadowElevation = 4.dp,
             ) {
                 Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
                 ) {
                     LaneGuidancePanel(
                         guide = guidance.laneGuide,
@@ -1813,7 +1872,6 @@ private fun NavigationAlertCards(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
-                            .widthIn(max = 320.dp)
                             .padding(horizontal = 10.dp, vertical = 7.dp),
                     )
                 }
@@ -1868,7 +1926,6 @@ private fun NavigationAlertCards(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
-                        .widthIn(max = 320.dp)
                         .padding(horizontal = 10.dp, vertical = 7.dp),
                 )
             }
@@ -1902,7 +1959,6 @@ private fun NavigationBannerCard(
                 fontSize = 12.5.sp,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.widthIn(max = 292.dp),
             )
         }
     }
@@ -1924,7 +1980,7 @@ private fun NavigationStatusCard(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(modifier = Modifier.widthIn(max = 260.dp)) {
+            Box {
                 when {
                     isRerouting -> Row(verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(
@@ -2878,6 +2934,17 @@ internal fun isOverspeed(
     return speedKmh.toDouble() > speedLimitKmh * factor + 1.0
 }
 
+/** Perfiles de vehículo en el orden en que se muestran (ajustes y ficha de ruta). */
+@Composable
+internal fun vehicleProfileOptions(): List<Pair<String, String>> = listOf(
+    AppSettings.PROFILE_CAR to stringResource(R.string.profile_car),
+    AppSettings.PROFILE_MOTORCYCLE to stringResource(R.string.profile_motorcycle),
+    AppSettings.PROFILE_BICYCLE to stringResource(R.string.profile_bicycle),
+    AppSettings.PROFILE_PEDESTRIAN to stringResource(R.string.profile_pedestrian),
+    AppSettings.PROFILE_HIKING to stringResource(R.string.profile_hiking),
+    AppSettings.PROFILE_TRANSIT to stringResource(R.string.profile_transit),
+)
+
 internal fun formatSpeedLimit(kmh: Int, metric: Boolean): String {
     return if (metric) "$kmh km/h" else "${(kmh / 1.609344f).roundToInt()} mph"
 }
@@ -2940,58 +3007,65 @@ private fun LaneGuidancePanel(
     val description = fallbackText?.trim()?.takeIf { it.isNotEmpty() }?.let {
         stringResource(R.string.nav_lane_hint, it)
     } ?: stringResource(R.string.nav_lanes_title)
+    val laneCount = guide.lanes.size.coerceAtLeast(1)
+    val laneWidth = when {
+        laneCount >= 7 -> 22.dp
+        laneCount >= 5 -> 26.dp
+        laneCount >= 4 -> 28.dp
+        else -> 32.dp
+    }
     Column(
         modifier = Modifier
-            .fillMaxWidth()
+            .widthIn(max = 236.dp)
             .semantics { contentDescription = description },
-        verticalArrangement = Arrangement.spacedBy(3.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 text = stringResource(R.string.nav_lanes_title),
                 color = UiTextSecondary,
-                fontSize = 10.sp,
+                fontSize = 9.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
             )
             if (guide.recommendedIndex != null) {
-                Spacer(Modifier.weight(1f))
+                Spacer(Modifier.width(6.dp))
                 Text(
                     text = stringResource(R.string.nav_lane_recommended),
                     color = UiBlue,
-                    fontSize = 9.5.sp,
+                    fontSize = 8.5.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                 )
             }
         }
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier,
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             guide.lanes.forEachIndexed { index, lane ->
                 val recommended = index == guide.recommendedIndex
                 Surface(
-                    shape = RoundedCornerShape(6.dp),
+                    shape = RoundedCornerShape(5.dp),
                     color = if (recommended) UiBlue else RetroCream.copy(alpha = 0.72f),
                     border = if (recommended) null else BorderStroke(1.dp, UiBorder),
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .width(laneWidth)
+                        .height(24.dp),
                 ) {
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(36.dp),
+                        modifier = Modifier.fillMaxSize(),
                         horizontalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterHorizontally),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         val iconSize = when {
-                            lane.arrows.size >= 3 -> 13.dp
-                            lane.arrows.size == 2 -> 16.dp
-                            else -> 22.dp
+                            lane.arrows.size >= 3 -> 6.5.dp
+                            lane.arrows.size == 2 -> 9.dp
+                            else -> 14.dp
                         }
                         lane.arrows.forEach { direction ->
                             Icon(

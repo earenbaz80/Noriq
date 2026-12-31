@@ -96,8 +96,8 @@ object OsmRoadRepository {
         val limits = loadCells(cells, OsmDataLayer.LIMITS)
         val details = loadCells(cells, OsmDataLayer.DETAILS)
         val responses = listOfNotNull(
-            limits.response.takeIf { it.hasData() },
-            details.response.takeIf { it.hasData() },
+            limits.response.takeIf { it.hasMapData() },
+            details.response.takeIf { it.hasMapData() },
         )
         if (responses.isEmpty()) return null
         val merged = responses.reduce { current, next -> OsmRoadData.mergeResponses(next, current) }
@@ -105,7 +105,7 @@ object OsmRoadRepository {
             merged,
             OsmRoadData.BBox(south = south, west = west, north = north, east = east),
         )
-        return clipped.takeIf { it.hasData() }
+        return clipped.takeIf { it.hasMapData() }
     }
 
     internal fun cellsForGeometry(geometry: List<LatLng>): List<ZoneCell> =
@@ -235,7 +235,7 @@ object OsmRoadRepository {
 
         var merged = OsmRoadResponse()
         for (response in responses) {
-            merged = if (merged.hasData()) OsmRoadData.mergeResponses(response, merged) else response
+            merged = if (merged.hasMapData()) OsmRoadData.mergeResponses(response, merged) else response
         }
         return OsmLayerResult(merged, success)
     }
@@ -278,6 +278,9 @@ object OsmRoadRepository {
             junctions = response.junctions.filter { junction -> inside(junction.latitude, junction.longitude) },
             signals = response.signals.filter { signal -> inside(signal.latitude, signal.longitude) },
             averageSpeedZones = response.averageSpeedZones.filter { zone -> pathIntersects(zone.path) },
+            crossings = response.crossings.filter { crossing ->
+                inside(crossing.latitude, crossing.longitude)
+            },
         )
     }
 

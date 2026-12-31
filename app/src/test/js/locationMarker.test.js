@@ -268,7 +268,7 @@ describe('Location marker style mapping', () => {
     test('each style uses its own icon and marker anchoring', () => {
         const expectations = [
             { style: 'arrow', icon: 'id="nva-left"', anchor: 'center', rotationAlignment: 'map' },
-            { style: 'car', icon: 'id="nv3c-body"', anchor: 'center', rotationAlignment: 'map' },
+            { style: 'car', icon: 'id="nv3c-body"', anchor: 'bottom', rotationAlignment: 'map', pitchAlignment: 'viewport' },
             { style: 'motorcycle', icon: 'id="nv3m-body"', anchor: 'center', rotationAlignment: 'map' },
             { style: 'bicycle', icon: 'id="nv3b-frame"', anchor: 'center', rotationAlignment: 'map' },
             { style: 'scooter', icon: 'id="nvs-deck"', anchor: 'bottom', rotationAlignment: 'viewport' },
@@ -284,7 +284,7 @@ describe('Location marker style mapping', () => {
             );
             expect(marker.options.anchor).toBe(expected.anchor);
             expect(marker.options.rotationAlignment).toBe(expected.rotationAlignment);
-            expect(marker.options.pitchAlignment).toBe(expected.rotationAlignment);
+            expect(marker.options.pitchAlignment).toBe(expected.pitchAlignment || expected.rotationAlignment);
             const icon = marker.element.children[0];
             expect(icon.className).toBe('nv-user-marker__icon');
             expect(icon.innerHTML).toContain(expected.icon);

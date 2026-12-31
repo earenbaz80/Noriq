@@ -17,6 +17,11 @@ body {
     inset: 0;
     width: 100%;
     height: 100%;
+    opacity: 0;
+}
+
+body.nv-map-ready #map {
+    opacity: 1;
 }
 
 .maplibregl-canvas {
@@ -80,9 +85,42 @@ body.nv-night .maplibregl-ctrl-scale {
     height: 60px;
 }
 
+body.nv-car3d .nv-user-marker--car {
+    opacity: 0;
+}
+
+body.nv-walker3d .nv-user-marker--person,
+body.nv-walker3d .nv-user-marker--hiking {
+    opacity: 0;
+}
+
 .nv-user-marker--car {
-    width: 52px;
-    height: 78px;
+    width: 64px;
+    height: 90px;
+    transition: width 0.25s ease, height 0.25s ease;
+}
+
+.nv-user-marker--car.is-navigating {
+    width: 78px;
+    height: 109px;
+}
+
+.nv-user-marker--car .nv-user-marker__icon {
+    filter: drop-shadow(0 5px 5px rgba(3, 8, 18, 0.5)) drop-shadow(0 1px 0.8px rgba(210, 235, 255, 0.4));
+}
+
+.nv-user-marker--car .nv-user-marker__icon svg {
+    transform: scaleY(1.08);
+    transform-origin: 50% 100%;
+}
+
+.nv-user-marker--car.is-moving .nv-user-marker__icon {
+    animation: nv-car-bob 0.9s ease-in-out infinite alternate;
+}
+
+@keyframes nv-car-bob {
+    from { transform: translateY(0); }
+    to { transform: translateY(-2px); }
 }
 
 .nv-user-marker--motorcycle {
@@ -281,6 +319,11 @@ body.nv-night .nv-world-label {
     inset: 0;
     border-radius: 50%;
     border: 2.5px solid rgba(232, 85, 62, 0.85);
+    opacity: 0;
+}
+
+/* El pulso solo se muestra cuando el giro está a pocos metros. */
+.nv-turn-marker--imminent .nv-turn-marker__pulse {
     animation: nv-turn-pulse 1.6s ease-out infinite;
 }
 
@@ -400,6 +443,22 @@ body.nv-night .nv-world-label {
     width: 6px;
     height: 6px;
     border-radius: 50%;
+}
+
+.nv-crossing-marker {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    pointer-events: none;
+    filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.4));
+}
+
+.nv-crossing-marker svg {
+    display: block;
+    width: 18px;
+    height: 18px;
 }
 
 .nv-signal-dot--red {

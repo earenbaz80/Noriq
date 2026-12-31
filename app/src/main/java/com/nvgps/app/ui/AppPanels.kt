@@ -785,16 +785,10 @@ fun SettingsPanel(
                 body = stringResource(R.string.settings_profile_body),
             )
             OptionButtons(
-                options = listOf(
-                    AppSettings.PROFILE_CAR to stringResource(R.string.profile_car),
-                    AppSettings.PROFILE_MOTORCYCLE to stringResource(R.string.profile_motorcycle),
-                    AppSettings.PROFILE_BICYCLE to stringResource(R.string.profile_bicycle),
-                    AppSettings.PROFILE_PEDESTRIAN to stringResource(R.string.profile_pedestrian),
-                    AppSettings.PROFILE_HIKING to stringResource(R.string.profile_hiking),
-                ),
+                options = vehicleProfileOptions(),
                 selectedValue = AppSettings.normalizeProfile(vehicleProfile),
                 onSelect = onVehicleProfileChange,
-                columns = if (wide) 5 else 2,
+                columns = if (wide) 6 else 3,
             )
 
             SettingsSectionTitle(stringResource(R.string.settings_section_navigation), accent = RetroTeal)

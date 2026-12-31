@@ -260,12 +260,13 @@
     <string name="settings_section_route">Ruta</string>
     <string name="settings_section_vehicle">Vehículo</string>
     <string name="settings_profile_title">Perfil de vehículo</string>
-    <string name="settings_profile_body">Cambia el cálculo de ruta y los avisos. En bicicleta y a pie no se muestran radares, carriles ni límites de velocidad. Senderismo prioriza senderos de montaña y activa el mapa topográfico 3D.</string>
+    <string name="settings_profile_body">Cambia el cálculo de ruta y los avisos. En bicicleta, a pie y en transporte público no se muestran radares, carriles ni límites de velocidad. Senderismo prioriza senderos de montaña y activa el mapa topográfico 3D.</string>
     <string name="profile_car">Coche</string>
     <string name="profile_motorcycle">Moto</string>
     <string name="profile_bicycle">Bicicleta</string>
     <string name="profile_pedestrian">A pie</string>
     <string name="profile_hiking">Senderismo</string>
+    <string name="profile_transit">Transporte público</string>
     <string name="settings_section_units">Unidades y hora</string>
     <string name="settings_section_app">Aplicación</string>
     <string name="settings_radar_title">Avisos de radar</string>

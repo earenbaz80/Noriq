@@ -371,6 +371,23 @@ class OsmRoadDataTest {
         assertTrue(query.contains("bus_lane"))
         assertTrue(query.contains("restricted_area"))
         assertTrue(query.contains("out body geom;"))
+        // Los pasos de peatones son solo para el mapa, no para las zonas descargadas.
+        assertFalse(query.contains("crossing"))
+    }
+
+    @Test
+    fun mergeResponsesKeepsCrossingsFromBothSources() {
+        val merged = OsmRoadData.mergeResponses(
+            primary = OsmRoadResponse(crossings = listOf(OsmCrossing(1L, 40.0, -3.7))),
+            fallback = OsmRoadResponse(
+                crossings = listOf(
+                    OsmCrossing(1L, 39.9, -3.8),
+                    OsmCrossing(2L, 40.1, -3.6),
+                ),
+            ),
+        )
+        assertEquals(listOf(1L, 2L), merged.crossings.map { it.id })
+        assertEquals(40.0, merged.crossings.first().latitude, 1e-9)
     }
 
     @Test
@@ -419,14 +436,17 @@ class OsmRoadDataTest {
         assertTrue(query.contains("red_light"))
         assertTrue(query.contains("out body geom;"))
         assertFalse(query.contains("around:"))
+        assertFalse(query.contains("crossing"))
     }
 
     @Test
-    fun buildsLightLimitsQueryOnlyForSpeedLimits() {
+    fun buildsLightLimitsQueryForSpeedLimitsAndCrossings() {
         val query = OsmRoadData.buildLimitsQuery(route())
         assertNotNull(query)
         assertTrue(query!!.contains("[out:json][timeout:5]"))
         assertTrue(query.contains("way[\"highway\"][\"maxspeed\"]"))
+        assertTrue(query.contains("node[\"highway\"=\"crossing\"]"))
+        assertTrue(query.contains("node[\"footway\"=\"crossing\"]"))
         assertFalse(query.contains("turn:lanes"))
         assertFalse(query.contains("speed_camera"))
         assertFalse(query.contains("traffic_signals"))

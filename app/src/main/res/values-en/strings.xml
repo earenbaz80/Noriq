@@ -260,12 +260,13 @@
     <string name="settings_section_route">Route</string>
     <string name="settings_section_vehicle">Vehicle</string>
     <string name="settings_profile_title">Vehicle profile</string>
-    <string name="settings_profile_body">Changes route calculation and warnings. Bicycle and on foot hide speed cameras, lanes and speed limits. Hiking prioritises mountain trails and enables the 3D topographic map.</string>
+    <string name="settings_profile_body">Changes route calculation and warnings. Bicycle, on foot and public transport hide speed cameras, lanes and speed limits. Hiking prioritises mountain trails and enables the 3D topographic map.</string>
     <string name="profile_car">Car</string>
     <string name="profile_motorcycle">Motorcycle</string>
     <string name="profile_bicycle">Bicycle</string>
     <string name="profile_pedestrian">On foot</string>
     <string name="profile_hiking">Hiking</string>
+    <string name="profile_transit">Public transport</string>
     <string name="settings_section_units">Units and time</string>
     <string name="settings_section_app">App</string>
     <string name="settings_radar_title">Speed camera alerts</string>

@@ -14,6 +14,8 @@ class AppSettingsMarkerTest {
         assertEquals(AppSettings.MARKER_TRANSIT, AppSettings.normalizeMarker("transit"))
         assertEquals(AppSettings.MARKER_HIKING, AppSettings.normalizeMarker("hiking"))
         assertEquals(AppSettings.MARKER_PERSON, AppSettings.normalizeMarker("person"))
+        assertEquals(AppSettings.PROFILE_CAR, AppSettings.normalizeProfile("car"))
+        assertEquals(AppSettings.PROFILE_TRANSIT, AppSettings.normalizeProfile("transit"))
         assertEquals(AppSettings.MARKER_DOT, AppSettings.normalizeMarker("dot"))
         assertEquals(AppSettings.MARKER_AUTO, AppSettings.normalizeMarker(null))
         assertEquals(AppSettings.MARKER_AUTO, AppSettings.normalizeMarker(""))
@@ -27,6 +29,7 @@ class AppSettingsMarkerTest {
         assertEquals(AppSettings.MARKER_BICYCLE, AppSettings.resolveMarkerStyle("auto", "bicycle"))
         assertEquals(AppSettings.MARKER_PERSON, AppSettings.resolveMarkerStyle("auto", "pedestrian"))
         assertEquals(AppSettings.MARKER_HIKING, AppSettings.resolveMarkerStyle("auto", "hiking"))
+        assertEquals(AppSettings.MARKER_TRANSIT, AppSettings.resolveMarkerStyle("auto", "transit"))
         assertEquals(AppSettings.MARKER_CAR, AppSettings.resolveMarkerStyle(null, null))
         assertEquals(AppSettings.MARKER_CAR, AppSettings.resolveMarkerStyle("auto", "unknown"))
     }

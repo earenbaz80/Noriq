@@ -119,6 +119,7 @@ import com.nvgps.app.navigation.LatLng
 import com.nvgps.app.navigation.NavigationApi
 import com.nvgps.app.navigation.NavigationGuidance
 import com.nvgps.app.navigation.OfflineOsmProvider
+import com.nvgps.app.navigation.OsmCrossing
 import com.nvgps.app.navigation.OsmLimitsState
 import com.nvgps.app.navigation.OsmNotesApi
 import com.nvgps.app.navigation.OsmRoadData
@@ -232,8 +233,17 @@ fun NvGpsApp(
     var keepScreenOn by remember { mutableStateOf(settingsStore.keepScreenOn) }
     var buildings3D by remember { mutableStateOf(settingsStore.buildings3D) }
     var reliefEnabled by remember { mutableStateOf(settingsStore.reliefEnabled) }
-    var topoMap by remember { mutableStateOf(settingsStore.topoMap) }
-    var topoAutoEnabled by remember { mutableStateOf(false) }
+    // El mapa topográfico es automático de Senderismo: no debe quedar activo
+    // al abrir la app con otro perfil (por ejemplo, Coche).
+    var topoMap by remember {
+        mutableStateOf(
+            settingsStore.topoMap &&
+                VehicleProfile.fromKey(settingsStore.vehicleProfile) == VehicleProfile.HIKING,
+        )
+    }
+    LaunchedEffect(Unit) {
+        if (settingsStore.topoMap && !topoMap) settingsStore.topoMap = false
+    }
     var radarWarnings by remember { mutableStateOf(settingsStore.radarWarnings) }
     var routeBarEnabled by remember { mutableStateOf(settingsStore.routeBarEnabled) }
     var laneWarnings by remember { mutableStateOf(settingsStore.laneWarnings) }
@@ -1313,17 +1323,15 @@ fun NvGpsApp(
                 if (!topoMap) {
                     topoMap = true
                     settingsStore.topoMap = true
-                    topoAutoEnabled = true
                 }
                 if (!is3D) is3D = true
                 if (!reliefEnabled) {
                     reliefEnabled = true
                     settingsStore.reliefEnabled = true
                 }
-            } else if (!isHiking && wasHiking && topoAutoEnabled) {
+            } else if (!isHiking && wasHiking) {
                 topoMap = false
                 settingsStore.topoMap = false
-                topoAutoEnabled = false
             }
             val target = destination
             val location = userLocation
@@ -2177,14 +2185,25 @@ fun NvGpsApp(
         mapOsmFeatures = response
     }
 
-    LaunchedEffect(mapOsmFeatures, motorizedVehicle, useMetric, mapReady, webView) {
+    LaunchedEffect(mapOsmFeatures, vehicleProfile, useMetric, mapReady, webView) {
         if (!mapReady || mapError != null) return@LaunchedEffect
-        val extras = mapOsmFeatures?.let { buildMapExtrasJson(it, useMetric, motorizedVehicle) }
-            ?: JSONObject()
+        val extras = mapOsmFeatures?.let {
+            buildMapExtrasJson(it, useMetric, VehicleProfile.fromKey(vehicleProfile))
+        } ?: JSONObject()
         webView?.evaluateJavascript(
             "window.NvGps && window.NvGps.setMapExtras($extras);",
             null,
         )
+    }
+
+    LaunchedEffect(vehicleProfile, mapReady, webView) {
+        if (mapReady && mapError == null) {
+            val profile = VehicleProfile.fromKey(vehicleProfile).key
+            webView?.evaluateJavascript(
+                "window.NvGps && window.NvGps.setVehicleProfile('$profile');",
+                null,
+            )
+        }
     }
 
     LaunchedEffect(showScale, useMetric, mapReady, webView) {
@@ -2291,6 +2310,9 @@ fun NvGpsApp(
                 modifier = Modifier.fillMaxSize(),
                 offlineStore = offlineStore,
                 offlineMode = offlineActive,
+                initialTopo = topoMap,
+                initialTheme = AppSettings.normalizeTheme(mapTheme),
+                initialProfile = VehicleProfile.fromKey(vehicleProfile).key,
                 onWebViewCreated = { view -> webView = view },
                 onMapReady = {
                     mapReady = true
@@ -2694,7 +2716,6 @@ fun NvGpsApp(
                     onTopoMapChange = { enabled ->
                         topoMap = enabled
                         settingsStore.topoMap = enabled
-                        topoAutoEnabled = false
                     },
                     mapTheme = mapTheme,
                     onMapThemeChange = { mode ->
@@ -2903,6 +2924,8 @@ fun NvGpsApp(
                         variants = routeVariants,
                         selectedVariantIndex = selectedVariantIndex,
                         onSelectVariant = { index -> selectVariant(index) },
+                        profile = vehicleProfile,
+                        onProfileChange = selectVehicleProfile,
                         onExportGpx = {
                             pendingGpxExport = GpxCodec.exportGpx(currentRoute, destinationName)
                             gpxExportLauncher.launch(suggestedGpxFileName(destinationName))
@@ -3502,6 +3525,9 @@ private fun MapWebView(
     modifier: Modifier,
     offlineStore: OfflineStore,
     offlineMode: Boolean,
+    initialTopo: Boolean,
+    initialTheme: String,
+    initialProfile: String,
     onWebViewCreated: (WebView) -> Unit,
     onMapReady: () -> Unit,
     onMapError: (String) -> Unit,
@@ -3593,7 +3619,15 @@ private fun MapWebView(
                 }
                 addJavascriptInterface(jsHost, "AndroidHost")
                 post { onWebViewCreatedState.value(this) }
-                loadUrl(if (offlineMode) "$MAP_URL?offline=1" else MAP_URL)
+                val query = buildList {
+                    if (offlineMode) add("offline=1")
+                    if (initialTopo && !offlineMode) add("topo=1")
+                    add("theme=$initialTheme")
+                    add("profile=$initialProfile")
+                }.joinToString("&")
+                // El estilo, el tema y el perfil van en la URL para que el mapa
+                // se dibuje ya con su aspecto final y no cambie de color al cargar.
+                loadUrl("$MAP_URL?$query")
             }
         },
         onRelease = { view ->
@@ -3785,16 +3819,35 @@ private fun signalsJson(signals: List<TrafficSignal>): JSONArray {
 }
 
 private fun OsmRoadResponse.hasMapFeatures(): Boolean =
-    ways.isNotEmpty() || cameras.isNotEmpty() || signals.isNotEmpty()
+    ways.isNotEmpty() || cameras.isNotEmpty() || signals.isNotEmpty() || crossings.isNotEmpty()
 
 private fun buildMapExtrasJson(
     response: OsmRoadResponse,
     metric: Boolean,
-    motorized: Boolean,
-): JSONObject = JSONObject()
-    .put("cameras", if (motorized) camerasJson(response.cameras) else JSONArray())
-    .put("speedLimits", if (motorized) buildAreaSpeedLimitMarkers(response.ways, metric) else JSONArray())
-    .put("signals", signalsJson(response.signals))
+    profile: VehicleProfile,
+): JSONObject {
+    val showsCrossings = profile == VehicleProfile.PEDESTRIAN || profile == VehicleProfile.HIKING
+    return JSONObject()
+        .put("cameras", if (profile.motorized) camerasJson(response.cameras) else JSONArray())
+        .put(
+            "speedLimits",
+            if (profile.motorized) buildAreaSpeedLimitMarkers(response.ways, metric) else JSONArray(),
+        )
+        .put("signals", signalsJson(response.signals))
+        .put("crossings", if (showsCrossings) crossingsJson(response.crossings) else JSONArray())
+}
+
+private fun crossingsJson(crossings: List<OsmCrossing>): JSONArray {
+    val result = JSONArray()
+    crossings.take(200).forEach { crossing ->
+        result.put(
+            JSONObject()
+                .put("lat", crossing.latitude)
+                .put("lon", crossing.longitude),
+        )
+    }
+    return result
+}
 
 /** Señales de límite de las vías OSM cercanas, separadas para no saturar el mapa. */
 private fun buildAreaSpeedLimitMarkers(ways: List<OsmWay>, metric: Boolean): JSONArray {

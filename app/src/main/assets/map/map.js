@@ -34,7 +34,13 @@
         maxzoom: 17,
         attribution: '© OpenStreetMap contributors, SRTM | © OpenTopoMap (CC-BY-SA)'
     };
-    var topoMapEnabled = false;
+    // La base raster no trae senderos ni carriles bici: se dibujan encima con
+    // el mismo origen vectorial del estilo normal.
+    TOPO_STYLE.sources.openmaptiles = {
+        type: 'vector',
+        url: 'https://tiles.openfreemap.org/planet'
+    };
+    var topoMapEnabled = getQueryParam('topo') === '1';
     var topoStyleActive = false;
     var WORLD_SOURCE = 'nv-world';
     var WORLD_FILL_LAYER = 'nv-world-fill';
@@ -76,8 +82,11 @@
     var ROUTE_ARROW_MAX_COUNT = 32;
     var ROUTE_ARROW_PERIOD_SECONDS = 2.2;
     var ROUTE_NAV_LOOKAHEAD_METERS = 950;
-    var NAV_ZOOM = 17.2;
+    var NAV_ZOOM = 18;
+    var NAV_ZOOM_OTHER_PROFILES = 17.2;
     var NAV_PITCH = 57;
+    var NAV_ROAD_WIDTH_FACTOR = 1.8;
+    var NAV_ROAD_LAYER_RE = /^(road|bridge|tunnel)_(minor|secondary_tertiary|trunk_primary|motorway|link|motorway_link|service_track|street)(_casing)?$/;
     var NAV_BUILDING_HEIGHT_CAP = 12;
     var BUILDING_HEIGHT_SCALE = 1.12;
     // Extras del mapa (semáforos y límites): solo los cercanos y sin amontonarse.
@@ -95,7 +104,12 @@
     var EXTRAS_LIMIT_SIGNAL_GAP = 20;
     var EXTRAS_LIMIT_MAX_NAV = 5;
     var EXTRAS_LIMIT_MAX_BROWSE = 7;
-    var NAV_PADDING_TOP = 156;
+    var PROFILE_CYCLE_LAYER = 'nv-profile-cycleway';
+    var PROFILE_PATH_LAYER = 'nv-profile-path';
+    var PROFILE_CROSSING_RADIUS = 240;
+    var PROFILE_CROSSING_MAX = 14;
+    var PROFILE_CROSSING_SPACING = 40;
+    var NAV_PADDING_TOP = 220;
     var ROUTE_FIT_PADDING = { top: 64, bottom: 300, left: 36, right: 36 };
     var ZERO_PADDING = { top: 0, bottom: 0, left: 0, right: 0 };
 
@@ -108,6 +122,7 @@
     }
 
     var offlineMode = getQueryParam('offline') === '1';
+    topoStyleActive = topoMapEnabled && !offlineMode;
 
     var map = null;
     var userMarker = null;
@@ -116,13 +131,17 @@
     var is3D = true;
     var buildingsEnabled = true;
     var reliefEnabled = true;
-    var themeMode = 'auto';
+    var initialTheme = getQueryParam('theme');
+    var themeMode = initialTheme === 'night' || initialTheme === 'day' ? initialTheme : 'auto';
     var themeTimerId = null;
     var nightActive = false;
     var originalPaint = {};
     var showPoisEnabled = true;
     var poiCategories = null;
     var originalPoiFilters = {};
+    var originalRoadWidths = {};
+    // Paradas de transporte de OpenMapTiles (clases de la categoría «transit»).
+    var TRANSIT_STOP_CLASSES = ['bus', 'railway', 'tram_stop', 'ferry_terminal'];
     var poiCategoryClasses = {
         food: ['restaurant', 'fast_food', 'cafe', 'bar', 'beer', 'pub', 'bakery', 'ice_cream'],
         fuel: ['fuel', 'charging_station'],
@@ -186,10 +205,12 @@
     var showSpeedLimitsOnMapEnabled = true;
     var showTrafficSignalsEnabled = true;
     var routeExtras = { cameras: [], speedLimits: [], signals: [] };
-    var mapExtras = { cameras: [], speedLimits: [], signals: [] };
+    var mapExtras = { cameras: [], speedLimits: [], signals: [], crossings: [] };
     var radarMarkers = [];
     var speedLimitMarkers = [];
     var signalMarkers = [];
+    var crossingMarkers = [];
+    var activeVehicleProfile = normalizeVehicleProfile(getQueryParam('profile'));
     var HOUSE_NUMBER_LAYER = 'nv-housenumber';
     var PEAK_LAYER = 'nv-peak-label';
     var PEAK_ICON = 'nv-peak-icon';
@@ -205,8 +226,11 @@
         'hiking',
         'dot'
     ];
-    var BOTTOM_MARKER_STYLES = ['scooter', 'person', 'hiking', 'transit'];
+    var BOTTOM_MARKER_STYLES = ['car', 'scooter', 'person', 'hiking', 'transit'];
     var GROUND_ALIGNED_MARKER_STYLES = ['arrow', 'car', 'motorcycle', 'bicycle'];
+    // Coche en perspectiva (vista trasera 3D): gira con el rumbo pero se mantiene
+    // erguido para que la inclinación del mapa no lo aplaste contra el suelo.
+    var UPRIGHT_MARKER_STYLES = ['car'];
     var ARROW_MARKER_SVG =
         '<svg viewBox="0 0 72 72" aria-hidden="true">' +
         '<defs>' +
@@ -411,6 +435,7 @@
     var routeArrowStartTime = 0;
     var routeArrowNavProgress = 0;
     var routeTurnMarkers = [];
+    var routeTurnPulses = [];
     var zoneSelection = null;
     var zoneCircleFrameId = null;
     var bearingFrameId = null;
@@ -501,12 +526,17 @@
         return element;
     }
 
+    function isWalker3DStyle() {
+        return locationMarkerStyle === 'person' || locationMarkerStyle === 'hiking';
+    }
+
     function applyUserMarkerStyle(headingOverride) {
         if (!userMarker) return;
         var element = userMarker.getElement();
         if (!element) return;
         var moving = !!lastLocation && lastLocation.speed > 0.3;
         element.classList.toggle('is-moving', moving);
+        element.classList.toggle('is-navigating', navigationMode);
         if (GROUND_ALIGNED_MARKER_STYLES.indexOf(locationMarkerStyle) !== -1) {
             var heading = isValidHeading(headingOverride)
                 ? headingOverride
@@ -532,11 +562,12 @@
         var element = buildUserMarkerElement();
         var groundAligned = GROUND_ALIGNED_MARKER_STYLES.indexOf(locationMarkerStyle) !== -1;
         var bottomAnchored = BOTTOM_MARKER_STYLES.indexOf(locationMarkerStyle) !== -1;
+        var upright = UPRIGHT_MARKER_STYLES.indexOf(locationMarkerStyle) !== -1;
         userMarker = new maplibregl.Marker({
             element: element,
             anchor: bottomAnchored ? 'bottom' : 'center',
             rotationAlignment: groundAligned ? 'map' : 'viewport',
-            pitchAlignment: groundAligned ? 'map' : 'viewport'
+            pitchAlignment: groundAligned && !upright ? 'map' : 'viewport'
         })
             .setLngLat(
                 lastLocation
@@ -546,6 +577,7 @@
             .addTo(map);
         if (lastLocation) syncSmoothFollow();
         applyUserMarkerStyle();
+        apply3DMarkerVisibility();
     }
 
     function updateUserMarker() {
@@ -572,6 +604,1210 @@
         }
         ensureUserMarker();
         if (lastLocation) updateUserMarker();
+        apply3DMarkerVisibility();
+    }
+
+    // El zoom ampliado de navegación es solo para el coche; el resto de
+    // perfiles conserva el zoom de navegación anterior.
+    function navigationZoom() {
+        return activeVehicleProfile === 'car' ? NAV_ZOOM : NAV_ZOOM_OTHER_PROFILES;
+    }
+
+    function setNavigationModeState(enabled) {
+        navigationMode = !!enabled;
+        applyUserMarkerStyle();
+        apply3DMarkerVisibility();
+        applyNavigationRoadWidths();
+    }
+
+    var CAR_LAYER_ID = 'nv-car-3d';
+    var car3d = {
+        ready: false,
+        failed: false,
+        program: null,
+        posBuffer: null,
+        normalBuffer: null,
+        colorBuffer: null,
+        propsBuffer: null,
+        attrPos: -1,
+        attrNormal: -1,
+        attrColor: -1,
+        attrProps: -1,
+        uniformMatrix: null,
+        uniformTranslate: null,
+        uniformScale: null,
+        uniformCos: null,
+        uniformSin: null,
+        uniformDepth: null,
+        shadowCount: 0,
+        totalCount: 0
+    };
+
+    var WALKER_LAYER_ID = 'nv-walker-3d';
+    var walker3d = {
+        ready: false,
+        failed: false,
+        program: null,
+        posBuffer: null,
+        normalBuffer: null,
+        colorBuffer: null,
+        propsBuffer: null,
+        attrPos: -1,
+        attrNormal: -1,
+        attrColor: -1,
+        attrProps: -1,
+        uniformMatrix: null,
+        uniformTranslate: null,
+        uniformScale: null,
+        uniformCos: null,
+        uniformSin: null,
+        uniformRot: null,
+        uniformOffset: null,
+        shadowCount: 0,
+        parts: null
+    };
+    var walkerAnim = {
+        frameId: null,
+        lastTime: 0,
+        phase: 0,
+        blend: 0
+    };
+
+    function createCarMeshData() {
+        var positions = [];
+        var normals = [];
+        var colors = [];
+        var props = [];
+        var shadowCount = 0;
+        var BODY = [0.96, 0.59, 0.18];
+        var BODY_DARK = [0.06, 0.07, 0.09];
+        var ROOF = [0.07, 0.085, 0.11];
+        var GLASS = [0.36, 0.60, 0.66];
+        var TIRE = [0.04, 0.045, 0.055];
+        var RIM = [0.72, 0.75, 0.79];
+        var RIM_DARK = [0.09, 0.10, 0.12];
+        var TAIL = [2.0, 0.16, 0.08];
+        var TAIL_CORE = [2.6, 0.35, 0.18];
+        var HEAD = [1.7, 1.8, 1.95];
+        var PLATE = [0.82, 0.86, 0.90];
+        var BODY_ROUND = 3.2;
+
+        function sub(a, b) {
+            return [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+        }
+
+        function cross(a, b) {
+            return [
+                a[1] * b[2] - a[2] * b[1],
+                a[2] * b[0] - a[0] * b[2],
+                a[0] * b[1] - a[1] * b[0]
+            ];
+        }
+
+        function normalize(a) {
+            var len = Math.sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]) || 1;
+            return [a[0] / len, a[1] / len, a[2] / len];
+        }
+
+        function pushVertex(p, n, color, spec, opacity) {
+            positions.push(p[0], p[1], p[2]);
+            normals.push(n[0], n[1], n[2]);
+            colors.push(color[0], color[1], color[2]);
+            props.push(spec, opacity);
+        }
+
+        function orientNormal(n, mid, outward) {
+            if (!outward) return n;
+            var d = sub(mid, outward);
+            if (n[0] * d[0] + n[1] * d[1] + n[2] * d[2] < 0) {
+                return [-n[0], -n[1], -n[2]];
+            }
+            return n;
+        }
+
+        function addTri(a, b, c, color, spec, opacity, outward) {
+            if (!a || !b || !c) return;
+            var n = normalize(cross(sub(b, a), sub(c, a)));
+            var mid = [
+                (a[0] + b[0] + c[0]) / 3,
+                (a[1] + b[1] + c[1]) / 3,
+                (a[2] + b[2] + c[2]) / 3
+            ];
+            n = orientNormal(n, mid, outward);
+            pushVertex(a, n, color, spec, opacity);
+            pushVertex(b, n, color, spec, opacity);
+            pushVertex(c, n, color, spec, opacity);
+        }
+
+        function addQuad(a, b, c, d, color, spec, opacity, outward) {
+            if (!a || !b || !c || !d) return;
+            var n = normalize(cross(sub(b, a), sub(c, a)));
+            var mid = [
+                (a[0] + b[0] + c[0] + d[0]) / 4,
+                (a[1] + b[1] + c[1] + d[1]) / 4,
+                (a[2] + b[2] + c[2] + d[2]) / 4
+            ];
+            n = orientNormal(n, mid, outward);
+            pushVertex(a, n, color, spec, opacity);
+            pushVertex(b, n, color, spec, opacity);
+            pushVertex(c, n, color, spec, opacity);
+            pushVertex(a, n, color, spec, opacity);
+            pushVertex(c, n, color, spec, opacity);
+            pushVertex(d, n, color, spec, opacity);
+        }
+
+        function addBox(cx, cy, cz, sx, sy, sz, color, spec, opacity) {
+            var x0 = cx - sx / 2, x1 = cx + sx / 2;
+            var y0 = cy - sy / 2, y1 = cy + sy / 2;
+            var z0 = cz - sz / 2, z1 = cz + sz / 2;
+            var center = [cx, cy, cz];
+            addQuad([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], color, spec, opacity, center);
+            addQuad([x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0], color, spec, opacity, center);
+            addQuad([x0, y0, z0], [x0, y1, z0], [x0, y1, z1], [x0, y0, z1], color, spec, opacity, center);
+            addQuad([x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1], color, spec, opacity, center);
+            addQuad([x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1], color, spec, opacity, center);
+            addQuad([x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1], color, spec, opacity, center);
+        }
+
+        function smoothValue(a, b, c, d, t) {
+            var t2 = t * t;
+            var t3 = t2 * t;
+            return 0.5 * ((2 * b) + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (-a + 3 * b - 3 * c + d) * t3);
+        }
+
+        // Suaviza una lista de secciones clave (Catmull-Rom) para que el
+        // contorno longitudinal de la carrocería y de la cabina sea continuo.
+        function sampleKeys(keys, subdivisions, fields) {
+            var out = [];
+            for (var i = 0; i < keys.length - 1; i++) {
+                var k0 = keys[Math.max(0, i - 1)];
+                var k1 = keys[i];
+                var k2 = keys[i + 1];
+                var k3 = keys[Math.min(keys.length - 1, i + 2)];
+                for (var s = 0; s < subdivisions; s++) {
+                    var t = s / subdivisions;
+                    var item = {};
+                    for (var f = 0; f < fields.length; f++) {
+                        var field = fields[f];
+                        item[field] = smoothValue(k0[field], k1[field], k2[field], k3[field], t);
+                    }
+                    out.push(item);
+                }
+            }
+            out.push(keys[keys.length - 1]);
+            return out;
+        }
+
+        // Sombra de contacto (elipse proyectada sobre la calzada).
+        var shadowSegments = 20;
+        for (var s = 0; s < shadowSegments; s++) {
+            var sa0 = (s / shadowSegments) * Math.PI * 2;
+            var sa1 = ((s + 1) / shadowSegments) * Math.PI * 2;
+            var p0 = [Math.cos(sa0) * 1.04, Math.sin(sa0) * 2.16, 0.025];
+            var p1 = [Math.cos(sa1) * 1.04, Math.sin(sa1) * 2.16, 0.025];
+            pushVertex([0, 0, 0.025], [0, 0, 1], [0, 0, 0], 0, 0.42);
+            pushVertex(p0, [0, 0, 1], [0, 0, 0], 0, 0.42);
+            pushVertex(p1, [0, 0, 1], [0, 0, 0], 0, 0.42);
+        }
+        shadowCount = positions.length / 3;
+
+        // Carrocería: secciones transversales redondeadas (superelipse) que
+        // se cierran en curva en el portón trasero y en el morro.
+        var bodyKeys = [
+            { y: -2.14, w: 0.46, zb: 0.50, zt: 0.86 },
+            { y: -2.04, w: 0.72, zb: 0.38, zt: 0.93 },
+            { y: -1.86, w: 0.87, zb: 0.28, zt: 0.97 },
+            { y: -1.10, w: 0.93, zb: 0.24, zt: 0.97 },
+            { y: -0.10, w: 0.94, zb: 0.24, zt: 0.96 },
+            { y: 0.85, w: 0.93, zb: 0.24, zt: 0.93 },
+            { y: 1.55, w: 0.89, zb: 0.27, zt: 0.87 },
+            { y: 1.95, w: 0.80, zb: 0.32, zt: 0.82 },
+            { y: 2.10, w: 0.64, zb: 0.40, zt: 0.76 },
+            { y: 2.16, w: 0.42, zb: 0.48, zt: 0.68 }
+        ];
+
+        // Secciones muestreadas: las usan tanto la malla como los parches
+        // de faros y pilotos, para que queden pegados a la superficie.
+        var bodySections = sampleKeys(bodyKeys, 3, ['y', 'w', 'zb', 'zt']);
+
+        function bodyParams(y) {
+            if (y <= bodySections[0].y) {
+                var first = bodySections[0];
+                return { y: y, w: first.w, zb: first.zb, zt: first.zt };
+            }
+            for (var i = 0; i < bodySections.length - 1; i++) {
+                var a = bodySections[i];
+                var b = bodySections[i + 1];
+                if (y <= b.y) {
+                    var t = (y - a.y) / (b.y - a.y);
+                    return {
+                        y: y,
+                        w: a.w + (b.w - a.w) * t,
+                        zb: a.zb + (b.zb - a.zb) * t,
+                        zt: a.zt + (b.zt - a.zt) * t
+                    };
+                }
+            }
+            var last = bodySections[bodySections.length - 1];
+            return { y: y, w: last.w, zb: last.zb, zt: last.zt };
+        }
+
+        function roundPow(v, exp) {
+            return (v < 0 ? -1 : 1) * Math.pow(Math.abs(v), exp);
+        }
+
+        // Punto de la superficie de la carrocería: theta = 0 costado derecho,
+        // theta = PI/2 parte superior, theta = -PI/2 parte inferior.
+        function bodyPointAt(y, theta, offset) {
+            var params = bodyParams(y);
+            var zc = (params.zb + params.zt) / 2;
+            var h = (params.zt - params.zb) / 2;
+            var x = params.w * roundPow(Math.cos(theta), 2 / BODY_ROUND);
+            var z = zc + h * roundPow(Math.sin(theta), 2 / BODY_ROUND);
+            if (offset) {
+                var dx = x;
+                var dz = z - zc;
+                var len = Math.sqrt(dx * dx + dz * dz) || 1;
+                x += dx / len * offset;
+                z += dz / len * offset;
+            }
+            return [x, y, z];
+        }
+
+        // Parche pegado a la superficie curva (pilotos, faros, paragolpes).
+        function bodyPatch(yA, yB, thA, thB, color, spec, opacity, offset, side) {
+            var a = bodyPointAt(yA, thA, offset);
+            var b = bodyPointAt(yB, thA, offset);
+            var c = bodyPointAt(yB, thB, offset);
+            var d = bodyPointAt(yA, thB, offset);
+            if (side < 0) {
+                a[0] = -a[0];
+                b[0] = -b[0];
+                c[0] = -c[0];
+                d[0] = -d[0];
+            }
+            addQuad(a, b, c, d, color, spec, opacity, [0, (yA + yB) / 2, 0.62]);
+        }
+
+        var bodyRingSegments = 16;
+
+        function bodyRing(sec) {
+            var ring = [];
+            var zc = (sec.zb + sec.zt) / 2;
+            var h = (sec.zt - sec.zb) / 2;
+            for (var i = 0; i < bodyRingSegments; i++) {
+                var theta = (i / bodyRingSegments) * Math.PI * 2 - Math.PI / 2;
+                ring.push([
+                    sec.w * roundPow(Math.cos(theta), 2 / BODY_ROUND),
+                    zc + h * roundPow(Math.sin(theta), 2 / BODY_ROUND)
+                ]);
+            }
+            return ring;
+        }
+
+        var bodyRings = [];
+        for (var br = 0; br < bodySections.length; br++) bodyRings.push(bodyRing(bodySections[br]));
+
+        function bodyPoint(sec, pt) {
+            return [pt[0], sec.y, pt[1]];
+        }
+
+        for (var bi = 0; bi < bodySections.length - 1; bi++) {
+            var secA = bodySections[bi];
+            var secB = bodySections[bi + 1];
+            var ringA = bodyRings[bi];
+            var ringB = bodyRings[bi + 1];
+            var inside = [0, (secA.y + secB.y) / 2, 0.62];
+            for (var k = 0; k < ringA.length; k++) {
+                var next = (k + 1) % ringA.length;
+                addQuad(
+                    bodyPoint(secA, ringA[k]),
+                    bodyPoint(secA, ringA[next]),
+                    bodyPoint(secB, ringB[next]),
+                    bodyPoint(secB, ringB[k]),
+                    BODY,
+                    0.62,
+                    1,
+                    inside
+                );
+            }
+        }
+
+        function addCap(sec, ring, inside) {
+            var cz = 0;
+            for (var i = 0; i < ring.length; i++) cz += ring[i][1];
+            cz /= ring.length;
+            var center = [0, sec.y, cz];
+            for (var j = 0; j < ring.length; j++) {
+                var n = (j + 1) % ring.length;
+                addTri(center, bodyPoint(sec, ring[j]), bodyPoint(sec, ring[n]), BODY, 0.5, 1, inside);
+            }
+        }
+
+        addCap(bodySections[0], bodyRings[0], [0, bodySections[0].y, 0.62]);
+        addCap(bodySections[bodySections.length - 1], bodyRings[bodyRings.length - 1], [0, bodySections[bodySections.length - 1].y, 0.62]);
+
+        // Cabina acristalada: portón trasero más vertical, techo panorámico
+        // redondeado y parabrisas tendido.
+        var cabinKeys = [
+            { y: -1.86, bw: 0.85, tw: 0.80, zb: 0.95, zt: 0.98 },
+            { y: -1.52, bw: 0.83, tw: 0.60, zb: 0.96, zt: 1.375 },
+            { y: -1.05, bw: 0.83, tw: 0.60, zb: 0.96, zt: 1.405 },
+            { y: 0.10, bw: 0.83, tw: 0.60, zb: 0.95, zt: 1.41 },
+            { y: 0.55, bw: 0.81, tw: 0.62, zb: 0.94, zt: 1.385 },
+            { y: 1.26, bw: 0.77, tw: 0.72, zb: 0.92, zt: 0.95 }
+        ];
+
+        function cabinRing(sec) {
+            var roofRound = Math.min(0.06, Math.max(0.01, (sec.zt - sec.zb) * 0.5));
+            return [
+                [-sec.bw, sec.zb],
+                [-sec.tw, sec.zt - roofRound],
+                [-sec.tw + 0.06, sec.zt],
+                [sec.tw - 0.06, sec.zt],
+                [sec.tw, sec.zt - roofRound],
+                [sec.bw, sec.zb]
+            ];
+        }
+
+        var cabinSections = sampleKeys(cabinKeys, 3, ['y', 'bw', 'tw', 'zb', 'zt']);
+        var cabinRings = [];
+        for (var cr = 0; cr < cabinSections.length; cr++) cabinRings.push(cabinRing(cabinSections[cr]));
+
+        for (var ci = 0; ci < cabinSections.length - 1; ci++) {
+            var cA = cabinSections[ci];
+            var cB = cabinSections[ci + 1];
+            var cRingA = cabinRings[ci];
+            var cRingB = cabinRings[ci + 1];
+            var cMidY = (cA.y + cB.y) / 2;
+            var cInside = [0, cMidY, 0.86];
+            var onRoof = cMidY > -1.52 && cMidY < 0.55;
+            // Techo panorámico negro; lunas azul claro y montantes naranjas.
+            var cTopColor = onRoof ? ROOF : GLASS;
+            var cTopSpec = onRoof ? 1.25 : 1.15;
+            var cSideColor = onRoof ? GLASS : BODY;
+            var cSideSpec = onRoof ? 1.05 : 0.62;
+            for (var ck = 0; ck < 5; ck++) {
+                var cn = ck + 1;
+                var isCTop = ck >= 1 && ck <= 3;
+                addQuad(
+                    bodyPoint(cA, cRingA[ck]),
+                    bodyPoint(cA, cRingA[cn]),
+                    bodyPoint(cB, cRingB[cn]),
+                    bodyPoint(cB, cRingB[ck]),
+                    isCTop ? cTopColor : cSideColor,
+                    isCTop ? cTopSpec : cSideSpec,
+                    1,
+                    cInside
+                );
+            }
+        }
+
+        // Marco del techo panorámico negro.
+        addBox(0.50, -0.45, 1.392, 0.05, 1.05, 0.035, ROOF, 1.15, 1);
+        addBox(-0.50, -0.45, 1.392, 0.05, 1.05, 0.035, ROOF, 1.15, 1);
+
+        // Ruedas con llanta de aleación de cinco radios.
+        function addWheel(cx, cy, cz, side) {
+            var radius = 0.37;
+            var halfWidth = 0.13;
+            var segments = 18;
+            var xIn = cx - side * halfWidth;
+            var xOut = cx + side * halfWidth;
+            var wheelCenter = [cx, cy, cz];
+            for (var i = 0; i < segments; i++) {
+                var a0 = (i / segments) * Math.PI * 2;
+                var a1 = ((i + 1) / segments) * Math.PI * 2;
+                var y0 = cy + Math.cos(a0) * radius;
+                var z0 = cz + Math.sin(a0) * radius;
+                var y1 = cy + Math.cos(a1) * radius;
+                var z1 = cz + Math.sin(a1) * radius;
+                var pIn0 = [xIn, y0, z0];
+                var pIn1 = [xIn, y1, z1];
+                var pOut0 = [xOut, y0, z0];
+                var pOut1 = [xOut, y1, z1];
+                addQuad(pIn0, pIn1, pOut1, pOut0, TIRE, 0.08, 1, wheelCenter);
+                addTri([xOut, cy, cz], pOut0, pOut1, TIRE, 0.08, 1, wheelCenter);
+            }
+            function wheelPt(x, r, a) {
+                return [x, cy + Math.cos(a) * r, cz + Math.sin(a) * r];
+            }
+            var xRim = xOut + side * 0.006;
+            var xSpoke = xOut + side * 0.010;
+            // Fondo oscuro de la llanta.
+            for (var r0 = 0; r0 < segments; r0++) {
+                var ra0 = (r0 / segments) * Math.PI * 2;
+                var ra1 = ((r0 + 1) / segments) * Math.PI * 2;
+                addTri([xRim, cy, cz], wheelPt(xRim, 0.245, ra0), wheelPt(xRim, 0.245, ra1), RIM_DARK, 0.12, 1, wheelCenter);
+            }
+            // Aro exterior plateado.
+            for (var r1 = 0; r1 < segments; r1++) {
+                var rb0 = (r1 / segments) * Math.PI * 2;
+                var rb1 = ((r1 + 1) / segments) * Math.PI * 2;
+                addQuad(
+                    wheelPt(xSpoke, 0.205, rb0),
+                    wheelPt(xSpoke, 0.205, rb1),
+                    wheelPt(xSpoke, 0.250, rb1),
+                    wheelPt(xSpoke, 0.250, rb0),
+                    RIM, 0.85, 1, wheelCenter
+                );
+            }
+            // Cinco radios.
+            for (var sp = 0; sp < 5; sp++) {
+                var sc = sp * Math.PI * 2 / 5 + 0.32;
+                addQuad(
+                    wheelPt(xSpoke, 0.060, sc - 0.20),
+                    wheelPt(xSpoke, 0.060, sc + 0.20),
+                    wheelPt(xSpoke, 0.210, sc + 0.115),
+                    wheelPt(xSpoke, 0.210, sc - 0.115),
+                    RIM, 0.95, 1, wheelCenter
+                );
+            }
+            // Tapón central.
+            for (var h = 0; h < segments; h++) {
+                var ha0 = (h / segments) * Math.PI * 2;
+                var ha1 = ((h + 1) / segments) * Math.PI * 2;
+                addTri([xSpoke, cy, cz], wheelPt(xSpoke, 0.062, ha0), wheelPt(xSpoke, 0.062, ha1), RIM, 0.9, 1, wheelCenter);
+            }
+        }
+
+        addWheel(0.84, -1.24, 0.37, 1);
+        addWheel(0.84, 1.30, 0.37, 1);
+        addWheel(-0.84, -1.24, 0.37, -1);
+        addWheel(-0.84, 1.30, 0.37, -1);
+
+        var carInside = [0, 0, 0.64];
+
+        // Detalles traseros: pilotos envolventes, paragolpes, matrícula y tirador.
+        bodyPatch(-2.132, -1.99, -0.06 * Math.PI, 0.32 * Math.PI, TAIL, 0.4, 1, 0.024, 1);
+        bodyPatch(-2.132, -1.99, -0.06 * Math.PI, 0.32 * Math.PI, TAIL, 0.4, 1, 0.024, -1);
+        bodyPatch(-2.127, -2.045, 0.02 * Math.PI, 0.25 * Math.PI, TAIL_CORE, 0.9, 1, 0.034, 1);
+        bodyPatch(-2.127, -2.045, 0.02 * Math.PI, 0.25 * Math.PI, TAIL_CORE, 0.9, 1, 0.034, -1);
+        // Pilotos en el plano del portón (visibles desde atrás).
+        addQuad([0.22, -2.148, 0.63], [0.45, -2.148, 0.63], [0.45, -2.148, 0.795], [0.22, -2.148, 0.795], TAIL, 0.4, 1, carInside);
+        addQuad([-0.22, -2.148, 0.63], [-0.45, -2.148, 0.63], [-0.45, -2.148, 0.795], [-0.22, -2.148, 0.795], TAIL, 0.4, 1, carInside);
+        addQuad([0.26, -2.154, 0.675], [0.42, -2.154, 0.675], [0.42, -2.154, 0.765], [0.26, -2.154, 0.765], TAIL_CORE, 0.9, 1, carInside);
+        addQuad([-0.26, -2.154, 0.675], [-0.42, -2.154, 0.675], [-0.42, -2.154, 0.765], [-0.26, -2.154, 0.765], TAIL_CORE, 0.9, 1, carInside);
+        bodyPatch(-2.13, -1.98, -0.44 * Math.PI, -0.10 * Math.PI, BODY_DARK, 0.12, 1, 0.010, 1);
+        bodyPatch(-2.13, -1.98, -0.44 * Math.PI, -0.10 * Math.PI, BODY_DARK, 0.12, 1, 0.010, -1);
+        addQuad([-0.20, -2.152, 0.61], [0.20, -2.152, 0.61], [0.20, -2.152, 0.735], [-0.20, -2.152, 0.735], PLATE, 0.3, 1, carInside);
+        addQuad([-0.22, -2.152, 0.775], [0.22, -2.152, 0.775], [0.22, -2.152, 0.815], [-0.22, -2.152, 0.815], BODY_DARK, 0.25, 1, carInside);
+
+        // Detalles delanteros: faros en las esquinas, parrilla y toma de aire.
+        bodyPatch(2.00, 2.145, 0.05 * Math.PI, 0.33 * Math.PI, HEAD, 1.0, 1, 0.024, 1);
+        bodyPatch(2.00, 2.145, 0.05 * Math.PI, 0.33 * Math.PI, HEAD, 1.0, 1, 0.024, -1);
+        // Faros en el plano de la parrilla (visibles desde delante).
+        addQuad([0.18, 2.166, 0.575], [0.41, 2.166, 0.575], [0.41, 2.166, 0.66], [0.18, 2.166, 0.66], HEAD, 1.0, 1, carInside);
+        addQuad([-0.18, 2.166, 0.575], [-0.41, 2.166, 0.575], [-0.41, 2.166, 0.66], [-0.18, 2.166, 0.66], HEAD, 1.0, 1, carInside);
+        bodyPatch(2.09, 2.155, -0.34 * Math.PI, -0.08 * Math.PI, BODY_DARK, 0.15, 1, 0.016, 1);
+        bodyPatch(2.09, 2.155, -0.34 * Math.PI, -0.08 * Math.PI, BODY_DARK, 0.15, 1, 0.016, -1);
+        addQuad([-0.24, 2.172, 0.555], [0.24, 2.172, 0.555], [0.22, 2.172, 0.62], [-0.22, 2.172, 0.62], BODY_DARK, 0.3, 1, carInside);
+
+        // Retrovisores naranjas y alerón trasero negro.
+        addBox(0.97, 0.92, 1.02, 0.16, 0.10, 0.075, BODY, 0.55, 1);
+        addBox(-0.97, 0.92, 1.02, 0.16, 0.10, 0.075, BODY, 0.55, 1);
+        addBox(0, -1.50, 1.385, 1.05, 0.20, 0.045, ROOF, 1.15, 1);
+
+        return {
+            positions: positions,
+            normals: normals,
+            colors: colors,
+            props: props,
+            shadowCount: shadowCount,
+            totalCount: positions.length / 3
+        };
+    }
+
+    // Utilidades WebGL compartidas por los marcadores 3D (coche y peatón).
+    function compileGLShader(gl, type, source, errorMessage) {
+        var shader = gl.createShader(type);
+        gl.shaderSource(shader, source);
+        gl.compileShader(shader);
+        if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+            throw new Error(gl.getShaderInfoLog(shader) || errorMessage);
+        }
+        return shader;
+    }
+
+    function linkGLProgram(gl, vertexSource, fragmentSource, errorMessage) {
+        var vertexShader = compileGLShader(gl, gl.VERTEX_SHADER, vertexSource, errorMessage);
+        var fragmentShader = compileGLShader(gl, gl.FRAGMENT_SHADER, fragmentSource, errorMessage);
+        var program = gl.createProgram();
+        gl.attachShader(program, vertexShader);
+        gl.attachShader(program, fragmentShader);
+        gl.linkProgram(program);
+        gl.deleteShader(vertexShader);
+        gl.deleteShader(fragmentShader);
+        if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+            throw new Error(gl.getProgramInfoLog(program) || errorMessage);
+        }
+        return program;
+    }
+
+    function makeGLBuffer(gl, data) {
+        var buffer = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+        gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+        return buffer;
+    }
+
+    function bindGLAttribute(gl, buffer, location, size) {
+        if (location < 0) return;
+        gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+        gl.enableVertexAttribArray(location);
+        gl.vertexAttribPointer(location, size, gl.FLOAT, false, 0, 0);
+    }
+
+    function initCar3DGL(gl) {
+        if (car3d.ready || car3d.failed) {
+            apply3DMarkerVisibility();
+            return;
+        }
+        try {
+            var vertexSource =
+                'attribute vec3 a_pos;' +
+                'attribute vec3 a_normal;' +
+                'attribute vec3 a_color;' +
+                'attribute vec2 a_props;' +
+                'uniform mat4 u_matrix;' +
+                'uniform vec3 u_translate;' +
+                'uniform float u_scale;' +
+                'uniform float u_cos;' +
+                'uniform float u_sin;' +
+                'uniform vec3 u_depth;' +
+                'varying vec3 v_normal;' +
+                'varying vec3 v_color;' +
+                'varying vec2 v_props;' +
+                'void main() {' +
+                '  vec2 p = a_pos.xy;' +
+                '  vec2 r = vec2(p.x * u_cos + p.y * u_sin, p.x * u_sin - p.y * u_cos);' +
+                '  vec3 world = vec3(r.x * u_scale + u_translate.x, r.y * u_scale + u_translate.y, u_translate.z + a_pos.z * u_scale);' +
+                '  gl_Position = u_matrix * vec4(world, 1.0);' +
+                // Profundidad propia del coche: el rango de la cámara del mapa
+                // es demasiado amplio para distinguir sus piezas cercanas.
+                '  float carDepth = dot(a_pos, u_depth) / 3.2;' +
+                '  gl_Position.z = -carDepth * gl_Position.w;' +
+                '  v_normal = a_normal;' +
+                '  v_color = a_color;' +
+                '  v_props = a_props;' +
+                '}';
+            var fragmentSource =
+                'precision mediump float;' +
+                'varying vec3 v_normal;' +
+                'varying vec3 v_color;' +
+                'varying vec2 v_props;' +
+                'void main() {' +
+                '  vec3 n = normalize(v_normal);' +
+                '  vec3 L = normalize(vec3(-0.42, -0.58, 0.78));' +
+                '  vec3 V = normalize(vec3(0.0, -1.0, 0.62));' +
+                '  vec3 H = normalize(L + V);' +
+                '  float diff = max(dot(n, L), 0.0);' +
+                '  float spec = pow(max(dot(n, H), 0.0), 44.0) * v_props.x;' +
+                '  vec3 lit = v_color * (0.52 + 0.74 * diff) + vec3(1.0, 0.99, 0.96) * spec;' +
+                '  gl_FragColor = vec4(lit, v_props.y);' +
+                '}';
+
+            var program = linkGLProgram(gl, vertexSource, fragmentSource, 'Programa del coche 3D inválido');
+            car3d.program = program;
+            car3d.attrPos = gl.getAttribLocation(program, 'a_pos');
+            car3d.attrNormal = gl.getAttribLocation(program, 'a_normal');
+            car3d.attrColor = gl.getAttribLocation(program, 'a_color');
+            car3d.attrProps = gl.getAttribLocation(program, 'a_props');
+            car3d.uniformMatrix = gl.getUniformLocation(program, 'u_matrix');
+            car3d.uniformTranslate = gl.getUniformLocation(program, 'u_translate');
+            car3d.uniformScale = gl.getUniformLocation(program, 'u_scale');
+            car3d.uniformCos = gl.getUniformLocation(program, 'u_cos');
+            car3d.uniformSin = gl.getUniformLocation(program, 'u_sin');
+            car3d.uniformDepth = gl.getUniformLocation(program, 'u_depth');
+
+            var mesh = createCarMeshData();
+            car3d.posBuffer = makeGLBuffer(gl, new Float32Array(mesh.positions));
+            car3d.normalBuffer = makeGLBuffer(gl, new Float32Array(mesh.normals));
+            car3d.colorBuffer = makeGLBuffer(gl, new Float32Array(mesh.colors));
+            car3d.propsBuffer = makeGLBuffer(gl, new Float32Array(mesh.props));
+            car3d.shadowCount = mesh.shadowCount;
+            car3d.totalCount = mesh.totalCount;
+            car3d.ready = true;
+        } catch (error) {
+            car3d.failed = true;
+            console.warn('No se pudo crear el coche 3D', error);
+        }
+        apply3DMarkerVisibility();
+    }
+
+    function markerHeadingDegrees() {
+        if (smoothFollow.active) return smoothFollow.heading || 0;
+        if (lastLocation && isValidHeading(lastLocation.heading)) return lastLocation.heading;
+        return 0;
+    }
+
+    function renderCar3D(gl, frame) {
+        if (!car3d.ready || locationMarkerStyle !== 'car' || !lastLocation) return;
+        try {
+            var mat = extractProjectionMatrix(frame);
+            if (!mat) return;
+            var heading = markerHeadingDegrees();
+            var rad = heading * Math.PI / 180;
+            var groundElevation = 0;
+            try {
+                if (typeof map.queryTerrainElevation === 'function') {
+                    var queriedElevation = map.queryTerrainElevation(
+                        [lastLocation.longitude, lastLocation.latitude]
+                    );
+                    if (isValidCoordinate(queriedElevation)) groundElevation = queriedElevation;
+                }
+            } catch (error) {
+                console.warn('No se pudo consultar la elevación del coche', error);
+            }
+            var merc = maplibregl.MercatorCoordinate.fromLngLat(
+                [lastLocation.longitude, lastLocation.latitude],
+                groundElevation
+            );
+            var latRad = lastLocation.latitude * Math.PI / 180;
+            var metersPerPx = 40075016.686 * Math.cos(latRad) /
+                (512 * Math.pow(2, map.getZoom()));
+            var desiredWidthPx = navigationMode ? 74 : 58;
+            var visualFactor = (desiredWidthPx * metersPerPx) / 1.86;
+            var scale = merc.meterInMercatorCoordinateUnits() * visualFactor;
+
+            gl.useProgram(car3d.program);
+            bindGLAttribute(gl, car3d.posBuffer, car3d.attrPos, 3);
+            bindGLAttribute(gl, car3d.normalBuffer, car3d.attrNormal, 3);
+            bindGLAttribute(gl, car3d.colorBuffer, car3d.attrColor, 3);
+            bindGLAttribute(gl, car3d.propsBuffer, car3d.attrProps, 2);
+            gl.uniformMatrix4fv(car3d.uniformMatrix, false, mat);
+            gl.uniform3f(car3d.uniformTranslate, merc.x, merc.y, merc.z);
+            gl.uniform1f(car3d.uniformScale, scale);
+            gl.uniform1f(car3d.uniformCos, Math.cos(rad));
+            gl.uniform1f(car3d.uniformSin, Math.sin(rad));
+            var bearing = map && map.getBearing ? map.getBearing() : 0;
+            var pitchRad = (map && map.getPitch ? map.getPitch() : 0) * Math.PI / 180;
+            var relRad = (((heading - bearing) % 360 + 360) % 360) * Math.PI / 180;
+            var sinPitch = Math.sin(pitchRad);
+            gl.uniform3f(
+                car3d.uniformDepth,
+                Math.sin(relRad) * sinPitch,
+                -Math.cos(relRad) * sinPitch,
+                Math.cos(pitchRad)
+            );
+
+            // Sombra de contacto sin profundidad; luego el coche opaco con
+            // prueba de profundidad para resolver la oclusión en cualquier vista.
+            gl.disable(gl.DEPTH_TEST);
+            gl.disable(gl.CULL_FACE);
+            gl.enable(gl.BLEND);
+            gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+            gl.depthMask(false);
+            gl.drawArrays(gl.TRIANGLES, 0, car3d.shadowCount);
+            gl.depthMask(true);
+            gl.disable(gl.BLEND);
+            gl.clearDepth(1);
+            gl.clear(gl.DEPTH_BUFFER_BIT);
+            gl.enable(gl.DEPTH_TEST);
+            gl.depthFunc(gl.LEQUAL);
+            gl.depthRange(0, 1);
+            gl.drawArrays(
+                gl.TRIANGLES,
+                car3d.shadowCount,
+                car3d.totalCount - car3d.shadowCount
+            );
+            gl.disable(gl.DEPTH_TEST);
+        } catch (error) {
+            car3d.failed = true;
+            apply3DMarkerVisibility();
+            console.warn('No se pudo dibujar el coche 3D', error);
+        }
+    }
+
+    function apply3DMarkerVisibility() {
+        var carShow = car3d.ready && !car3d.failed && locationMarkerStyle === 'car';
+        var walkerShow = walker3d.ready && !walker3d.failed && isWalker3DStyle();
+        var show = carShow || walkerShow;
+        try {
+            document.body.classList.toggle('nv-car3d', carShow);
+            document.body.classList.toggle('nv-walker3d', walkerShow);
+        } catch (error) {
+            console.warn('No se pudo cambiar el marcador 3D', error);
+        }
+        if (userMarker) {
+            try {
+                var markerEl = userMarker.getElement();
+                if (markerEl && markerEl.style) {
+                    markerEl.style.opacity = show ? '0' : '';
+                    markerEl.style.visibility = show ? 'hidden' : '';
+                }
+            } catch (error) {
+                console.warn('No se pudo ocultar el marcador 2D', error);
+            }
+        }
+        syncWalker3DAnimation();
+        if (map && (show || car3d.ready || walker3d.ready) && typeof map.triggerRepaint === 'function') {
+            try {
+                map.triggerRepaint();
+            } catch (error) {
+                console.warn('No se pudo redibujar el marcador 3D', error);
+            }
+        }
+    }
+
+    function ensureCar3DLayer() {
+        if (!map || car3d.failed || map.getLayer(CAR_LAYER_ID)) return;
+        try {
+            map.addLayer({
+                id: CAR_LAYER_ID,
+                type: 'custom',
+                renderingMode: '3d',
+                onAdd: function (mapInstance, gl) {
+                    initCar3DGL(gl);
+                },
+                render: function (gl, matrix) {
+                    renderCar3D(gl, matrix);
+                }
+            });
+        } catch (error) {
+            car3d.failed = true;
+            console.warn('No se pudo añadir el coche 3D', error);
+            apply3DMarkerVisibility();
+        }
+    }
+
+    function walker3DVisible() {
+        return walker3d.ready && !walker3d.failed && isWalker3DStyle();
+    }
+
+    function walkerIsMoving() {
+        return !!lastLocation && lastLocation.speed > 0.2;
+    }
+
+    function syncWalker3DAnimation() {
+        var active = walker3DVisible() && walkerIsMoving();
+        if (active) {
+            if (walkerAnim.frameId === null) {
+                walkerAnim.lastTime = (typeof performance !== 'undefined' && performance.now)
+                    ? performance.now()
+                    : Date.now();
+                walkerAnim.frameId = window.requestAnimationFrame(walkerAnimStep);
+            }
+            return;
+        }
+        if (walkerAnim.frameId !== null) {
+            window.cancelAnimationFrame(walkerAnim.frameId);
+            walkerAnim.frameId = null;
+        }
+        walkerAnim.blend = 0;
+    }
+
+    function walkerAnimStep(now) {
+        walkerAnim.frameId = null;
+        if (!walker3DVisible() || !walkerIsMoving()) {
+            walkerAnim.blend = 0;
+            if (map && typeof map.triggerRepaint === 'function') map.triggerRepaint();
+            return;
+        }
+        var dt = Math.max(0, Math.min(0.05, (now - walkerAnim.lastTime) / 1000));
+        walkerAnim.lastTime = now;
+        var speed = lastLocation.speed || 0;
+        var cadence = 0.86 + Math.min(1.4, Math.max(0, speed)) * 0.04;
+        walkerAnim.phase += dt * Math.PI * 2 * cadence;
+        if (walkerAnim.phase > Math.PI * 2000) walkerAnim.phase -= Math.PI * 2000;
+        walkerAnim.blend += (1 - walkerAnim.blend) * Math.min(1, dt * 10);
+        if (map && typeof map.triggerRepaint === 'function') map.triggerRepaint();
+        walkerAnim.frameId = window.requestAnimationFrame(walkerAnimStep);
+    }
+
+    function createWalkerMeshData() {
+        var positions = [];
+        var normals = [];
+        var colors = [];
+        var props = [];
+        var shadowCount = 0;
+        var CHARCOAL = [0.12, 0.14, 0.18];
+        var CHARCOAL_DARK = [0.075, 0.09, 0.12];
+        var PACK = [0.86, 0.42, 0.15];
+        var PACK_DARK = [0.60, 0.27, 0.09];
+
+        function sub(a, b) {
+            return [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+        }
+        function add(a, b) {
+            return [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+        }
+        function scale(a, s) {
+            return [a[0] * s, a[1] * s, a[2] * s];
+        }
+        function cross(a, b) {
+            return [
+                a[1] * b[2] - a[2] * b[1],
+                a[2] * b[0] - a[0] * b[2],
+                a[0] * b[1] - a[1] * b[0]
+            ];
+        }
+        function normalize(a) {
+            var len = Math.sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]) || 1;
+            return [a[0] / len, a[1] / len, a[2] / len];
+        }
+        function pushVertex(p, n, color, spec, opacity) {
+            positions.push(p[0], p[1], p[2]);
+            normals.push(n[0], n[1], n[2]);
+            colors.push(color[0], color[1], color[2]);
+            props.push(spec, opacity);
+        }
+        function pushTri(p0, n0, p1, n1, p2, n2, color, spec, opacity) {
+            pushVertex(p0, n0, color, spec, opacity);
+            pushVertex(p1, n1, color, spec, opacity);
+            pushVertex(p2, n2, color, spec, opacity);
+        }
+
+        // Sombra de contacto.
+        var shadowSegments = 20;
+        for (var s = 0; s < shadowSegments; s++) {
+            var sa0 = (s / shadowSegments) * Math.PI * 2;
+            var sa1 = ((s + 1) / shadowSegments) * Math.PI * 2;
+            var sp0 = [Math.cos(sa0) * 0.42, Math.sin(sa0) * 0.52, 0.02];
+            var sp1 = [Math.cos(sa1) * 0.42, Math.sin(sa1) * 0.52, 0.02];
+            pushVertex([0, 0, 0.02], [0, 0, 1], [0, 0, 0], 0, 0.34);
+            pushVertex(sp0, [0, 0, 1], [0, 0, 0], 0, 0.34);
+            pushVertex(sp1, [0, 0, 1], [0, 0, 0], 0, 0.34);
+        }
+        shadowCount = positions.length / 3;
+
+        function addSphere(center, rx, ry, rz, color, spec) {
+            var latSeg = 7;
+            var lonSeg = 12;
+            function pt(lat, lon) {
+                var cl = Math.cos(lat);
+                var sl = Math.sin(lat);
+                var ux = cl * Math.cos(lon);
+                var uy = cl * Math.sin(lon);
+                var uz = sl;
+                return {
+                    p: [center[0] + ux * rx, center[1] + uy * ry, center[2] + uz * rz],
+                    n: normalize([ux / rx, uy / ry, uz / rz])
+                };
+            }
+            for (var i = 0; i < latSeg; i++) {
+                var lat0 = -Math.PI / 2 + Math.PI * i / latSeg;
+                var lat1 = -Math.PI / 2 + Math.PI * (i + 1) / latSeg;
+                for (var j = 0; j < lonSeg; j++) {
+                    var lon0 = Math.PI * 2 * j / lonSeg;
+                    var lon1 = Math.PI * 2 * (j + 1) / lonSeg;
+                    var A = pt(lat0, lon0);
+                    var B = pt(lat0, lon1);
+                    var C = pt(lat1, lon1);
+                    var D = pt(lat1, lon0);
+                    pushTri(A.p, A.n, C.p, C.n, B.p, B.n, color, spec, 1);
+                    pushTri(A.p, A.n, D.p, D.n, C.p, C.n, color, spec, 1);
+                }
+            }
+        }
+
+        function addCapsule(a, b, r, color, spec) {
+            var axis = normalize(sub(b, a));
+            var ref = Math.abs(axis[2]) < 0.85 ? [0, 0, 1] : [1, 0, 0];
+            var u = normalize(cross(axis, ref));
+            var v = cross(axis, u);
+            var radial = 10;
+            var capSeg = 3;
+            var rings = [];
+            for (var i = 0; i <= capSeg; i++) {
+                var phi = (i / capSeg) * Math.PI / 2;
+                rings.push({
+                    c: add(a, scale(axis, -r * Math.cos(phi))),
+                    rr: r * Math.sin(phi),
+                    nb: scale(axis, -Math.cos(phi)),
+                    nd: Math.sin(phi)
+                });
+            }
+            for (var i2 = 0; i2 <= capSeg; i2++) {
+                var phi2 = (i2 / capSeg) * Math.PI / 2;
+                rings.push({
+                    c: add(b, scale(axis, r * Math.sin(phi2))),
+                    rr: r * Math.cos(phi2),
+                    nb: scale(axis, Math.sin(phi2)),
+                    nd: Math.cos(phi2)
+                });
+            }
+            for (var k = 0; k < rings.length - 1; k++) {
+                var r0 = rings[k];
+                var r1 = rings[k + 1];
+                for (var j = 0; j < radial; j++) {
+                    var a0 = Math.PI * 2 * j / radial;
+                    var a1 = Math.PI * 2 * (j + 1) / radial;
+                    var d0 = add(scale(u, Math.cos(a0)), scale(v, Math.sin(a0)));
+                    var d1 = add(scale(u, Math.cos(a1)), scale(v, Math.sin(a1)));
+                    var p00 = add(r0.c, scale(d0, r0.rr));
+                    var p10 = add(r0.c, scale(d1, r0.rr));
+                    var p01 = add(r1.c, scale(d0, r1.rr));
+                    var p11 = add(r1.c, scale(d1, r1.rr));
+                    var n00 = normalize(add(r0.nb, scale(d0, r0.nd)));
+                    var n10 = normalize(add(r0.nb, scale(d1, r0.nd)));
+                    var n01 = normalize(add(r1.nb, scale(d0, r1.nd)));
+                    var n11 = normalize(add(r1.nb, scale(d1, r1.nd)));
+                    pushTri(p00, n00, p10, n10, p11, n11, color, spec, 1);
+                    pushTri(p00, n00, p11, n11, p01, n01, color, spec, 1);
+                }
+            }
+        }
+
+        var parts = {};
+        function partStart() {
+            return positions.length / 3;
+        }
+        function partEnd(name, start) {
+            parts[name] = { start: start, count: positions.length / 3 - start };
+        }
+
+        // Torso estilizado, cuello y cabeza redonda como el pictograma.
+        var start = partStart();
+        addCapsule([0, 0.02, 0.94], [0, 0.055, 1.43], 0.14, CHARCOAL, 0.2);
+        addCapsule([0, 0.05, 1.47], [0, 0.045, 1.59], 0.075, CHARCOAL, 0.16);
+        addSphere([0, 0.045, 1.70], 0.16, 0.16, 0.165, CHARCOAL, 0.2);
+        partEnd('torso', start);
+
+        // Brazo con codo ligeramente flexionado (origen en el hombro).
+        start = partStart();
+        addCapsule([0, 0, 0], [0, 0.02, -0.28], 0.05, CHARCOAL, 0.18);
+        addCapsule([0, 0.02, -0.28], [0, 0.115, -0.50], 0.044, CHARCOAL, 0.18);
+        addSphere([0, 0.125, -0.54], 0.054, 0.054, 0.054, CHARCOAL, 0.16);
+        partEnd('arm', start);
+
+        // Muslo (origen en la cadera).
+        start = partStart();
+        addCapsule([0, 0, 0], [0, 0, -0.43], 0.064, CHARCOAL, 0.18);
+        partEnd('thigh', start);
+
+        // Pierna (origen en la rodilla).
+        start = partStart();
+        addCapsule([0, 0, 0], [0, 0, -0.42], 0.052, CHARCOAL, 0.16);
+        partEnd('shin', start);
+
+        // Pie (origen en el tobillo).
+        start = partStart();
+        addCapsule([0, -0.04, -0.015], [0, 0.14, -0.02], 0.05, CHARCOAL_DARK, 0.12);
+        partEnd('foot', start);
+
+        // Mochila de senderismo (detrás del torso).
+        start = partStart();
+        addSphere([0, -0.21, 1.30], 0.145, 0.115, 0.22, PACK, 0.12);
+        addCapsule([-0.09, -0.21, 1.52], [0.09, -0.21, 1.52], 0.045, PACK_DARK, 0.1);
+        partEnd('pack', start);
+
+        // Gorra de senderismo.
+        start = partStart();
+        addSphere([0, 0.045, 1.815], 0.165, 0.165, 0.045, CHARCOAL_DARK, 0.16);
+        addSphere([0, 0.195, 1.815], 0.155, 0.13, 0.025, CHARCOAL, 0.14);
+        partEnd('cap', start);
+
+        return {
+            positions: positions,
+            normals: normals,
+            colors: colors,
+            props: props,
+            shadowCount: shadowCount,
+            parts: parts
+        };
+    }
+
+    function initWalker3DGL(gl) {
+        if (walker3d.ready || walker3d.failed) {
+            apply3DMarkerVisibility();
+            return;
+        }
+        try {
+            var vertexSource =
+                'attribute vec3 a_pos;' +
+                'attribute vec3 a_normal;' +
+                'attribute vec3 a_color;' +
+                'attribute vec2 a_props;' +
+                'uniform mat4 u_matrix;' +
+                'uniform vec3 u_translate;' +
+                'uniform float u_scale;' +
+                'uniform float u_cos;' +
+                'uniform float u_sin;' +
+                'uniform float u_rot;' +
+                'uniform vec3 u_offset;' +
+                'varying vec3 v_normal;' +
+                'varying vec3 v_color;' +
+                'varying vec2 v_props;' +
+                'void main() {' +
+                '  float cr = cos(u_rot);' +
+                '  float sr = sin(u_rot);' +
+                '  vec3 q = vec3(a_pos.x, a_pos.y * cr - a_pos.z * sr, a_pos.y * sr + a_pos.z * cr) + u_offset;' +
+                '  vec2 r = vec2(q.x * u_cos + q.y * u_sin, q.x * u_sin - q.y * u_cos);' +
+                '  vec3 world = vec3(r.x * u_scale + u_translate.x, r.y * u_scale + u_translate.y, u_translate.z + q.z * u_scale);' +
+                '  gl_Position = u_matrix * vec4(world, 1.0);' +
+                '  v_normal = vec3(a_normal.x, a_normal.y * cr - a_normal.z * sr, a_normal.y * sr + a_normal.z * cr);' +
+                '  v_color = a_color;' +
+                '  v_props = a_props;' +
+                '}';
+            var fragmentSource =
+                'precision mediump float;' +
+                'varying vec3 v_normal;' +
+                'varying vec3 v_color;' +
+                'varying vec2 v_props;' +
+                'void main() {' +
+                '  vec3 n = normalize(v_normal);' +
+                '  vec3 L = normalize(vec3(0.45, -0.30, 0.84));' +
+                '  vec3 V = normalize(vec3(0.78, 0.0, 0.62));' +
+                '  vec3 H = normalize(L + V);' +
+                '  float diff = max(dot(n, L), 0.0);' +
+                '  float spec = pow(max(dot(n, H), 0.0), 26.0) * v_props.x;' +
+                '  vec3 lit = v_color * (0.5 + 0.75 * diff) + vec3(1.0, 0.98, 0.94) * spec * 0.6;' +
+                '  gl_FragColor = vec4(lit, v_props.y);' +
+                '}';
+
+            var program = linkGLProgram(gl, vertexSource, fragmentSource, 'Programa del peatón 3D inválido');
+            walker3d.program = program;
+            walker3d.attrPos = gl.getAttribLocation(program, 'a_pos');
+            walker3d.attrNormal = gl.getAttribLocation(program, 'a_normal');
+            walker3d.attrColor = gl.getAttribLocation(program, 'a_color');
+            walker3d.attrProps = gl.getAttribLocation(program, 'a_props');
+            walker3d.uniformMatrix = gl.getUniformLocation(program, 'u_matrix');
+            walker3d.uniformTranslate = gl.getUniformLocation(program, 'u_translate');
+            walker3d.uniformScale = gl.getUniformLocation(program, 'u_scale');
+            walker3d.uniformCos = gl.getUniformLocation(program, 'u_cos');
+            walker3d.uniformSin = gl.getUniformLocation(program, 'u_sin');
+            walker3d.uniformRot = gl.getUniformLocation(program, 'u_rot');
+            walker3d.uniformOffset = gl.getUniformLocation(program, 'u_offset');
+
+            var mesh = createWalkerMeshData();
+            walker3d.posBuffer = makeGLBuffer(gl, new Float32Array(mesh.positions));
+            walker3d.normalBuffer = makeGLBuffer(gl, new Float32Array(mesh.normals));
+            walker3d.colorBuffer = makeGLBuffer(gl, new Float32Array(mesh.colors));
+            walker3d.propsBuffer = makeGLBuffer(gl, new Float32Array(mesh.props));
+            walker3d.shadowCount = mesh.shadowCount;
+            walker3d.parts = mesh.parts;
+            walker3d.ready = true;
+        } catch (error) {
+            walker3d.failed = true;
+            console.warn('No se pudo crear el peatón 3D', error);
+        }
+        apply3DMarkerVisibility();
+    }
+
+    var projectionMatrixScratch = new Float32Array(16);
+
+    function extractProjectionMatrix(frame) {
+        var rawMatrix = frame;
+        if (frame && frame.defaultProjectionData) {
+            rawMatrix = frame.defaultProjectionData.mainMatrix ||
+                frame.defaultProjectionData.fallbackMatrix ||
+                (frame.defaultProjectionData.defaultProjectionData &&
+                    frame.defaultProjectionData.defaultProjectionData.mainMatrix);
+        }
+        if (!rawMatrix || rawMatrix.length < 16) return null;
+        for (var mi = 0; mi < 16; mi++) projectionMatrixScratch[mi] = rawMatrix[mi];
+        return projectionMatrixScratch;
+    }
+
+    function renderWalker3D(gl, frame) {
+        if (!walker3d.ready || !walker3d.parts || !isWalker3DStyle() || !lastLocation) return;
+        try {
+            var mat = extractProjectionMatrix(frame);
+            if (!mat) return;
+            var bearing = map && map.getBearing ? map.getBearing() : 0;
+            var rad = ((90 + bearing) % 360) * Math.PI / 180;
+            var merc = maplibregl.MercatorCoordinate.fromLngLat(
+                [lastLocation.longitude, lastLocation.latitude],
+                0
+            );
+            var latRad = lastLocation.latitude * Math.PI / 180;
+            var metersPerPx = 40075016.686 * Math.cos(latRad) /
+                (512 * Math.pow(2, map.getZoom()));
+            var desiredHeightPx = navigationMode ? 78 : 54;
+            var visualFactor = (desiredHeightPx * metersPerPx) / 1.86;
+            var scale = merc.meterInMercatorCoordinateUnits() * visualFactor;
+
+            gl.useProgram(walker3d.program);
+            bindGLAttribute(gl, walker3d.posBuffer, walker3d.attrPos, 3);
+            bindGLAttribute(gl, walker3d.normalBuffer, walker3d.attrNormal, 3);
+            bindGLAttribute(gl, walker3d.colorBuffer, walker3d.attrColor, 3);
+            bindGLAttribute(gl, walker3d.propsBuffer, walker3d.attrProps, 2);
+            gl.uniformMatrix4fv(walker3d.uniformMatrix, false, mat);
+            gl.uniform3f(walker3d.uniformTranslate, merc.x, merc.y, merc.z);
+            gl.uniform1f(walker3d.uniformScale, scale);
+            gl.uniform1f(walker3d.uniformCos, Math.cos(rad));
+            gl.uniform1f(walker3d.uniformSin, Math.sin(rad));
+
+            gl.disable(gl.DEPTH_TEST);
+            gl.disable(gl.CULL_FACE);
+            gl.enable(gl.BLEND);
+            gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+            gl.depthMask(false);
+            gl.uniform1f(walker3d.uniformRot, 0);
+            gl.uniform3f(walker3d.uniformOffset, 0, 0, 0);
+            gl.drawArrays(gl.TRIANGLES, 0, walker3d.shadowCount);
+            gl.depthMask(true);
+            gl.disable(gl.BLEND);
+
+            function drawPart(name, rot, ox, oy, oz) {
+                var part = walker3d.parts[name];
+                if (!part) return;
+                gl.uniform1f(walker3d.uniformRot, rot);
+                gl.uniform3f(walker3d.uniformOffset, ox, oy, oz);
+                gl.drawArrays(gl.TRIANGLES, part.start, part.count);
+            }
+
+            var phase = walkerAnim.phase;
+            var blend = walkerAnim.blend;
+            var s = Math.sin(phase);
+            var bob = blend * 0.012 * Math.cos(phase * 2);
+            var nearHip = 0.42 * s * blend;
+            var farHip = -nearHip;
+            var nearKnee = blend * (0.10 + 0.55 * Math.max(0, Math.cos(phase)));
+            var farKnee = blend * (0.10 + 0.55 * Math.max(0, Math.cos(phase + Math.PI)));
+            var nearArm = -0.36 * s * blend;
+            var farArm = 0.36 * s * blend;
+
+            function rotatedDown(length, ang) {
+                return [length * Math.sin(ang), -length * Math.cos(ang)];
+            }
+            function drawLeg(sideX, hip, knee) {
+                var shin = hip - knee;
+                drawPart('thigh', hip, sideX, 0, 0.94 + bob);
+                var kd = rotatedDown(0.43, hip);
+                var ky = kd[0];
+                var kz = 0.94 + bob + kd[1];
+                drawPart('shin', shin, sideX, ky, kz);
+                var ad = rotatedDown(0.42, shin);
+                drawPart('foot', shin * 0.3, sideX, ky + ad[0], kz + ad[1]);
+            }
+
+            // Orden pintor: lado lejano, mochila, torso, lado cercano.
+            drawLeg(-0.075, farHip, farKnee);
+            drawPart('arm', farArm, -0.175, 0.05, 1.42 + bob);
+            var hiking = locationMarkerStyle === 'hiking';
+            if (hiking) drawPart('pack', 0, 0, 0, bob);
+            drawPart('torso', 0, 0, 0, bob);
+            if (hiking) drawPart('cap', 0, 0, 0, bob);
+            drawLeg(0.075, nearHip, nearKnee);
+            drawPart('arm', nearArm, 0.175, 0.05, 1.42 + bob);
+        } catch (error) {
+            walker3d.failed = true;
+            apply3DMarkerVisibility();
+            console.warn('No se pudo dibujar el peatón 3D', error);
+        }
+    }
+
+    function ensureWalker3DLayer() {
+        if (!map || walker3d.failed || map.getLayer(WALKER_LAYER_ID)) return;
+        try {
+            map.addLayer({
+                id: WALKER_LAYER_ID,
+                type: 'custom',
+                renderingMode: '3d',
+                onAdd: function (mapInstance, gl) {
+                    initWalker3DGL(gl);
+                },
+                render: function (gl, matrix) {
+                    renderWalker3D(gl, matrix);
+                }
+            });
+        } catch (error) {
+            walker3d.failed = true;
+            console.warn('No se pudo añadir el peatón 3D', error);
+            apply3DMarkerVisibility();
+        }
     }
 
     function currentBearing() {
@@ -667,7 +1903,7 @@
                 map.jumpTo({
                     center: [lng, lat],
                     bearing: bearing,
-                    zoom: Math.max(map.getZoom(), NAV_ZOOM),
+                    zoom: Math.max(map.getZoom(), navigationZoom()),
                     pitch: is3D ? NAV_PITCH : PITCH_2D,
                     padding: {
                         top: NAV_PADDING_TOP,
@@ -743,7 +1979,7 @@
         if (navigationMode) {
             options = {
                 center: [lastLocation.longitude, lastLocation.latitude],
-                zoom: Math.max(map.getZoom(), NAV_ZOOM),
+                zoom: Math.max(map.getZoom(), navigationZoom()),
                 bearing: currentBearing(),
                 pitch: is3D ? NAV_PITCH : PITCH_2D,
                 duration: animate ? 700 : 0,
@@ -797,10 +2033,12 @@
 
         if (!map) return;
         ensureUserMarker();
+        syncWalker3DAnimation();
         if (navigationMode && routeGeometry && routeGeometry.length > 1) {
             // El avance se calcula una vez por fix, no en cada fotograma de las flechas.
             routeArrowNavProgress = nearestRouteProgress(lastLocation.longitude, lastLocation.latitude);
         }
+        updateTurnPulse();
         scheduleExtrasRefresh();
         if (follow && isReady) {
             applyUserMarkerStyle(smoothFollow.heading);
@@ -1209,6 +2447,9 @@
         ensureGlobeProjection();
         ensureWorldOverlay();
         refreshStyleState();
+        ensureCar3DLayer();
+        ensureWalker3DLayer();
+        apply3DMarkerVisibility();
         applyScaleControl();
         updateGlobeCentering();
         if (loadTimeoutId !== null) {
@@ -1218,6 +2459,11 @@
         if (lastLocation) {
             updateUserMarker();
             followCamera(false);
+        }
+        try {
+            document.body.classList.add('nv-map-ready');
+        } catch (error) {
+            console.warn('No se pudo mostrar el mapa', error);
         }
         callHost('onMapReady');
         notifyMapCenter();
@@ -1532,6 +2778,32 @@
 
     function clearRouteTurns() {
         clearDomMarkers(routeTurnMarkers);
+        routeTurnPulses = [];
+    }
+
+    // Pulso del próximo giro: solo se enciende cuando la maniobra está a
+    // menos de TURN_PULSE_METERS por delante del avance actual.
+    var TURN_PULSE_METERS = 60;
+
+    function updateTurnPulse() {
+        if (!routeTurnPulses.length) return;
+        var nearest = -1;
+        if (lastLocation && routeGeometry && routeGeometry.length > 1) {
+            var userProgress = nearestRouteProgress(lastLocation.longitude, lastLocation.latitude);
+            var bestAhead = TURN_PULSE_METERS + 1;
+            for (var i = 0; i < routeTurnPulses.length; i++) {
+                var ahead = routeTurnPulses[i].progress - userProgress;
+                if (ahead < -2 || ahead > TURN_PULSE_METERS) continue;
+                if (ahead < bestAhead) {
+                    bestAhead = ahead;
+                    nearest = i;
+                }
+            }
+        }
+        for (var j = 0; j < routeTurnPulses.length; j++) {
+            if (j === nearest) routeTurnPulses[j].element.classList.add('nv-turn-marker--imminent');
+            else routeTurnPulses[j].element.classList.remove('nv-turn-marker--imminent');
+        }
     }
 
     function routeTurnList(providedTurns) {
@@ -1606,7 +2878,12 @@
                 .setRotation(turn.bearing)
                 .addTo(map);
             routeTurnMarkers.push(marker);
+            routeTurnPulses.push({
+                element: element,
+                progress: nearestRouteProgress(turn.lon, turn.lat)
+            });
         }
+        updateTurnPulse();
     }
 
     function showDestination(destination) {
@@ -1726,7 +3003,7 @@
     }
 
     function startNavigation() {
-        navigationMode = true;
+        setNavigationModeState(true);
         follow = true;
         stopSmoothFollow();
         smoothFollow.lastFixAt = 0;
@@ -1746,6 +3023,7 @@
         if (lastLocation && routeGeometry && routeGeometry.length > 1) {
             routeArrowNavProgress = nearestRouteProgress(lastLocation.longitude, lastLocation.latitude);
         }
+        updateTurnPulse();
         ensureRouteLayers();
         updateRouteArrows();
         var center = lastLocation
@@ -1753,7 +3031,7 @@
             : map.getCenter();
         var options = {
             center: center,
-            zoom: NAV_ZOOM,
+            zoom: navigationZoom(),
             pitch: is3D ? NAV_PITCH : PITCH_2D,
             duration: 800,
             essential: true,
@@ -1771,7 +3049,7 @@
     }
 
     function stopNavigation() {
-        navigationMode = false;
+        setNavigationModeState(false);
         navigationBearing = null;
         follow = true;
         stopSmoothFollow();
@@ -1793,6 +3071,7 @@
         }
         applyTerrainState();
         routeArrowNavProgress = 0;
+        updateTurnPulse();
         applyBuildingHeightMode();
         var options = {
             center: lastLocation
@@ -2530,6 +3809,8 @@
             if (casing) return '#1c222b';
             return id.indexOf('hatching') !== -1 ? '#39424e' : '#434e5c';
         }
+        if (id === PROFILE_CYCLE_LAYER) return casing ? '#1c2b24' : '#58b98a';
+        if (id === PROFILE_PATH_LAYER) return casing ? '#2c2319' : '#c58f5a';
         if (id.indexOf('path') !== -1 || id.indexOf('pedestrian') !== -1) {
             return casing ? '#1b2129' : '#6d7a88';
         }
@@ -2710,14 +3991,19 @@
         applyTheme(computeNight(), true);
     }
 
+    function isTransitPoiLayer(layer) {
+        return String(layer.id || '').indexOf('poi_transit') === 0;
+    }
+
     function applyPoiVisibility() {
         if (!map || !isReady) return;
         var layers = (map.getStyle() && map.getStyle().layers) || [];
         for (var i = 0; i < layers.length; i++) {
             var layer = layers[i];
             if (layer['source-layer'] !== 'poi') continue;
+            var visible = showPoisEnabled && (!isTransitPoiLayer(layer) || profileShowsTransitStops());
             try {
-                map.setLayoutProperty(layer.id, 'visibility', showPoisEnabled ? 'visible' : 'none');
+                map.setLayoutProperty(layer.id, 'visibility', visible ? 'visible' : 'none');
             } catch (error) {
                 console.warn('No se pudo cambiar la visibilidad de POI', error);
             }
@@ -2735,18 +4021,28 @@
     }
 
     function buildPoiCategoryExpression() {
-        if (poiCategories === null) return null;
-        var activeKeys = Object.keys(poiCategories);
-        if (activeKeys.length === 0) return ['==', ['get', 'class'], '__nv_no_poi__'];
-        var activeClasses = [];
-        for (var i = 0; i < activeKeys.length; i++) {
-            activeClasses = activeClasses.concat(poiCategoryClasses[activeKeys[i]] || []);
+        var categoryFilter = null;
+        if (poiCategories !== null) {
+            var activeKeys = Object.keys(poiCategories);
+            if (activeKeys.length === 0) {
+                categoryFilter = ['==', ['get', 'class'], '__nv_no_poi__'];
+            } else {
+                var activeClasses = [];
+                for (var i = 0; i < activeKeys.length; i++) {
+                    activeClasses = activeClasses.concat(poiCategoryClasses[activeKeys[i]] || []);
+                }
+                categoryFilter = [
+                    'any',
+                    ['in', ['get', 'class'], ['literal', activeClasses]],
+                    ['!', ['in', ['get', 'class'], ['literal', allPoiClasses]]]
+                ];
+            }
         }
-        return [
-            'any',
-            ['in', ['get', 'class'], ['literal', activeClasses]],
-            ['!', ['in', ['get', 'class'], ['literal', allPoiClasses]]]
-        ];
+        // Fuera del perfil transporte se ocultan las paradas; dentro, las
+        // controla la categoría «transit» como al resto de POI.
+        if (profileShowsTransitStops()) return categoryFilter;
+        var noStopsFilter = ['!', ['in', ['get', 'class'], ['literal', TRANSIT_STOP_CLASSES]]];
+        return categoryFilter === null ? noStopsFilter : ['all', categoryFilter, noStopsFilter];
     }
 
     function applyPoiCategoryFilter() {
@@ -2947,6 +4243,137 @@
         renderRouteExtras();
     }
 
+    function normalizeVehicleProfile(profile) {
+        var key = String(profile || '').toLowerCase();
+        if (
+            key === 'motorcycle' ||
+            key === 'bicycle' ||
+            key === 'pedestrian' ||
+            key === 'hiking' ||
+            key === 'transit'
+        ) {
+            return key;
+        }
+        return 'car';
+    }
+
+    function profileShowsTransitStops() {
+        return activeVehicleProfile === 'transit';
+    }
+
+    function profileShowsFootPaths() {
+        return activeVehicleProfile === 'pedestrian' || activeVehicleProfile === 'hiking';
+    }
+
+    function profileShowsCycleways() {
+        return activeVehicleProfile === 'bicycle';
+    }
+
+    function profileShowsCrossings() {
+        return activeVehicleProfile === 'pedestrian' || activeVehicleProfile === 'hiking';
+    }
+
+    function ensureProfileLayers() {
+        if (!map || !isReady || !map.getSource('openmaptiles')) return;
+        var beforeId = findFirstSymbolLayerId();
+        if (!map.getLayer(PROFILE_CYCLE_LAYER)) {
+            try {
+                map.addLayer(
+                    {
+                        id: PROFILE_CYCLE_LAYER,
+                        type: 'line',
+                        source: 'openmaptiles',
+                        'source-layer': 'transportation',
+                        minzoom: 12,
+                        filter: [
+                            'all',
+                            ['match', ['geometry-type'], ['LineString', 'MultiLineString'], true, false],
+                            ['match', ['get', 'class'], ['path'], true, false],
+                            [
+                                'any',
+                                ['==', ['get', 'subclass'], 'cycleway'],
+                                ['==', ['get', 'bicycle'], 'designated']
+                            ]
+                        ],
+                        layout: { 'line-cap': 'round', 'line-join': 'round' },
+                        paint: {
+                            'line-color': '#1F9D6B',
+                            'line-width': ['interpolate', ['exponential', 1.4], ['zoom'], 12, 1.4, 15, 2.6, 18, 5],
+                            'line-opacity': 0.95
+                        }
+                    },
+                    beforeId || undefined
+                );
+            } catch (error) {
+                console.warn('No se pudo añadir la capa de carriles bici', error);
+            }
+        }
+        if (!map.getLayer(PROFILE_PATH_LAYER)) {
+            try {
+                map.addLayer(
+                    {
+                        id: PROFILE_PATH_LAYER,
+                        type: 'line',
+                        source: 'openmaptiles',
+                        'source-layer': 'transportation',
+                        minzoom: 12,
+                        filter: [
+                            'all',
+                            ['match', ['geometry-type'], ['LineString', 'MultiLineString'], true, false],
+                            ['match', ['get', 'class'], ['path', 'pedestrian'], true, false],
+                            ['match', ['get', 'subclass'], ['cycleway'], false, true]
+                        ],
+                        layout: { 'line-cap': 'round', 'line-join': 'round' },
+                        paint: {
+                            'line-color': '#B45309',
+                            'line-width': ['interpolate', ['exponential', 1.4], ['zoom'], 12, 1.2, 15, 2.2, 18, 4.2],
+                            'line-opacity': 0.95,
+                            'line-dasharray': [1.6, 1.1]
+                        }
+                    },
+                    beforeId || undefined
+                );
+            } catch (error) {
+                console.warn('No se pudo añadir la capa de senderos', error);
+            }
+        }
+    }
+
+    function applyProfileLayerVisibility() {
+        if (!map || !isReady) return;
+        var layers = [
+            [PROFILE_CYCLE_LAYER, profileShowsCycleways()],
+            [PROFILE_PATH_LAYER, profileShowsFootPaths()]
+        ];
+        for (var i = 0; i < layers.length; i++) {
+            var id = layers[i][0];
+            if (!map.getLayer(id)) continue;
+            try {
+                map.setLayoutProperty(id, 'visibility', layers[i][1] ? 'visible' : 'none');
+            } catch (error) {
+                console.warn('No se pudo ajustar la capa ' + id, error);
+            }
+        }
+    }
+
+    function applyProfileMode() {
+        if (!map || !isReady) return;
+        ensureProfileLayers();
+        applyProfileLayerVisibility();
+        applyPoiVisibility();
+        applyPoiCategoryFilter();
+        applyNavigationRoadWidths();
+        if (activeVehicleProfile === 'hiking' && is3D && reliefEnabled && !navigationMode) {
+            applyTerrainState();
+        }
+        renderRouteExtras();
+    }
+
+    function setVehicleProfile(profile) {
+        activeVehicleProfile = normalizeVehicleProfile(profile);
+        applyProfileMode();
+    }
+
     function clearDomMarkers(list) {
         for (var i = 0; i < list.length; i++) {
             try {
@@ -3107,6 +4534,7 @@
         clearDomMarkers(radarMarkers);
         clearDomMarkers(speedLimitMarkers);
         clearDomMarkers(signalMarkers);
+        clearDomMarkers(crossingMarkers);
         var center = map.getCenter();
         var zoomedIn = map.getZoom() >= EXTRAS_MIN_ZOOM;
         extrasFilterAnchor = { lat: center.lat, lng: center.lng, zoomed: zoomedIn };
@@ -3187,6 +4615,37 @@
                 speedLimitMarkers.push(limitMarker);
             }
         }
+        if (profileShowsCrossings() && zoomedIn) {
+            var crossings = filterExtrasNearby(
+                mergedExtras('crossings'),
+                center.lat,
+                center.lng,
+                PROFILE_CROSSING_RADIUS,
+                PROFILE_CROSSING_MAX,
+                function () { return PROFILE_CROSSING_SPACING; },
+                null
+            );
+            for (var c = 0; c < crossings.length; c++) {
+                var crossing = crossings[c];
+                var crossingElement = document.createElement('div');
+                crossingElement.className = 'nv-crossing-marker';
+                crossingElement.setAttribute('aria-label', 'Paso de cebra');
+                crossingElement.innerHTML =
+                    '<svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">' +
+                    '<rect x="1" y="4" width="18" height="12" rx="2.5" fill="#2b2f36"/>' +
+                    '<rect x="4" y="5.5" width="2.4" height="9" fill="#ffffff"/>' +
+                    '<rect x="8.8" y="5.5" width="2.4" height="9" fill="#ffffff"/>' +
+                    '<rect x="13.6" y="5.5" width="2.4" height="9" fill="#ffffff"/>' +
+                    '</svg>';
+                var crossingMarker = new maplibregl.Marker({
+                    element: crossingElement,
+                    anchor: 'center'
+                })
+                    .setLngLat([crossing.lon, crossing.lat])
+                    .addTo(map);
+                crossingMarkers.push(crossingMarker);
+            }
+        }
     }
 
     function setRadarMarkersVisible(enabled) {
@@ -3212,7 +4671,8 @@
         mapExtras = {
             cameras: Array.isArray(extras.cameras) ? extras.cameras.slice(0, 200) : [],
             speedLimits: Array.isArray(extras.speedLimits) ? extras.speedLimits.slice(0, 120) : [],
-            signals: Array.isArray(extras.signals) ? extras.signals.slice(0, 400) : []
+            signals: Array.isArray(extras.signals) ? extras.signals.slice(0, 400) : [],
+            crossings: Array.isArray(extras.crossings) ? extras.crossings.slice(0, 200) : []
         };
         renderRouteExtras();
     }
@@ -3238,6 +4698,28 @@
             map.setPaintProperty(layerId, prop, value);
         } catch (error) {
             console.warn('No se pudo aplicar ' + prop + ' a ' + layerId, error);
+        }
+    }
+
+    function applyNavigationRoadWidths() {
+        if (!map || !isReady) return;
+        var widen = navigationMode && activeVehicleProfile === 'car';
+        var layers = (map.getStyle() && map.getStyle().layers) || [];
+        for (var i = 0; i < layers.length; i++) {
+            var layer = layers[i];
+            if (layer.type !== 'line' || !layer.paint) continue;
+            if (!NAV_ROAD_LAYER_RE.test(layer.id)) continue;
+            if (!Object.prototype.hasOwnProperty.call(layer.paint, 'line-width')) continue;
+            if (!Object.prototype.hasOwnProperty.call(originalRoadWidths, layer.id)) {
+                originalRoadWidths[layer.id] = JSON.parse(JSON.stringify(layer.paint['line-width']));
+            }
+            var original = originalRoadWidths[layer.id];
+            var nextWidth = widen ? ['*', original, NAV_ROAD_WIDTH_FACTOR] : original;
+            try {
+                map.setPaintProperty(layer.id, 'line-width', nextWidth);
+            } catch (error) {
+                console.warn('No se pudo ajustar el ancho de ' + layer.id, error);
+            }
         }
     }
 
@@ -3338,8 +4820,11 @@
         if (!map || !isReady) return;
         originalPaint = {};
         originalPoiFilters = {};
+        originalRoadWidths = {};
         ensureHouseNumberLayer();
         ensurePeakLayer();
+        ensureProfileLayers();
+        applyProfileLayerVisibility();
         applyPoiVisibility();
         applyPoiCategoryFilter();
         applyHouseNumberVisibility();
@@ -3358,6 +4843,7 @@
             }
         }
         applyRealisticMapStyle();
+        applyNavigationRoadWidths();
         applyTheme(computeNight(), true);
     }
 
@@ -3367,6 +4853,7 @@
         setBuildings: setBuildings,
         setRelief: setRelief,
         setTopoMap: setTopoMap,
+        setVehicleProfile: setVehicleProfile,
         setTheme: setTheme,
         setLocationMarker: setLocationMarker,
         setPois: setPois,
@@ -3416,7 +4903,7 @@
     try {
         map = new maplibregl.Map({
             container: 'map',
-            style: offlineMode ? OFFLINE_STYLE_URL : STYLE_URL,
+            style: offlineMode ? OFFLINE_STYLE_URL : topoStyleActive ? TOPO_STYLE : STYLE_URL,
             center: DEFAULT_CENTER,
             zoom: DEFAULT_ZOOM,
             pitch: PITCH_3D,
@@ -3454,8 +4941,16 @@
                 ensureGlobeProjection();
                 ensureWorldOverlay();
                 refreshStyleState();
+                ensureCar3DLayer();
+                ensureWalker3DLayer();
+                apply3DMarkerVisibility();
                 updateGlobeCentering();
                 if (lastLocation) updateUserMarker();
+                try {
+                    document.body.classList.add('nv-map-ready');
+                } catch (error) {
+                    console.warn('No se pudo mostrar el mapa', error);
+                }
                 callHost('onMapReady');
                 notifyMapCenter();
                 notifyBearing();
@@ -3470,6 +4965,9 @@
             console.warn('No se pudo reactivar el relieve Copernicus', error);
         }
         restoreAfterStyleLoad();
+        ensureCar3DLayer();
+        ensureWalker3DLayer();
+        apply3DMarkerVisibility();
         updateGlobeCentering();
         scheduleElevationSync(ELEVATION_SYNC_ATTEMPTS);
     });

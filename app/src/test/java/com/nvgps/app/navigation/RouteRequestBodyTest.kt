@@ -37,6 +37,28 @@ class RouteRequestBodyTest {
     }
 
     @Test
+    fun transitUsesMultimodalCostingWithoutAvoidOptions() {
+        val body = buildRouteRequestBody(
+            47.0, 15.4, 47.05, 15.45,
+            RouteOptions(
+                avoidTolls = true,
+                avoidHighways = true,
+                avoidFerries = true,
+                avoidUnpaved = true,
+                avoidTunnels = true,
+                profile = VehicleProfile.TRANSIT,
+            ),
+        )
+        assertTrue(body.contains("\"costing\":\"multimodal\""))
+        assertFalse(body.contains("\"use_tolls\""))
+        assertFalse(body.contains("\"use_highways\""))
+        assertFalse(body.contains("\"use_ferry\""))
+        assertFalse(body.contains("\"use_tracks\""))
+        assertFalse(body.contains("\"tunnel_penalty\""))
+        assertFalse(body.contains("\"max_hiking_difficulty\""))
+    }
+
+    @Test
     fun alternatesAreRequestedOnlyWhenEnabled() {
         val withAlternates = buildRouteRequestBody(
             19.4326, -99.1332, 19.0414, -98.2063,
