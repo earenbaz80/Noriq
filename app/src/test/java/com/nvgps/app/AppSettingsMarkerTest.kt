@@ -21,11 +21,9 @@ class AppSettingsMarkerTest {
     }
 
     @Test
-    fun resolveMarkerStyleUsesNavigationProfileWhenAuto() {
+    fun resolveMarkerStyleUsesProfileWhenAuto() {
         assertEquals(AppSettings.MARKER_CAR, AppSettings.resolveMarkerStyle("auto", "car"))
-        assertEquals(AppSettings.MARKER_CAR, AppSettings.resolveMarkerStyle("car", "car"))
         assertEquals(AppSettings.MARKER_MOTORCYCLE, AppSettings.resolveMarkerStyle("auto", "motorcycle"))
-        assertEquals(AppSettings.MARKER_CAR, AppSettings.resolveMarkerStyle("car", "motorcycle"))
         assertEquals(AppSettings.MARKER_BICYCLE, AppSettings.resolveMarkerStyle("auto", "bicycle"))
         assertEquals(AppSettings.MARKER_PERSON, AppSettings.resolveMarkerStyle("auto", "pedestrian"))
         assertEquals(AppSettings.MARKER_HIKING, AppSettings.resolveMarkerStyle("auto", "hiking"))
@@ -36,6 +34,8 @@ class AppSettingsMarkerTest {
     @Test
     fun resolveMarkerStyleKeepsFixedMarkerRegardlessOfProfile() {
         assertEquals(AppSettings.MARKER_ARROW, AppSettings.resolveMarkerStyle("arrow", "pedestrian"))
+        assertEquals(AppSettings.MARKER_CAR, AppSettings.resolveMarkerStyle("car", "motorcycle"))
+        assertEquals(AppSettings.MARKER_CAR, AppSettings.resolveMarkerStyle("car", "pedestrian"))
         assertEquals(AppSettings.MARKER_MOTORCYCLE, AppSettings.resolveMarkerStyle("motorcycle", "pedestrian"))
         assertEquals(AppSettings.MARKER_BICYCLE, AppSettings.resolveMarkerStyle("bicycle", "car"))
         assertEquals(AppSettings.MARKER_SCOOTER, AppSettings.resolveMarkerStyle("scooter", "bicycle"))

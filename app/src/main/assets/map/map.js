@@ -2961,11 +2961,12 @@
     function mergedExtras(key, max) {
         var seen = {};
         var out = [];
+        var limit = max || Infinity;
         var lists = [routeExtras[key], mapExtras[key]];
-        for (var li = 0; li < lists.length && out.length < max; li++) {
+        for (var li = 0; li < lists.length && out.length < limit; li++) {
             var list = lists[li];
             if (!Array.isArray(list)) continue;
-            for (var i = 0; i < list.length && out.length < max; i++) {
+            for (var i = 0; i < list.length && out.length < limit; i++) {
                 var item = list[i];
                 if (!item || !isValidCoordinate(item.lat) || !isValidCoordinate(item.lon)) {
                     continue;
@@ -3130,7 +3131,7 @@
         var visibleSignals = [];
         if (showTrafficSignalsEnabled && zoomedIn) {
             var signals = filterExtrasNearby(
-                mergedExtras('signals', 400),
+                mergedExtras('signals'),
                 center.lat,
                 center.lng,
                 navigationMode ? EXTRAS_SIGNAL_RADIUS_NAV : EXTRAS_SIGNAL_RADIUS_BROWSE,
@@ -3159,7 +3160,7 @@
         }
         if (showSpeedLimitsOnMapEnabled && zoomedIn) {
             var speedLimits = filterExtrasNearby(
-                mergedExtras('speedLimits', 240),
+                mergedExtras('speedLimits'),
                 center.lat,
                 center.lng,
                 navigationMode ? EXTRAS_LIMIT_RADIUS_NAV : EXTRAS_LIMIT_RADIUS_BROWSE,
@@ -3210,7 +3211,7 @@
         extras = extras || {};
         mapExtras = {
             cameras: Array.isArray(extras.cameras) ? extras.cameras.slice(0, 200) : [],
-            speedLimits: Array.isArray(extras.speedLimits) ? extras.speedLimits.slice(0, 240) : [],
+            speedLimits: Array.isArray(extras.speedLimits) ? extras.speedLimits.slice(0, 120) : [],
             signals: Array.isArray(extras.signals) ? extras.signals.slice(0, 400) : []
         };
         renderRouteExtras();

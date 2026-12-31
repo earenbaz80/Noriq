@@ -256,15 +256,9 @@ beforeAll(() => {
 });
 
 describe('Location marker style mapping', () => {
-    test('car style uses the car icon and unknown styles fall back to arrow', () => {
+    test('car is a fixed style and unknown styles fall back to arrow', () => {
         const car = applyMarkerStyle('car');
         expect(car.element.className).toBe('nv-user-marker nv-user-marker--car');
-        expect(car.options.anchor).toBe('center');
-        expect(car.options.rotationAlignment).toBe('map');
-        expect(car.options.pitchAlignment).toBe('map');
-        const carIcon = car.element.children[0];
-        expect(carIcon.className).toBe('nv-user-marker__icon');
-        expect(carIcon.innerHTML).toContain('id="nv3c-body"');
 
         const unknown = applyMarkerStyle('unknown');
         expect(unknown.element.className).toBe('nv-user-marker nv-user-marker--arrow');

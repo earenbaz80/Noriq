@@ -3495,6 +3495,7 @@ private fun ErrorOverlay(onRetry: () -> Unit) {
     }
 }
 
+// Lint no resuelve los métodos @JavascriptInterface de MapJsHost y avisa por error.
 @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
 @Composable
 private fun MapWebView(
