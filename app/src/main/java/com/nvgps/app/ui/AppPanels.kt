@@ -680,6 +680,8 @@ fun SettingsPanel(
     onBuildings3DChange: (Boolean) -> Unit,
     reliefEnabled: Boolean,
     onReliefChange: (Boolean) -> Unit,
+    topoMap: Boolean,
+    onTopoMapChange: (Boolean) -> Unit,
     mapTheme: String,
     onMapThemeChange: (String) -> Unit,
     mapOrientation: String,
@@ -942,6 +944,12 @@ fun SettingsPanel(
                     body = stringResource(R.string.settings_relief_body),
                     checked = reliefEnabled,
                     onCheckedChange = onReliefChange,
+                ),
+                SwitchOption(
+                    title = stringResource(R.string.settings_topo_title),
+                    body = stringResource(R.string.settings_topo_body),
+                    checked = topoMap,
+                    onCheckedChange = onTopoMapChange,
                 ),
             )
             SettingSwitchGrid(
@@ -1246,6 +1254,20 @@ private fun AttributionLinks() {
             AttributionLink(
                 label = stringResource(R.string.attribution_mapterhorn),
                 onClick = { openLink("https://mapterhorn.com/attribution") },
+                color = linkColor,
+                fontSize = linkStyleSize,
+            )
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = stringResource(R.string.attribution_topographic),
+                color = linkColor,
+                fontSize = linkStyleSize,
+            )
+            Spacer(Modifier.width(3.dp))
+            AttributionLink(
+                label = "OpenTopoMap",
+                onClick = { openLink("https://opentopomap.org/") },
                 color = linkColor,
                 fontSize = linkStyleSize,
             )

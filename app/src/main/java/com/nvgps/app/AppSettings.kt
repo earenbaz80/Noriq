@@ -47,6 +47,12 @@ class AppSettings(context: Context) {
             prefs.edit().putBoolean(KEY_RELIEF, value).apply()
         }
 
+    var topoMap: Boolean
+        get() = prefs.getBoolean(KEY_TOPO_MAP, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_TOPO_MAP, value).apply()
+        }
+
     var radarWarnings: Boolean
         get() = prefs.getBoolean(KEY_RADAR, true)
         set(value) {
@@ -336,6 +342,7 @@ class AppSettings(context: Context) {
         private const val KEY_KEEP_SCREEN_ON = "keep_screen_on"
         private const val KEY_BUILDINGS = "buildings_3d"
         private const val KEY_RELIEF = "relief_3d"
+        private const val KEY_TOPO_MAP = "topo_map"
         private const val KEY_RADAR = "radar_warnings"
         private const val KEY_LANE = "lane_warnings"
         private const val KEY_AUTO_REROUTE = "auto_reroute"

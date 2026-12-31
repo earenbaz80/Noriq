@@ -229,6 +229,8 @@ fun NvGpsApp(
     var keepScreenOn by remember { mutableStateOf(settingsStore.keepScreenOn) }
     var buildings3D by remember { mutableStateOf(settingsStore.buildings3D) }
     var reliefEnabled by remember { mutableStateOf(settingsStore.reliefEnabled) }
+    var topoMap by remember { mutableStateOf(settingsStore.topoMap) }
+    var topoAutoEnabled by remember { mutableStateOf(false) }
     var radarWarnings by remember { mutableStateOf(settingsStore.radarWarnings) }
     var routeBarEnabled by remember { mutableStateOf(settingsStore.routeBarEnabled) }
     var laneWarnings by remember { mutableStateOf(settingsStore.laneWarnings) }
@@ -1990,6 +1992,15 @@ fun NvGpsApp(
         }
     }
 
+    LaunchedEffect(topoMap, mapReady, webView) {
+        if (mapReady && mapError == null) {
+            webView?.evaluateJavascript(
+                "window.NvGps && window.NvGps.setTopoMap($topoMap);",
+                null,
+            )
+        }
+    }
+
     LaunchedEffect(mapTheme, mapReady, webView) {
         if (mapReady && mapError == null) {
             webView?.evaluateJavascript(
@@ -2604,6 +2615,12 @@ fun NvGpsApp(
                     onReliefChange = { enabled ->
                         reliefEnabled = enabled
                         settingsStore.reliefEnabled = enabled
+                    },
+                    topoMap = topoMap,
+                    onTopoMapChange = { enabled ->
+                        topoMap = enabled
+                        settingsStore.topoMap = enabled
+                        topoAutoEnabled = false
                     },
                     mapTheme = mapTheme,
                     onMapThemeChange = { mode ->
