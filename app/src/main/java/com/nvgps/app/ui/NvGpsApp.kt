@@ -17,6 +17,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
+import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.webkit.ConsoleMessage
@@ -3454,6 +3455,7 @@ private fun MapWebView(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                 )
                 setBackgroundColor(android.graphics.Color.rgb(228, 228, 227))
+                setLayerType(View.LAYER_TYPE_HARDWARE, null)
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
                 settings.allowFileAccess = false
