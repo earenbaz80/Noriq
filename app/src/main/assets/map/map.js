@@ -4701,6 +4701,29 @@
         }
     }
 
+    // Multiplica los valores de ancho sin envolver una expresión con zoom:
+    // MapLibre solo acepta ['zoom'] como entrada de un 'interpolate' o 'step' de nivel superior.
+    function scaleLineWidth(value, factor) {
+        if (typeof value === 'number') return value * factor;
+        if (!Array.isArray(value) || value.length === 0) return value;
+        var operator = value[0];
+        var scaled = value.slice();
+        if (operator === 'interpolate' || operator === 'interpolate-hcl' || operator === 'interpolate-lab') {
+            for (var i = 4; i < scaled.length; i += 2) {
+                scaled[i] = scaleLineWidth(scaled[i], factor);
+            }
+            return scaled;
+        }
+        if (operator === 'step') {
+            scaled[2] = scaleLineWidth(scaled[2], factor);
+            for (var j = 4; j < scaled.length; j += 2) {
+                scaled[j] = scaleLineWidth(scaled[j], factor);
+            }
+            return scaled;
+        }
+        return value;
+    }
+
     function applyNavigationRoadWidths() {
         if (!map || !isReady) return;
         var widen = navigationMode && activeVehicleProfile === 'car';
@@ -4714,7 +4737,7 @@
                 originalRoadWidths[layer.id] = JSON.parse(JSON.stringify(layer.paint['line-width']));
             }
             var original = originalRoadWidths[layer.id];
-            var nextWidth = widen ? ['*', original, NAV_ROAD_WIDTH_FACTOR] : original;
+            var nextWidth = widen ? scaleLineWidth(original, NAV_ROAD_WIDTH_FACTOR) : original;
             try {
                 map.setPaintProperty(layer.id, 'line-width', nextWidth);
             } catch (error) {

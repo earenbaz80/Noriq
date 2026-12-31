@@ -21,6 +21,15 @@ const ORIGINAL_LAYERS = [
         paint: { 'line-color': '#fff', 'line-width': 2 },
     },
     {
+        id: 'road_secondary_tertiary',
+        type: 'line',
+        'source-layer': 'transportation',
+        paint: {
+            'line-color': '#fff',
+            'line-width': ['interpolate', ['linear'], ['zoom'], 12, 1, 18, 4],
+        },
+    },
+    {
         id: 'building',
         type: 'fill',
         'source-layer': 'building',
@@ -459,12 +468,19 @@ describe('POI category filter with day and night themes', () => {
         const map = MockMap.instance;
         window.NvGps.setVehicleProfile('car');
         expect(map.getPaintProperty('road_minor', 'line-width')).toBe(2);
+        const zoomWidth = ['interpolate', ['linear'], ['zoom'], 12, 1, 18, 4];
+        expect(map.getPaintProperty('road_secondary_tertiary', 'line-width')).toEqual(zoomWidth);
 
         window.NvGps.startNavigation();
-        expect(map.getPaintProperty('road_minor', 'line-width')).toEqual(['*', 2, 1.8]);
+        expect(map.getPaintProperty('road_minor', 'line-width')).toBe(3.6);
+        // Una expresión con zoom sigue siendo un 'interpolate' de nivel superior.
+        expect(map.getPaintProperty('road_secondary_tertiary', 'line-width')).toEqual([
+            'interpolate', ['linear'], ['zoom'], 12, 1.8, 18, 7.2,
+        ]);
 
         window.NvGps.stopNavigation();
         expect(map.getPaintProperty('road_minor', 'line-width')).toBe(2);
+        expect(map.getPaintProperty('road_secondary_tertiary', 'line-width')).toEqual(zoomWidth);
     });
 
     test('road widening stays off for other profiles even while navigating', () => {
@@ -473,8 +489,10 @@ describe('POI category filter with day and night themes', () => {
         for (const profile of ['motorcycle', 'bicycle', 'pedestrian', 'hiking', 'transit']) {
             window.NvGps.setVehicleProfile(profile);
             expect(map.getPaintProperty('road_minor', 'line-width')).toBe(2);
+            expect(map.getPaintProperty('road_secondary_tertiary', 'line-width')[4]).toBe(1);
             window.NvGps.startNavigation();
             expect(map.getPaintProperty('road_minor', 'line-width')).toBe(2);
+            expect(map.getPaintProperty('road_secondary_tertiary', 'line-width')[4]).toBe(1);
             window.NvGps.stopNavigation();
             expect(map.getPaintProperty('road_minor', 'line-width')).toBe(2);
         }
@@ -484,13 +502,13 @@ describe('POI category filter with day and night themes', () => {
         const map = MockMap.instance;
         window.NvGps.setVehicleProfile('car');
         window.NvGps.startNavigation();
-        expect(map.getPaintProperty('road_minor', 'line-width')).toEqual(['*', 2, 1.8]);
+        expect(map.getPaintProperty('road_minor', 'line-width')).toBe(3.6);
 
         window.NvGps.setVehicleProfile('bicycle');
         expect(map.getPaintProperty('road_minor', 'line-width')).toBe(2);
 
         window.NvGps.setVehicleProfile('car');
-        expect(map.getPaintProperty('road_minor', 'line-width')).toEqual(['*', 2, 1.8]);
+        expect(map.getPaintProperty('road_minor', 'line-width')).toBe(3.6);
 
         window.NvGps.stopNavigation();
         expect(map.getPaintProperty('road_minor', 'line-width')).toBe(2);
