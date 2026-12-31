@@ -655,6 +655,7 @@ private fun MarkerOptionGroup(
         options = listOf(
             AppSettings.MARKER_AUTO to stringResource(R.string.marker_auto),
             AppSettings.MARKER_ARROW to stringResource(R.string.marker_arrow),
+            AppSettings.MARKER_CAR to stringResource(R.string.marker_car),
             AppSettings.MARKER_MOTORCYCLE to stringResource(R.string.marker_motorcycle),
             AppSettings.MARKER_BICYCLE to stringResource(R.string.marker_bicycle),
             AppSettings.MARKER_SCOOTER to stringResource(R.string.marker_scooter),

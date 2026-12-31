@@ -293,6 +293,7 @@ class AppSettings(context: Context) {
         const val THEME_NIGHT = "night"
         const val MARKER_AUTO = "auto"
         const val MARKER_ARROW = "arrow"
+        const val MARKER_CAR = "car"
         const val MARKER_MOTORCYCLE = "motorcycle"
         const val MARKER_BICYCLE = "bicycle"
         const val MARKER_SCOOTER = "scooter"
@@ -325,6 +326,7 @@ class AppSettings(context: Context) {
         const val OVERSPEED_MARGIN_15 = "15"
         private val MARKER_STYLES = setOf(
             MARKER_ARROW,
+            MARKER_CAR,
             MARKER_MOTORCYCLE,
             MARKER_BICYCLE,
             MARKER_SCOOTER,
@@ -399,7 +401,7 @@ class AppSettings(context: Context) {
             val marker = normalizeMarker(mode)
             if (marker != MARKER_AUTO) return marker
             return when (VehicleProfile.fromKey(profileKey)) {
-                VehicleProfile.CAR -> MARKER_ARROW
+                VehicleProfile.CAR -> MARKER_CAR
                 VehicleProfile.MOTORCYCLE -> MARKER_MOTORCYCLE
                 VehicleProfile.BICYCLE -> MARKER_BICYCLE
                 VehicleProfile.PEDESTRIAN -> MARKER_PERSON
