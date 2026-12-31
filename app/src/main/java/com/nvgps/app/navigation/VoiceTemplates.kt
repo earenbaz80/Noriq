@@ -12,6 +12,7 @@ enum class VoicePhase {
     IMMEDIATE,
     LANE,
     RADAR,
+    DANGER_ZONE,
     AVERAGE_SPEED_ZONE,
     SPEED_LIMIT,
     ARRIVED,
@@ -74,6 +75,8 @@ data class VoiceTemplates(
             SpeedCameraType.MOBILE -> "Radar móvil"
             SpeedCameraType.RED_LIGHT -> "Cámara de semáforo"
             SpeedCameraType.AVERAGE_SPEED -> "Radar de velocidad media"
+            SpeedCameraType.FIXED_RED_LIGHT -> "Cámara fija y semáforo"
+            SpeedCameraType.RESTRICTED -> "Cámara de restricción"
             null -> "Radar"
         }
         val base = "$label a ${distancePhrase(distanceMeters)}."
@@ -85,6 +88,13 @@ data class VoiceTemplates(
         }
         return "$base Límite $limit."
     }
+
+    fun dangerZone(distanceMeters: Double): String =
+        "Zona de peligro a ${distancePhrase(distanceMeters)}."
+
+    fun dangerZoneEntry(): String = "Entras en una zona de peligro."
+
+    fun dangerZoneExit(): String = "Sales de la zona de peligro."
 
     fun averageSpeedZoneEntry(speedLimitKmh: Int?): String {
         val base = "Entras en un tramo de velocidad media."

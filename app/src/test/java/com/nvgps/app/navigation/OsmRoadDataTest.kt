@@ -368,6 +368,8 @@ class OsmRoadDataTest {
         assertTrue(query.contains("way[\"enforcement\"=\"average_speed\"](40.0,-3.8,40.1,-3.6)"))
         assertTrue(query.contains("rel[\"type\"=\"enforcement\"][\"enforcement\"~"))
         assertTrue(query.contains("red light"))
+        assertTrue(query.contains("bus_lane"))
+        assertTrue(query.contains("restricted_area"))
         assertTrue(query.contains("out body geom;"))
     }
 
@@ -494,9 +496,30 @@ class OsmRoadDataTest {
             ),
         )
         assertEquals(
-            SpeedCameraType.RED_LIGHT,
+            SpeedCameraType.FIXED_RED_LIGHT,
             OsmRoadData.parseCameraType(mapOf("enforcement" to "traffic_signals;maxspeed")),
         )
+        assertEquals(
+            SpeedCameraType.FIXED_RED_LIGHT,
+            OsmRoadData.parseCameraType(
+                mapOf("highway" to "speed_camera", "enforcement" to "red_light"),
+            ),
+        )
+        assertEquals(
+            SpeedCameraType.FIXED_RED_LIGHT,
+            OsmRoadData.parseCameraType(
+                mapOf("highway" to "traffic_signals", "enforcement" to "red_light", "speed_camera" to "yes"),
+            ),
+        )
+        assertEquals(
+            SpeedCameraType.RESTRICTED,
+            OsmRoadData.parseCameraType(mapOf("enforcement" to "access")),
+        )
+        assertEquals(
+            SpeedCameraType.RESTRICTED,
+            OsmRoadData.parseCameraType(mapOf("enforcement" to "bus_lane")),
+        )
+        assertNull(OsmRoadData.parseCameraType(mapOf("enforcement" to "toll")))
         assertEquals(
             SpeedCameraType.AVERAGE_SPEED,
             OsmRoadData.parseCameraType(mapOf("speed_camera" to "SPECS")),

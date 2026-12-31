@@ -54,6 +54,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -61,8 +62,10 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -104,6 +107,7 @@ import com.nvgps.app.dashcam.DashcamRecorder
 import com.nvgps.app.location.LocationTracker
 import com.nvgps.app.location.UserLocation
 import com.nvgps.app.navigation.CountryRules
+import com.nvgps.app.navigation.RadarAlertMode
 import com.nvgps.app.navigation.CruiseGuidance
 import com.nvgps.app.navigation.CruiseService
 import com.nvgps.app.navigation.CruiseSession
@@ -114,12 +118,14 @@ import com.nvgps.app.navigation.NavigationApi
 import com.nvgps.app.navigation.NavigationGuidance
 import com.nvgps.app.navigation.OfflineOsmProvider
 import com.nvgps.app.navigation.OsmLimitsState
+import com.nvgps.app.navigation.OsmNotesApi
 import com.nvgps.app.navigation.OsmRoadData
 import com.nvgps.app.navigation.OsmRoadRepository
 import com.nvgps.app.navigation.OsmRoadResponse
 import com.nvgps.app.navigation.OsmWay
 import com.nvgps.app.navigation.SpeedCamera
 import com.nvgps.app.navigation.TrafficSignal
+import com.nvgps.app.navigation.buildRouteBarEvents
 import com.nvgps.app.navigation.NavigationSession
 import com.nvgps.app.navigation.PlaceResult
 import com.nvgps.app.navigation.RouteOptions
@@ -223,6 +229,7 @@ fun NvGpsApp(
     var buildings3D by remember { mutableStateOf(settingsStore.buildings3D) }
     var reliefEnabled by remember { mutableStateOf(settingsStore.reliefEnabled) }
     var radarWarnings by remember { mutableStateOf(settingsStore.radarWarnings) }
+    var routeBarEnabled by remember { mutableStateOf(settingsStore.routeBarEnabled) }
     var laneWarnings by remember { mutableStateOf(settingsStore.laneWarnings) }
     var autoReroute by remember { mutableStateOf(settingsStore.autoReroute) }
     var avoidTolls by remember { mutableStateOf(settingsStore.avoidTolls) }
@@ -330,6 +337,10 @@ fun NvGpsApp(
     var cruiseAnchor by remember { mutableStateOf<LatLng?>(null) }
     var cruiseCountry by remember { mutableStateOf<CountryRules?>(null) }
     var cruiseCountryAnchor by remember { mutableStateOf<LatLng?>(null) }
+    var navCountryAnchor by remember { mutableStateOf<LatLng?>(null) }
+    var speedLimitReport by remember { mutableStateOf<SpeedLimitReport?>(null) }
+    var speedLimitReportText by remember { mutableStateOf("") }
+    var speedLimitReportSending by remember { mutableStateOf(false) }
 
     val isNavigating = navigationSession != null
     val activeProfile = VehicleProfile.fromKey(vehicleProfile)
@@ -345,6 +356,14 @@ fun NvGpsApp(
         downloadState is OfflineDownloadUiState.Failed
     val panelOverlayActive = offlineOverlayActive || favoritesOpen || settingsOpen
     val destinationName = destination?.name.orEmpty()
+
+    fun openSpeedLimitReport(latitude: Double, longitude: Double, limitKmh: Int) {
+        speedLimitReport = SpeedLimitReport(latitude, longitude, limitKmh)
+        speedLimitReportText = context.getString(
+            R.string.report_limit_default_text,
+            formatSpeedLimit(limitKmh, useMetric),
+        )
+    }
     val mapFeatureAnchor = mapCenter ?: userLocation?.let { LatLng(it.latitude, it.longitude) }
         ?: LatLng(40.4168, -3.7038)
     val mapFeatureLatCell = (mapFeatureAnchor.latitude * 100.0).roundToInt()
@@ -679,14 +698,18 @@ fun NvGpsApp(
             route = enrichedRoute
             updateVariantRoute(selectedVariantIndex, enrichedRoute)
             navigationSession?.let { session ->
-                val update = session.applyEnrichedRoute(enrichedRoute) ?: return@let
-                val effectiveRadarWarnings = radarWarnings && profile.motorized &&
-                    (countryRules?.radarAlertsAllowed ?: true)
+                val navRadarMode = when {
+                    !radarWarnings || !profile.motorized -> RadarAlertMode.OFF
+                    else -> countryRules?.radarAlertMode ?: RadarAlertMode.FULL
+                }
+                val update = session.applyEnrichedRoute(enrichedRoute, navRadarMode) ?: return@let
+                val effectiveRadarWarnings = navRadarMode == RadarAlertMode.FULL
                 val effectiveLaneWarnings = laneWarnings && profile.motorized
                 guidance = update.guidance.withWarningPolicy(
                     motorized = profile.motorized,
                     radarAllowed = effectiveRadarWarnings,
                     laneAllowed = effectiveLaneWarnings,
+                    dangerZoneAllowed = navRadarMode == RadarAlertMode.ZONE,
                 )
             }
             if (mapReady && mapError == null) {
@@ -759,6 +782,7 @@ fun NvGpsApp(
                             route = profileRoute,
                             openingMessage = "Ruta recalculada.",
                         )
+                        navCountryAnchor = null
                         if (mapReady && mapError == null) {
                             webView?.evaluateJavascript(
                                 "window.NvGps && window.NvGps.showRoute(${buildRouteJson(profileRoute, target, useMetric)}, false);",
@@ -1119,6 +1143,7 @@ fun NvGpsApp(
         lastStatsPosition = null
         hudMode = false
         navigationSession = NavigationSession(activeRoute)
+        navCountryAnchor = null
         if (mapReady && mapError == null) {
             webView?.evaluateJavascript(
                 "window.NvGps && window.NvGps.startNavigation();",
@@ -1147,6 +1172,7 @@ fun NvGpsApp(
     fun finishNavigation() {
         routeRequestId += 1
         navigationSession = null
+        navCountryAnchor = null
         guidance = null
         isRerouting = false
         rerouteMessage = null
@@ -1739,8 +1765,11 @@ fun NvGpsApp(
                 if (cruiseActive) cruiseCountry = rules
             }
         }
-        val effectiveRadarAllowed = radarWarnings && motorizedVehicle &&
-            (cruiseCountry?.radarAlertsAllowed ?: true)
+        val cruiseRadarMode = when {
+            !radarWarnings || !motorizedVehicle -> RadarAlertMode.OFF
+            else -> cruiseCountry?.radarAlertMode ?: RadarAlertMode.FULL
+        }
+        val effectiveRadarAllowed = cruiseRadarMode == RadarAlertMode.FULL
         val update = cruiseSession.update(
             latitude = location.latitude,
             longitude = location.longitude,
@@ -1748,10 +1777,12 @@ fun NvGpsApp(
             bearingDegrees = location.bearing,
             radarAlertsAllowed = effectiveRadarAllowed,
             announceSpeedLimit = motorizedVehicle,
+            dangerZoneAlerts = cruiseRadarMode == RadarAlertMode.ZONE,
         )
         cruiseGuidance = update.guidance.withWarningPolicy(
             motorized = motorizedVehicle,
             radarAllowed = effectiveRadarAllowed,
+            dangerZoneAllowed = cruiseRadarMode == RadarAlertMode.ZONE,
         )
         update.announcements.forEach { announcement ->
             if (!voiceEnabled || !motorizedVehicle) return@forEach
@@ -1817,7 +1848,7 @@ fun NvGpsApp(
         }
     }
 
-    LaunchedEffect(userLocation, mapReady, webView, navigationSession, activeProfile, cruiseActive, cruiseCountry) {
+    LaunchedEffect(userLocation, mapReady, webView, navigationSession, activeProfile, cruiseActive, cruiseCountry, countryRules) {
         val location = userLocation
         if (!mapReady || location == null) return@LaunchedEffect
         val session = navigationSession
@@ -1827,18 +1858,34 @@ fun NvGpsApp(
             webView?.evaluateJavascript(locationScript(location), null)
             return@LaunchedEffect
         }
-        val update = if (!session.hasStarted) {
-            session.begin(location.latitude, location.longitude, location.accuracy)
-        } else {
-            session.update(location.latitude, location.longitude, location.accuracy)
+        // Al cruzar una frontera cambia la normativa de avisos; se revisa cada 25 km.
+        if (isOnline && !offlineActive) {
+            val point = LatLng(location.latitude, location.longitude)
+            val anchor = navCountryAnchor
+            if (anchor == null || haversineMeters(anchor, point) > 25_000.0) {
+                navCountryAnchor = point
+                NavigationApi.reverseCountry(location.latitude, location.longitude) { rules ->
+                    if (rules != null && navigationSession != null) countryRules = rules
+                }
+            }
         }
-        val effectiveRadarWarnings = radarWarnings && motorizedVehicle &&
-            (countryRules?.radarAlertsAllowed ?: true)
+        val navRadarMode = when {
+            !radarWarnings || !motorizedVehicle -> RadarAlertMode.OFF
+            else -> countryRules?.radarAlertMode ?: RadarAlertMode.FULL
+        }
+        val update = if (!session.hasStarted) {
+            session.begin(location.latitude, location.longitude, location.accuracy, navRadarMode)
+        } else {
+            session.update(location.latitude, location.longitude, location.accuracy, navRadarMode)
+        }
+        val effectiveRadarWarnings = navRadarMode == RadarAlertMode.FULL
+        val dangerZoneWarnings = navRadarMode == RadarAlertMode.ZONE
         val effectiveLaneWarnings = laneWarnings && motorizedVehicle
         guidance = update.guidance.withWarningPolicy(
             motorized = motorizedVehicle,
             radarAllowed = effectiveRadarWarnings,
             laneAllowed = effectiveLaneWarnings,
+            dangerZoneAllowed = dangerZoneWarnings,
         )
         val previousFix = lastStatsPosition
         val distanceSinceFix = previousFix?.let { fix ->
@@ -1854,6 +1901,7 @@ fun NvGpsApp(
             if (!voiceEnabled) return@forEach
             val allowed = when (announcement.phase) {
                 VoicePhase.RADAR, VoicePhase.AVERAGE_SPEED_ZONE -> effectiveRadarWarnings
+                VoicePhase.DANGER_ZONE -> dangerZoneWarnings
                 VoicePhase.LANE -> effectiveLaneWarnings
                 VoicePhase.SPEED_LIMIT -> motorizedVehicle
                 else -> true
@@ -1883,6 +1931,7 @@ fun NvGpsApp(
                 .put("lat", camera.latitude)
                 .put("lon", camera.longitude)
             camera.speedLimitKmh?.let { limit -> item.put("limit", limit) }
+            camera.type?.let { type -> item.put("type", type.key) }
             cameras.put(item)
         }
         webView?.evaluateJavascript(
@@ -1987,10 +2036,12 @@ fun NvGpsApp(
         }
     }
 
-    LaunchedEffect(showRadarsOnMap, mapReady, webView) {
+    LaunchedEffect(showRadarsOnMap, countryRules, mapReady, webView) {
         if (mapReady && mapError == null) {
+            val visible = showRadarsOnMap &&
+                (countryRules?.radarAlertMode ?: RadarAlertMode.FULL) == RadarAlertMode.FULL
             webView?.evaluateJavascript(
-                "window.NvGps && window.NvGps.setRadarMarkersVisible($showRadarsOnMap);",
+                "window.NvGps && window.NvGps.setRadarMarkersVisible($visible);",
                 null,
             )
         }
@@ -2201,6 +2252,19 @@ fun NvGpsApp(
                         tripStats = tripStats,
                         use24h = timeFormat24h,
                         limitsState = if (motorizedVehicle) osmLimitsState else null,
+                        onReportSpeedLimit = if (isOnline && !offlineActive && motorizedVehicle &&
+                            (guidance?.speedLimitKmh ?: 0) > 0
+                        ) {
+                            {
+                                val location = userLocation
+                                val limit = guidance?.speedLimitKmh ?: 0
+                                if (location != null && limit > 0) {
+                                    openSpeedLimitReport(location.latitude, location.longitude, limit)
+                                }
+                            }
+                        } else {
+                            null
+                        },
                     )
                 } else if (showTopHeader) {
                     if (cruiseActive) {
@@ -2210,10 +2274,26 @@ fun NvGpsApp(
                             hasData = cruiseHasData,
                             dataLoading = cruiseDataLoading,
                             restrictedCountryName = cruiseCountry
-                                ?.takeIf { !it.radarAlertsAllowed && radarWarnings && motorizedVehicle }
+                                ?.takeIf {
+                                    it.radarAlertMode != RadarAlertMode.FULL &&
+                                        radarWarnings && motorizedVehicle
+                                }
                                 ?.name,
                             metric = useMetric,
                             onExit = { stopCruise() },
+                            onReportSpeedLimit = if (isOnline && !offlineActive && motorizedVehicle &&
+                                (cruiseGuidance?.speedLimitKmh ?: 0) > 0
+                            ) {
+                                {
+                                    val location = userLocation
+                                    val limit = cruiseGuidance?.speedLimitKmh ?: 0
+                                    if (location != null && limit > 0) {
+                                        openSpeedLimitReport(location.latitude, location.longitude, limit)
+                                    }
+                                }
+                            } else {
+                                null
+                            },
                         )
                     } else {
                         Row(
@@ -2294,6 +2374,33 @@ fun NvGpsApp(
                     .navigationBarsPadding()
                     .padding(top = 6.dp, end = 6.dp, bottom = 6.dp),
             )
+        }
+
+        val activeNavigationRoute = route
+        val activeNavigationGuidance = guidance
+        if (isNavigating && routeBarEnabled && !hudMode && mapReady && mapError == null &&
+            activeNavigationRoute != null && activeNavigationGuidance != null
+        ) {
+            val navRadarMode = when {
+                !radarWarnings || !motorizedVehicle -> RadarAlertMode.OFF
+                else -> countryRules?.radarAlertMode ?: RadarAlertMode.FULL
+            }
+            val routeBarEvents = buildRouteBarEvents(
+                route = activeNavigationRoute,
+                progressMeters = activeNavigationRoute.distanceMeters -
+                    activeNavigationGuidance.remainingDistanceMeters,
+                radarMode = navRadarMode,
+            )
+            if (routeBarEvents.isNotEmpty()) {
+                RouteBar(
+                    events = routeBarEvents,
+                    metric = useMetric,
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .navigationBarsPadding()
+                        .padding(end = 96.dp),
+                )
+            }
         }
 
         if (zoneSelecting) {
@@ -2597,6 +2704,11 @@ fun NvGpsApp(
                     onRadarWarningsChange = { enabled ->
                         radarWarnings = enabled
                         settingsStore.radarWarnings = enabled
+                    },
+                    routeBarEnabled = routeBarEnabled,
+                    onRouteBarEnabledChange = { enabled ->
+                        routeBarEnabled = enabled
+                        settingsStore.routeBarEnabled = enabled
                     },
                     laneWarnings = laneWarnings,
                     onLaneWarningsChange = { enabled ->
@@ -2916,8 +3028,65 @@ fun NvGpsApp(
                 onExit = { hudMode = false },
             )
         }
+
+        val reportTarget = speedLimitReport
+        if (reportTarget != null) {
+            AlertDialog(
+                onDismissRequest = { if (!speedLimitReportSending) speedLimitReport = null },
+                title = { Text(stringResource(R.string.report_limit_title)) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(stringResource(R.string.report_limit_body))
+                        OutlinedTextField(
+                            value = speedLimitReportText,
+                            onValueChange = { speedLimitReportText = it },
+                            enabled = !speedLimitReportSending,
+                            maxLines = 4,
+                        )
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        enabled = !speedLimitReportSending && speedLimitReportText.isNotBlank(),
+                        onClick = {
+                            val target = speedLimitReport ?: return@TextButton
+                            val note = speedLimitReportText
+                            speedLimitReportSending = true
+                            scope.launch {
+                                val sent = withContext(Dispatchers.IO) {
+                                    OsmNotesApi.report(target.latitude, target.longitude, note)
+                                }
+                                speedLimitReportSending = false
+                                speedLimitReport = null
+                                Toast.makeText(
+                                    context,
+                                    if (sent) R.string.report_limit_sent else R.string.report_limit_failed,
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            }
+                        },
+                    ) {
+                        Text(stringResource(R.string.report_limit_send))
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        enabled = !speedLimitReportSending,
+                        onClick = { speedLimitReport = null },
+                    ) {
+                        Text(stringResource(R.string.report_limit_cancel))
+                    }
+                },
+            )
+        }
     }
 }
+
+private data class SpeedLimitReport(
+    val latitude: Double,
+    val longitude: Double,
+    val limitKmh: Int,
+)
 
 private fun suggestedGpxFileName(destinationName: String): String {
     val base = destinationName
@@ -3502,6 +3671,7 @@ private fun camerasJson(cameras: List<SpeedCamera>): JSONArray {
             .put("lon", camera.longitude)
         camera.speedLimitKmh?.let { limit -> item.put("limit", limit) }
         camera.name?.let { name -> item.put("name", name) }
+        camera.type?.let { type -> item.put("type", type.key) }
         result.put(item)
     }
     return result
@@ -3609,11 +3779,14 @@ private fun locationScript(location: UserLocation, routeBearing: Double? = null)
 private fun CruiseGuidance.withWarningPolicy(
     motorized: Boolean,
     radarAllowed: Boolean,
+    dangerZoneAllowed: Boolean = false,
 ): CruiseGuidance = copy(
     speedLimitKmh = speedLimitKmh.takeIf { motorized },
     radarDistanceMeters = radarDistanceMeters.takeIf { radarAllowed },
     radarSpeedLimitKmh = radarSpeedLimitKmh.takeIf { radarAllowed },
     radarType = radarType.takeIf { radarAllowed },
+    dangerZoneDistanceMeters = dangerZoneDistanceMeters.takeIf { dangerZoneAllowed },
+    dangerZoneActive = dangerZoneActive && dangerZoneAllowed,
     averageZoneDistanceMeters = averageZoneDistanceMeters.takeIf { radarAllowed },
     averageZoneSpeedLimitKmh = averageZoneSpeedLimitKmh.takeIf { radarAllowed },
     averageZoneActive = averageZoneActive && radarAllowed,
@@ -3624,11 +3797,14 @@ private fun NavigationGuidance.withWarningPolicy(
     motorized: Boolean,
     radarAllowed: Boolean,
     laneAllowed: Boolean,
+    dangerZoneAllowed: Boolean = false,
 ): NavigationGuidance = copy(
     speedLimitKmh = speedLimitKmh.takeIf { motorized },
     radarDistanceMeters = radarDistanceMeters.takeIf { radarAllowed },
     radarSpeedLimitKmh = radarSpeedLimitKmh.takeIf { radarAllowed },
     radarType = radarType.takeIf { radarAllowed },
+    dangerZoneDistanceMeters = dangerZoneDistanceMeters.takeIf { dangerZoneAllowed },
+    dangerZoneActive = dangerZoneActive && dangerZoneAllowed,
     averageZoneDistanceMeters = averageZoneDistanceMeters.takeIf { radarAllowed },
     averageZoneSpeedLimitKmh = averageZoneSpeedLimitKmh.takeIf { radarAllowed },
     averageZoneActive = averageZoneActive && radarAllowed,

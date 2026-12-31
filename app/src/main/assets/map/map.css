@@ -346,6 +346,34 @@ body.nv-night .nv-world-label {
     padding: 2px 0;
     border-radius: 5px;
     border: 1.5px solid #ffffff;
+.nv-radar-marker svg {
+    display: block;
+    width: 15px;
+    height: 15px;
+}
+
+.nv-radar-marker--mobile {
+    border-radius: 7px;
+    background: #f59e0b;
+}
+
+.nv-radar-marker--red-light {
+    background: #334155;
+}
+
+.nv-radar-marker--fixed-red-light {
+    background: #dc2626;
+}
+
+.nv-radar-marker--average-speed {
+    background: #2563eb;
+}
+
+.nv-radar-marker--restricted {
+    border-radius: 7px;
+    background: #475569;
+}
+
     background: #20262d;
     box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
     pointer-events: none;

@@ -107,18 +107,16 @@ fun HudOverlay(
                         )
                         if (speedLimitKmh != null) {
                             Spacer(Modifier.height(8.dp))
-                            Surface(
-                                shape = RoundedCornerShape(0.dp),
-                                color = RetroMustard,
-                            ) {
-                                Text(
-                                    text = speedValue(speedLimitKmh).toString(),
-                                    color = RetroInk,
-                                    fontSize = 28.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
-                                )
-                            }
+                            SpeedLimitSign(
+                                limitKmh = speedLimitKmh,
+                                metric = metric,
+                                modifier = if (metric) {
+                                    Modifier.size(42.dp)
+                                } else {
+                                    Modifier.size(width = 56.dp, height = 40.dp)
+                                },
+                                fontSize = 22.sp,
+                            )
                         }
                     }
                 }

@@ -55,6 +55,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -62,6 +63,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -76,6 +78,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nvgps.app.AppSettings
@@ -88,6 +91,8 @@ import com.nvgps.app.navigation.NavigationGuidance
 import com.nvgps.app.navigation.OsmLimitsState
 import com.nvgps.app.navigation.SpeedCameraType
 import com.nvgps.app.navigation.PlaceResult
+import com.nvgps.app.navigation.RouteBarEvent
+import com.nvgps.app.navigation.RouteBarEventKind
 import com.nvgps.app.navigation.RouteResult
 import com.nvgps.app.navigation.RouteVariant
 import com.nvgps.app.navigation.RouteVariantKind
@@ -1044,25 +1049,77 @@ private fun GlassPanel(
 }
 
 @Composable
+private fun ReportLimitAction(
+    onClick: () -> Unit,
+    limitKmh: Int? = null,
+    metric: Boolean = true,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(6.dp),
+        color = Color(0xF2FFFFFF),
+        shadowElevation = 3.dp,
+        modifier = modifier
+            .pressSink()
+            .plainClickable(onClick = onClick),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (limitKmh != null && limitKmh > 0) {
+                SpeedLimitSign(
+                    limitKmh = limitKmh,
+                    metric = metric,
+                    modifier = if (metric) {
+                        Modifier.size(15.dp)
+                    } else {
+                        Modifier.size(width = 20.dp, height = 13.dp)
+                    },
+                    fontSize = 6.5.sp,
+                )
+                Spacer(Modifier.width(4.dp))
+            }
+            Text(
+                text = stringResource(R.string.report_limit_action),
+                color = UiBlue,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 10.5.sp,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
 private fun CompactAlertChip(
     text: String,
     color: Color,
     modifier: Modifier = Modifier,
+    icon: (@Composable () -> Unit)? = null,
 ) {
     Surface(
         shape = RoundedCornerShape(6.dp),
         color = color,
         modifier = modifier,
     ) {
-        Text(
-            text = text,
-            color = RetroOnAccent,
-            fontWeight = FontWeight.Bold,
-            fontSize = 11.5.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+        Row(
             modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
-        )
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (icon != null) {
+                icon()
+                Spacer(Modifier.width(4.dp))
+            }
+            Text(
+                text = text,
+                color = RetroOnAccent,
+                fontWeight = FontWeight.Bold,
+                fontSize = 11.5.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
@@ -1100,19 +1157,16 @@ private fun NavigationManeuverRow(
                 val limit = guidance.speedLimitKmh
                 if (limit != null && limit > 0) {
                     Spacer(Modifier.width(6.dp))
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = RetroMustard,
-                    ) {
-                        Text(
-                            text = formatSpeedLimit(limit, metric),
-                            color = RetroInk,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 10.5.sp,
-                            maxLines = 1,
-                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
-                        )
-                    }
+                    SpeedLimitSign(
+                        limitKmh = limit,
+                        metric = metric,
+                        modifier = if (metric) {
+                            Modifier.size(22.dp)
+                        } else {
+                            Modifier.size(width = 28.dp, height = 20.dp)
+                        },
+                        fontSize = 9.sp,
+                    )
                 }
             }
             Text(
@@ -1132,6 +1186,8 @@ private fun hasNavigationExtras(guidance: NavigationGuidance): Boolean =
     guidance.averageZoneActive ||
         guidance.averageZoneDistanceMeters != null ||
         guidance.radarDistanceMeters != null ||
+        guidance.dangerZoneDistanceMeters != null ||
+        guidance.dangerZoneActive ||
         guidance.laneGuide != null ||
         !guidance.laneHint.isNullOrBlank() ||
         !guidance.signpost.isNullOrBlank()
@@ -1148,6 +1204,11 @@ private fun NavigationExtras(
         speedLimitKmh = guidance.averageZoneSpeedLimitKmh,
         metric = metric,
     )
+    val dangerText = dangerZoneWarningText(
+        active = guidance.dangerZoneActive,
+        distanceMeters = guidance.dangerZoneDistanceMeters,
+        metric = metric,
+    )
     val radarText = guidance.radarDistanceMeters?.let { distance ->
         radarWarningText(
             guidance.radarType,
@@ -1159,10 +1220,27 @@ private fun NavigationExtras(
     val laneGuide = guidance.laneGuide
     val laneHint = guidance.laneHint?.takeIf { it.isNotBlank() }
     val signpost = guidance.signpost?.takeIf { it.isNotBlank() }
-    if (zoneText == null && radarText == null && laneGuide == null && laneHint == null && signpost == null) return
+    if (zoneText == null && dangerText == null && radarText == null &&
+        laneGuide == null && laneHint == null && signpost == null
+    ) {
+        return
+    }
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        zoneText?.let { CompactAlertChip(it, RetroPlum) }
-        radarText?.let { CompactAlertChip(it, RetroCoral) }
+        zoneText?.let {
+            CompactAlertChip(it, RetroPlum, icon = {
+                CameraAlertIcon(averageZone = true, modifier = Modifier.size(13.dp))
+            })
+        }
+        dangerText?.let {
+            CompactAlertChip(it, RetroCoral, icon = {
+                CameraAlertIcon(type = null, dangerZone = true, modifier = Modifier.size(13.dp))
+            })
+        }
+        radarText?.let {
+            CompactAlertChip(it, RetroCoral, icon = {
+                CameraAlertIcon(type = guidance.radarType, modifier = Modifier.size(13.dp))
+            })
+        }
         if (laneGuide != null) {
             LaneGuidancePanel(guide = laneGuide, fallbackText = guidance.laneHint)
         } else if (laneHint != null) {
@@ -1431,6 +1509,7 @@ fun NavigationHud(
     tripStats: TripStats? = null,
     use24h: Boolean = true,
     limitsState: OsmLimitsState? = null,
+    onReportSpeedLimit: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -1507,6 +1586,13 @@ fun NavigationHud(
             }
             else -> {
                 NavigationInstructionCard(guidance = guidance)
+                if (onReportSpeedLimit != null && (guidance.speedLimitKmh ?: 0) > 0) {
+                    ReportLimitAction(
+                        onClick = onReportSpeedLimit,
+                        limitKmh = guidance.speedLimitKmh,
+                        metric = metric,
+                    )
+                }
                 if (hasNavigationExtras(guidance)) {
                     NavigationAlertCards(guidance = guidance, metric = metric)
                 }
@@ -1682,7 +1768,24 @@ private fun NavigationAlertCards(
             distanceMeters = guidance.averageZoneDistanceMeters,
             speedLimitKmh = guidance.averageZoneSpeedLimitKmh,
             metric = metric,
-        )?.let { text -> NavigationBannerCard(text = text, color = RetroPlum) }
+        )?.let { text ->
+            NavigationBannerCard(
+                text = text,
+                color = RetroPlum,
+                icon = { CameraAlertIcon(averageZone = true, modifier = Modifier.size(15.dp)) },
+            )
+        }
+        dangerZoneWarningText(
+            active = guidance.dangerZoneActive,
+            distanceMeters = guidance.dangerZoneDistanceMeters,
+            metric = metric,
+        )?.let { text ->
+            NavigationBannerCard(
+                text = text,
+                color = RetroCoral,
+                icon = { CameraAlertIcon(type = null, dangerZone = true, modifier = Modifier.size(15.dp)) },
+            )
+        }
         guidance.radarDistanceMeters?.let { distance ->
             NavigationBannerCard(
                 text = radarWarningText(
@@ -1692,6 +1795,7 @@ private fun NavigationAlertCards(
                     metric,
                 ),
                 color = RetroCoral,
+                icon = { CameraAlertIcon(type = guidance.radarType, modifier = Modifier.size(15.dp)) },
             )
         }
         guidance.signpost?.takeIf { it.isNotBlank() }?.let { sign ->
@@ -1717,23 +1821,34 @@ private fun NavigationAlertCards(
 }
 
 @Composable
-private fun NavigationBannerCard(text: String, color: Color) {
+private fun NavigationBannerCard(
+    text: String,
+    color: Color,
+    icon: (@Composable () -> Unit)? = null,
+) {
     Surface(
         shape = RoundedCornerShape(9.dp),
         color = color,
         shadowElevation = 5.dp,
     ) {
-        Text(
-            text = text,
-            color = Color.White,
-            fontWeight = FontWeight.Bold,
-            fontSize = 12.5.sp,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier
-                .widthIn(max = 320.dp)
-                .padding(horizontal = 10.dp, vertical = 7.dp),
-        )
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (icon != null) {
+                icon()
+                Spacer(Modifier.width(6.dp))
+            }
+            Text(
+                text = text,
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+                fontSize = 12.5.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 292.dp),
+            )
+        }
     }
 }
 
@@ -2062,6 +2177,7 @@ fun CruiseHud(
     restrictedCountryName: String?,
     metric: Boolean = true,
     onExit: () -> Unit,
+    onReportSpeedLimit: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val statusText = when {
@@ -2075,6 +2191,13 @@ fun CruiseHud(
             active = current.averageZoneActive,
             distanceMeters = current.averageZoneDistanceMeters,
             speedLimitKmh = current.averageZoneSpeedLimitKmh,
+            metric = metric,
+        )
+    }
+    val dangerText = guidance?.let { current ->
+        dangerZoneWarningText(
+            active = current.dangerZoneActive,
+            distanceMeters = current.dangerZoneDistanceMeters,
             metric = metric,
         )
     }
@@ -2101,19 +2224,16 @@ fun CruiseHud(
                 )
                 val limit = guidance?.speedLimitKmh
                 if (limit != null && limit > 0) {
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = RetroMustard,
-                    ) {
-                        Text(
-                            text = formatSpeedLimit(limit, metric),
-                            color = RetroInk,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 11.5.sp,
-                            maxLines = 1,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                        )
-                    }
+                    SpeedLimitSign(
+                        limitKmh = limit,
+                        metric = metric,
+                        modifier = if (metric) {
+                            Modifier.size(22.dp)
+                        } else {
+                            Modifier.size(width = 28.dp, height = 20.dp)
+                        },
+                        fontSize = 9.sp,
+                    )
                 } else if (hasFix && !dataLoading && hasData) {
                     Text(
                         text = stringResource(R.string.cruise_limit_unknown),
@@ -2140,6 +2260,14 @@ fun CruiseHud(
                     )
                 }
             }
+            val cruiseLimit = guidance?.speedLimitKmh
+            if (cruiseLimit != null && cruiseLimit > 0 && onReportSpeedLimit != null) {
+                ReportLimitAction(
+                    onClick = onReportSpeedLimit,
+                    limitKmh = cruiseLimit,
+                    metric = metric,
+                )
+            }
             statusText?.let { text ->
                 Text(
                     text = text,
@@ -2159,8 +2287,21 @@ fun CruiseHud(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            zoneText?.let { CompactAlertChip(it, RetroPlum) }
-            radarText?.let { CompactAlertChip(it, RetroCoral) }
+            zoneText?.let {
+                CompactAlertChip(it, RetroPlum, icon = {
+                    CameraAlertIcon(averageZone = true, modifier = Modifier.size(13.dp))
+                })
+            }
+            dangerText?.let {
+                CompactAlertChip(it, RetroCoral, icon = {
+                    CameraAlertIcon(type = null, dangerZone = true, modifier = Modifier.size(13.dp))
+                })
+            }
+            radarText?.let {
+                CompactAlertChip(it, RetroCoral, icon = {
+                    CameraAlertIcon(type = guidance?.radarType, modifier = Modifier.size(13.dp))
+                })
+            }
         }
     }
 }
@@ -2179,6 +2320,8 @@ internal fun radarWarningText(
         SpeedCameraType.MOBILE -> stringResource(R.string.camera_type_mobile)
         SpeedCameraType.RED_LIGHT -> stringResource(R.string.camera_type_red_light)
         SpeedCameraType.AVERAGE_SPEED -> stringResource(R.string.camera_type_average_speed)
+        SpeedCameraType.FIXED_RED_LIGHT -> stringResource(R.string.camera_type_fixed_red_light)
+        SpeedCameraType.RESTRICTED -> stringResource(R.string.camera_type_restricted)
         null -> null
     }
     return when {
@@ -2196,6 +2339,20 @@ internal fun radarWarningText(
         )
         else -> stringResource(R.string.nav_radar_no_limit, distance)
     }
+}
+
+@Composable
+internal fun dangerZoneWarningText(
+    active: Boolean,
+    distanceMeters: Double?,
+    metric: Boolean,
+): String? = when {
+    active -> stringResource(R.string.nav_danger_zone_active)
+    distanceMeters != null -> stringResource(
+        R.string.nav_danger_zone_ahead,
+        formatDistanceMeters(distanceMeters),
+    )
+    else -> null
 }
 
 @Composable
@@ -2268,33 +2425,289 @@ fun TachometerOverlay(
         }
         if (speedLimitKmh != null && speedLimitKmh > 0) {
             Spacer(Modifier.width(10.dp))
-            val limitValue = if (metric) {
-                speedLimitKmh
-            } else {
-                (speedLimitKmh / 1.609344f).roundToInt()
-            }
-            Box(
-                modifier = Modifier.size(46.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Canvas(modifier = Modifier.matchParentSize()) {
-                    val radius = size.minDimension / 2f
+            SpeedLimitSign(
+                limitKmh = speedLimitKmh,
+                metric = metric,
+                overLimit = overLimit,
+                modifier = if (metric) {
+                    Modifier.size(46.dp)
+                } else {
+                    Modifier.size(width = 58.dp, height = 42.dp)
+                },
+                fontSize = 16.sp,
+            )
+        }
+    }
+}
+
+@Composable
+fun SpeedLimitSign(
+    limitKmh: Int,
+    metric: Boolean = true,
+    overLimit: Boolean = false,
+    modifier: Modifier = Modifier,
+    fontSize: TextUnit = 15.sp,
+) {
+    val limitValue = if (metric) limitKmh else (limitKmh / 1.609344f).roundToInt()
+    val fillColor = if (overLimit) Color(0xFFD32F2F) else Color.White
+    val textColor = if (overLimit) Color.White else Color(0xFF1C1C1E)
+    if (metric) {
+        Box(modifier = modifier, contentAlignment = Alignment.Center) {
+            Canvas(modifier = Modifier.matchParentSize()) {
+                val radius = size.minDimension / 2f
+                drawCircle(color = fillColor, radius = radius)
+                if (!overLimit) {
+                    val strokeWidth = size.minDimension * 0.16f
                     drawCircle(
-                        color = if (overLimit) Color(0xFFD32F2F) else Color.White,
-                        radius = radius,
-                    )
-                    drawCircle(
-                        color = if (overLimit) Color.White else Color(0xFFD93A3A),
-                        radius = radius - 2.dp.toPx(),
-                        style = Stroke(width = 3.5.dp.toPx()),
+                        color = Color(0xFFD93A3A),
+                        radius = radius - strokeWidth / 2f,
+                        style = Stroke(width = strokeWidth),
                     )
                 }
-                Text(
-                    text = limitValue.toString(),
-                    color = if (overLimit) Color.White else UiTextPrimary,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 16.sp,
-                )
+            }
+            Text(
+                text = limitValue.toString(),
+                color = textColor,
+                fontFamily = FontFamily.SansSerif,
+                fontWeight = FontWeight.Bold,
+                fontSize = fontSize,
+                lineHeight = fontSize,
+                maxLines = 1,
+            )
+        }
+    } else {
+        Box(
+            modifier = modifier
+                .clip(RoundedCornerShape(3.dp))
+                .background(fillColor)
+                .border(
+                    1.5.dp,
+                    if (overLimit) Color.White else Color(0xFF1C1C1E),
+                    RoundedCornerShape(3.dp),
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = limitValue.toString(),
+                color = textColor,
+                fontFamily = FontFamily.SansSerif,
+                fontWeight = FontWeight.Bold,
+                fontSize = fontSize,
+                lineHeight = fontSize,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
+fun CameraAlertIcon(
+    type: SpeedCameraType? = null,
+    dangerZone: Boolean = false,
+    averageZone: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    val average = averageZone || type == SpeedCameraType.AVERAGE_SPEED
+    val bg = when {
+        dangerZone -> Color(0xFFF59E0B)
+        average -> Color(0xFF2563EB)
+        type == SpeedCameraType.MOBILE -> Color(0xFFF59E0B)
+        type == SpeedCameraType.RED_LIGHT -> Color(0xFF334155)
+        type == SpeedCameraType.FIXED_RED_LIGHT -> Color(0xFFDC2626)
+        type == SpeedCameraType.RESTRICTED -> Color(0xFF475569)
+        else -> Color(0xFFE8553E)
+    }
+    val roundedSquare = type == SpeedCameraType.MOBILE || type == SpeedCameraType.RESTRICTED
+    Canvas(modifier = modifier) {
+        val s = size.minDimension
+        if (roundedSquare) {
+            drawRoundRect(color = bg, cornerRadius = CornerRadius(s * 0.22f))
+        } else {
+            drawCircle(color = bg, radius = s / 2f)
+        }
+        when {
+            dangerZone -> drawDangerGlyph(bg, s)
+            average -> drawAverageGlyph(s)
+            type == SpeedCameraType.RED_LIGHT -> drawTrafficLightGlyph(bg, s)
+            type == SpeedCameraType.RESTRICTED -> drawRestrictedGlyph(bg, s)
+            else -> {
+                drawCameraGlyph(bg, s, 0f, 0f)
+                if (type == SpeedCameraType.FIXED_RED_LIGHT) {
+                    drawCircle(
+                        color = Color.White,
+                        radius = s * 0.15f,
+                        center = Offset(s * 0.78f, s * 0.24f),
+                    )
+                    drawCircle(
+                        color = bg,
+                        radius = s * 0.075f,
+                        center = Offset(s * 0.78f, s * 0.24f),
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun DrawScope.drawCameraGlyph(bg: Color, s: Float, ox: Float, oy: Float) {
+    drawRoundRect(
+        color = Color.White,
+        topLeft = Offset(ox + s * 0.16f, oy + s * 0.34f),
+        size = Size(s * 0.54f, s * 0.34f),
+        cornerRadius = CornerRadius(s * 0.08f),
+    )
+    drawRoundRect(
+        color = Color.White,
+        topLeft = Offset(ox + s * 0.68f, oy + s * 0.40f),
+        size = Size(s * 0.16f, s * 0.22f),
+        cornerRadius = CornerRadius(s * 0.05f),
+    )
+    drawCircle(color = bg, radius = s * 0.13f, center = Offset(ox + s * 0.43f, oy + s * 0.51f))
+    drawCircle(color = Color.White, radius = s * 0.055f, center = Offset(ox + s * 0.43f, oy + s * 0.51f))
+}
+
+private fun DrawScope.drawTrafficLightGlyph(bg: Color, s: Float) {
+    drawRoundRect(
+        color = Color.White,
+        topLeft = Offset(s * 0.34f, s * 0.12f),
+        size = Size(s * 0.32f, s * 0.76f),
+        cornerRadius = CornerRadius(s * 0.10f),
+    )
+    listOf(0.30f, 0.50f, 0.70f).forEach { y ->
+        drawCircle(color = bg, radius = s * 0.085f, center = Offset(s * 0.50f, s * y))
+    }
+}
+
+private fun DrawScope.drawAverageGlyph(s: Float) {
+    val strokeWidth = s * 0.12f
+    drawCircle(
+        color = Color.White,
+        radius = s * 0.29f,
+        style = Stroke(width = strokeWidth),
+    )
+    drawLine(
+        color = Color.White,
+        start = Offset(s * 0.30f, s * 0.70f),
+        end = Offset(s * 0.70f, s * 0.30f),
+        strokeWidth = strokeWidth,
+        cap = StrokeCap.Round,
+    )
+}
+
+private fun DrawScope.drawRestrictedGlyph(bg: Color, s: Float) {
+    drawCircle(color = Color.White, radius = s * 0.34f)
+    drawRoundRect(
+        color = bg,
+        topLeft = Offset(s * 0.20f, s * 0.435f),
+        size = Size(s * 0.60f, s * 0.13f),
+        cornerRadius = CornerRadius(s * 0.06f),
+    )
+}
+
+private fun DrawScope.drawDangerGlyph(bg: Color, s: Float) {
+    val triangle = Path().apply {
+        moveTo(s * 0.50f, s * 0.14f)
+        lineTo(s * 0.92f, s * 0.84f)
+        lineTo(s * 0.08f, s * 0.84f)
+        close()
+    }
+    drawPath(triangle, color = Color.White)
+    drawRoundRect(
+        color = bg,
+        topLeft = Offset(s * 0.455f, s * 0.38f),
+        size = Size(s * 0.09f, s * 0.24f),
+        cornerRadius = CornerRadius(s * 0.045f),
+    )
+    drawCircle(color = bg, radius = s * 0.05f, center = Offset(s * 0.50f, s * 0.72f))
+}
+
+@Composable
+fun RouteBar(
+    events: List<RouteBarEvent>,
+    metric: Boolean = true,
+    modifier: Modifier = Modifier,
+) {
+    if (events.isEmpty()) return
+    Column(
+        modifier = modifier.width(76.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        events.forEach { event ->
+            RouteBarEventCard(event = event, metric = metric)
+        }
+    }
+}
+
+@Composable
+private fun RouteBarEventCard(event: RouteBarEvent, metric: Boolean) {
+    val danger = event.kind == RouteBarEventKind.DANGER_ZONE
+    val averageZone = event.kind == RouteBarEventKind.AVERAGE_SPEED_ZONE
+    val description = when {
+        danger -> dangerZoneWarningText(
+            active = false,
+            distanceMeters = event.distanceMeters,
+            metric = metric,
+        ).orEmpty()
+        averageZone -> averageZoneWarningText(
+            active = event.active,
+            distanceMeters = if (event.active) null else event.distanceMeters,
+            speedLimitKmh = event.speedLimitKmh,
+            metric = metric,
+        ).orEmpty()
+        else -> radarWarningText(
+            type = event.cameraType,
+            distanceMeters = event.distanceMeters,
+            speedLimitKmh = event.speedLimitKmh,
+            metric = metric,
+        )
+    }
+    val distanceText = if (averageZone && event.active) {
+        stringResource(R.string.route_bar_average_zone_active)
+    } else {
+        formatDistanceMeters(event.distanceMeters)
+    }
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = NavigationSidebarColor.copy(alpha = 0.93f),
+        shadowElevation = 6.dp,
+        modifier = Modifier.semantics { contentDescription = description },
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 5.dp, vertical = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            CameraAlertIcon(
+                type = event.cameraType,
+                dangerZone = danger,
+                averageZone = averageZone,
+                modifier = Modifier.size(24.dp),
+            )
+            Text(
+                text = distanceText,
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+                fontSize = 10.5.sp,
+                lineHeight = 12.sp,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+            )
+            if (!danger) {
+                event.speedLimitKmh?.takeIf { it > 0 }?.let { limit ->
+                    SpeedLimitSign(
+                        limitKmh = limit,
+                        metric = metric,
+                        modifier = if (metric) {
+                            Modifier.size(19.dp)
+                        } else {
+                            Modifier.size(width = 26.dp, height = 17.dp)
+                        },
+                        fontSize = 7.5.sp,
+                    )
+                }
             }
         }
     }
@@ -2315,32 +2728,18 @@ fun NavigationSpeedCapsule(
     Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
         val limit = speedLimitKmh?.takeIf { it > 0 }
         if (limit != null) {
-            val limitValue = if (metric) limit else (limit / 1.609344f).roundToInt()
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .shadow(4.dp, CircleShape)
-                    .clip(CircleShape)
-                    .background(if (overLimit) Color(0xFFD32F2F) else Color.White),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (!overLimit) {
-                    Canvas(modifier = Modifier.matchParentSize()) {
-                        drawCircle(
-                            color = Color(0xFFD93A3A),
-                            radius = size.minDimension / 2f - 3.dp.toPx(),
-                            style = Stroke(width = 3.5.dp.toPx()),
-                        )
-                    }
-                }
-                Text(
-                    text = limitValue.toString(),
-                    color = if (overLimit) Color.White else Color(0xFF1C1C1E),
-                    fontFamily = FontFamily.SansSerif,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 15.sp,
-                )
-            }
+            val signShape = if (metric) CircleShape else RoundedCornerShape(4.dp)
+            SpeedLimitSign(
+                limitKmh = limit,
+                metric = metric,
+                overLimit = overLimit,
+                modifier = if (metric) {
+                    Modifier.size(40.dp).shadow(4.dp, signShape).clip(signShape)
+                } else {
+                    Modifier.size(width = 52.dp, height = 38.dp).shadow(4.dp, signShape).clip(signShape)
+                },
+                fontSize = 15.sp,
+            )
             Spacer(Modifier.width(6.dp))
         }
         Surface(

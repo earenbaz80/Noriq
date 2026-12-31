@@ -723,6 +723,8 @@ fun SettingsPanel(
     laneWarnings: Boolean,
     onLaneWarningsChange: (Boolean) -> Unit,
     autoReroute: Boolean,
+    routeBarEnabled: Boolean,
+    onRouteBarEnabledChange: (Boolean) -> Unit,
     onAutoRerouteChange: (Boolean) -> Unit,
     keepScreenOn: Boolean,
     onKeepScreenOnChange: (Boolean) -> Unit,
@@ -804,6 +806,12 @@ fun SettingsPanel(
                         body = stringResource(R.string.settings_radar_body),
                         checked = radarWarnings,
                         onCheckedChange = onRadarWarningsChange,
+                    ),
+                    SwitchOption(
+                        title = stringResource(R.string.settings_route_bar_title),
+                        body = stringResource(R.string.settings_route_bar_body),
+                        checked = routeBarEnabled,
+                        onCheckedChange = onRouteBarEnabledChange,
                     ),
                     SwitchOption(
                         title = stringResource(R.string.settings_lane_title),

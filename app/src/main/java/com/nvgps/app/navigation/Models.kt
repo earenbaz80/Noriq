@@ -18,6 +18,10 @@ enum class SpeedCameraType(val key: String) {
     MOBILE("mobile"),
     RED_LIGHT("red_light"),
     AVERAGE_SPEED("average_speed"),
+    /** Controla la velocidad y también el semáforo en rojo. */
+    FIXED_RED_LIGHT("fixed_red_light"),
+    /** Controla restricciones de tráfico: carril bus, zona restringida o invasión de carril. */
+    RESTRICTED("restricted"),
     ;
 
     companion object {
@@ -28,7 +32,20 @@ enum class SpeedCameraType(val key: String) {
     }
 }
 
-/** Radar de velocidad de OpenStreetMap (`highway=speed_camera`). */
+/** Radio de la zona de peligro que sustituye al punto exacto de la cámara. */
+const val DANGER_ZONE_RADIUS_METERS = 500.0
+
+/** Cómo se avisa de las cámaras según la normativa del país. */
+enum class RadarAlertMode {
+    /** Ubicación exacta, tipo y límite de la cámara. */
+    FULL,
+    /** Zona aproximada: sin punto exacto, tipo ni límite de la cámara. */
+    ZONE,
+    /** Sin avisos. */
+    OFF,
+}
+
+/** Cámara de control de OpenStreetMap (`highway=speed_camera` u otra etiqueta de control). */
 data class SpeedCamera(
     val id: Long,
     val latitude: Double,

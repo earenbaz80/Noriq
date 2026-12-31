@@ -31,7 +31,9 @@ data class CountryRules(
      *   (teléfono/navegador). https://www.gesetze-im-internet.de/stvo_2013/__23.html
      * - `fr`: art. R413-15 Code de la route prohíbe usar «avertisseurs de radar» y
      *   llevar dispositivos que detecten o perturben controles; incluye GPS y
-     *   móviles con avisos de radar.
+     *   móviles con avisos de radar. Por eso se bloquea el aviso exacto y solo se
+     *   muestra una zona de peligro aproximada (`radarZoneAlerts = true`), como
+     *   las «zones de danger» que sustituyen a los radares en Francia.
      *   https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000006842737
      * - `ch`: art. 57b LCR prohíbe dispositivos que dificulten o perturben los
      *   controles; la guía de la OFROU/ASTRA incluye GPS y móviles con POI de
@@ -55,14 +57,27 @@ data class CountryRules(
      * Esto no es asesoría legal; revisar la norma local antes de conducir.
      */
     val radarAlertsAllowed: Boolean = true,
+    /**
+     * Si es true y [radarAlertsAllowed] es false, se avisa de una zona de peligro
+     * aproximada: sin punto exacto, tipo ni límite de la cámara.
+     */
+    val radarZoneAlerts: Boolean = false,
     /** Norma oficial que limita los avisos por GPS; obligatoria si [radarAlertsAllowed] es false. */
     val radarAlertsSource: String? = null,
 ) {
     init {
-        require(radarAlertsAllowed || !radarAlertsSource.isNullOrBlank()) {
+        require(radarAlertsAllowed || radarZoneAlerts || !radarAlertsSource.isNullOrBlank()) {
             "radarAlertsAllowed=false requiere radarAlertsSource en $code"
         }
     }
+
+    /** Forma de aviso vigente en el país. */
+    val radarAlertMode: RadarAlertMode
+        get() = when {
+            radarAlertsAllowed -> RadarAlertMode.FULL
+            radarZoneAlerts -> RadarAlertMode.ZONE
+            else -> RadarAlertMode.OFF
+        }
     val speedUnit: String get() = if (metric) "km/h" else "mph"
 
     /** Huso de la capital; los demás del país están en [timeZones]. */
@@ -109,6 +124,7 @@ data class CountryRules(
             dst: Boolean = true,
             prefix: String? = null,
             radarAlerts: Boolean = true,
+            radarZone: Boolean = false,
             radarSource: String? = null,
         ) = CountryRules(
             code = code,
@@ -124,6 +140,7 @@ data class CountryRules(
             daylightSaving = dst,
             phonePrefix = prefix,
             radarAlertsAllowed = radarAlerts,
+            radarZoneAlerts = radarZone,
             radarAlertsSource = radarSource,
         )
 
@@ -147,7 +164,7 @@ data class CountryRules(
             limits("es", "España", urban = 50, rural = 90, motorway = 120, emergency = "112", alcohol = 0.5, timeZones = listOf("Europe/Madrid", "Atlantic/Canary"), prefix = "+34"),
             limits("us", "Estados Unidos", metric = false, urban = 40, rural = 72, motorway = 113, emergency = "911", alcohol = 0.8, timeZones = listOf("America/New_York", "America/Chicago", "America/Denver", "America/Los_Angeles", "America/Anchorage", "Pacific/Honolulu"), prefix = "+1"),
             limits("gb", "Reino Unido", metric = false, urban = 48, rural = 97, motorway = 113, emergency = "999", alcohol = 0.8, timeZones = listOf("Europe/London"), prefix = "+44"),
-            limits("fr", "Francia", urban = 50, rural = 80, motorway = 130, emergency = "112", alcohol = 0.5, timeZones = listOf("Europe/Paris", "America/Martinique", "Indian/Reunion", "Pacific/Tahiti"), prefix = "+33", radarAlerts = false, radarSource = "https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000006842737"),
+            limits("fr", "Francia", urban = 50, rural = 80, motorway = 130, emergency = "112", alcohol = 0.5, timeZones = listOf("Europe/Paris", "America/Martinique", "Indian/Reunion", "Pacific/Tahiti"), prefix = "+33", radarAlerts = false, radarZone = true, radarSource = "https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000006842737"),
             limits("de", "Alemania", urban = 50, rural = 100, motorway = 130, emergency = "112", alcohol = 0.5, timeZones = listOf("Europe/Berlin"), prefix = "+49", radarAlerts = false, radarSource = "https://www.gesetze-im-internet.de/stvo_2013/__23.html"),
             limits("it", "Italia", urban = 50, rural = 90, motorway = 130, emergency = "112", alcohol = 0.5, timeZones = listOf("Europe/Rome"), prefix = "+39"),
             limits("pt", "Portugal", urban = 50, rural = 90, motorway = 120, emergency = "112", alcohol = 0.5, timeZones = listOf("Europe/Lisbon", "Atlantic/Azores"), prefix = "+351"),

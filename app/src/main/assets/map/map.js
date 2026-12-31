@@ -2882,8 +2882,9 @@
             for (var i = 0; i < cameras.length; i++) {
                 var camera = cameras[i];
                 var radarElement = document.createElement('div');
-                radarElement.className = 'nv-radar-marker';
-                radarElement.textContent = 'RADAR';
+                var radarType = typeof camera.type === 'string' ? camera.type : '';
+                radarElement.className = 'nv-radar-marker nv-radar-marker--' + radarMarkerClass(radarType);
+                radarElement.innerHTML = radarMarkerSvg(radarType);
                 if (camera.limit) radarElement.setAttribute('title', String(camera.limit));
                 var radarMarker = new maplibregl.Marker({
                     element: radarElement,
@@ -3222,6 +3223,66 @@
 
     map.on('move', scheduleZoneCircleUpdate);
     map.on('rotate', scheduleBearingNotify);
+    var RADAR_MARKER_COLORS = {
+        fixed: '#e8553e',
+        mobile: '#f59e0b',
+        'red-light': '#334155',
+        'fixed-red-light': '#dc2626',
+        'average-speed': '#2563eb',
+        restricted: '#475569'
+    };
+
+    function radarMarkerClass(type) {
+        switch (type) {
+            case 'mobile': return 'mobile';
+            case 'red_light': return 'red-light';
+            case 'fixed_red_light': return 'fixed-red-light';
+            case 'average_speed': return 'average-speed';
+            case 'restricted': return 'restricted';
+            default: return 'fixed';
+        }
+    }
+
+    function radarMarkerSvg(type) {
+        var styleClass = radarMarkerClass(type);
+        var bg = RADAR_MARKER_COLORS[styleClass];
+        var cameraGlyph =
+            '<rect x="4" y="8" width="12" height="8" rx="2" fill="#ffffff"/>' +
+            '<rect x="15.5" y="9.5" width="4" height="5" rx="1.2" fill="#ffffff"/>' +
+            '<circle cx="9.5" cy="12" r="3" fill="' + bg + '"/>' +
+            '<circle cx="9.5" cy="12" r="1.2" fill="#ffffff"/>';
+        var glyph;
+        if (type === 'mobile') {
+            glyph =
+                '<rect x="7" y="8" width="11" height="8" rx="2" fill="#ffffff"/>' +
+                '<rect x="17.2" y="9.5" width="3.6" height="4.5" rx="1" fill="#ffffff"/>' +
+                '<circle cx="12.4" cy="12" r="2.7" fill="' + bg + '"/>' +
+                '<circle cx="12.4" cy="12" r="1.1" fill="#ffffff"/>' +
+                '<path d="M1.5 9.5h4M1.5 14.5h4" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round"/>';
+        } else if (type === 'red_light') {
+            glyph =
+                '<rect x="8.5" y="2.5" width="7" height="19" rx="2.2" fill="#ffffff"/>' +
+                '<circle cx="12" cy="7" r="1.9" fill="' + bg + '"/>' +
+                '<circle cx="12" cy="12" r="1.9" fill="' + bg + '"/>' +
+                '<circle cx="12" cy="17" r="1.9" fill="' + bg + '"/>';
+        } else if (type === 'fixed_red_light') {
+            glyph = cameraGlyph +
+                '<circle cx="19" cy="5" r="4" fill="#ffffff"/>' +
+                '<circle cx="19" cy="5" r="2.2" fill="' + bg + '"/>';
+        } else if (type === 'average_speed') {
+            glyph =
+                '<circle cx="12" cy="12" r="6.6" fill="none" stroke="#ffffff" stroke-width="2.6"/>' +
+                '<line x1="7.4" y1="16.6" x2="16.6" y2="7.4" stroke="#ffffff" stroke-width="2.6"/>';
+        } else if (type === 'restricted') {
+            glyph =
+                '<circle cx="12" cy="12" r="8" fill="#ffffff"/>' +
+                '<rect x="5" y="10.4" width="14" height="3.2" rx="1.6" fill="' + bg + '"/>';
+        } else {
+            glyph = cameraGlyph;
+        }
+        return '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">' + glyph + '</svg>';
+    }
+
 
     map.on('zoom', function () {
         updateGlobeCentering();

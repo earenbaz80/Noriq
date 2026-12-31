@@ -44,6 +44,9 @@ data class NavigationGuidance(
     val radarDistanceMeters: Double? = null,
     val radarSpeedLimitKmh: Int? = null,
     val radarType: SpeedCameraType? = null,
+    /** Solo en modo zona: distancia al borde de la zona de peligro (sin punto exacto). */
+    val dangerZoneDistanceMeters: Double? = null,
+    val dangerZoneActive: Boolean = false,
     val averageZoneDistanceMeters: Double? = null,
     val averageZoneSpeedLimitKmh: Int? = null,
     val averageZoneActive: Boolean = false,
@@ -94,6 +97,9 @@ class NavigationSession(
         .filter { it.routeProgressMeters.isFinite() }
         .sortedBy { it.routeProgressMeters }
     private val alertedCameras = HashSet<Long>()
+    private val alertedDangerZones = HashSet<Long>()
+    private var insideDangerZoneId: Long? = null
+    private var radarMode: RadarAlertMode = RadarAlertMode.FULL
     private var averageZones: List<AverageSpeedZone> = route.averageSpeedZones
         .filter { zone ->
             val start = zone.routeStartMeters
@@ -116,7 +122,14 @@ class NavigationSession(
             ?: route.distanceMeters.coerceAtLeast(0.0)
     }
 
-    fun begin(latitude: Double, longitude: Double, accuracy: Float): NavigationUpdate {
+    fun begin(
+        latitude: Double,
+        longitude: Double,
+        accuracy: Float,
+        radarMode: RadarAlertMode = RadarAlertMode.FULL,
+    ): NavigationUpdate {
+        this.radarMode = radarMode
+        if (radarMode != RadarAlertMode.ZONE) insideDangerZoneId = null
         started = true
         arrived = false
         earlySpoken = false
@@ -127,6 +140,8 @@ class NavigationSession(
         lastSpeedLimitKmh = null
         offRouteCount = 0
         alertedCameras.clear()
+        alertedDangerZones.clear()
+        insideDangerZoneId = null
         insideAverageZoneId = null
         upcomingIndex = if (route.steps.size > 1) 1 else 0
 
@@ -162,8 +177,15 @@ class NavigationSession(
         return NavigationUpdate(buildGuidance(match, offRoute = false), announcements)
     }
 
-    fun update(latitude: Double, longitude: Double, accuracy: Float): NavigationUpdate {
-        if (!started) return begin(latitude, longitude, accuracy)
+    fun update(
+        latitude: Double,
+        longitude: Double,
+        accuracy: Float,
+        radarMode: RadarAlertMode = RadarAlertMode.FULL,
+    ): NavigationUpdate {
+        this.radarMode = radarMode
+        if (radarMode != RadarAlertMode.ZONE) insideDangerZoneId = null
+        if (!started) return begin(latitude, longitude, accuracy, radarMode)
 
         val match = matchLocation(latitude, longitude, hintProgress = progressMeters)
         lastMatch = match
@@ -207,11 +229,18 @@ class NavigationSession(
      * Aplica una ruta enriquecida con datos OSM posteriores al inicio. Conserva el
      * progreso y los avisos ya dados; devuelve la guía actualizada si ya se inició.
      */
-    fun applyEnrichedRoute(enriched: RouteResult): NavigationUpdate? {
+    fun applyEnrichedRoute(
+        enriched: RouteResult,
+        radarMode: RadarAlertMode? = null,
+    ): NavigationUpdate? {
         if (enriched.geometry.size != route.geometry.size ||
             enriched.distanceMeters != route.distanceMeters
         ) {
             return null
+        }
+        if (radarMode != null) {
+            this.radarMode = radarMode
+            if (radarMode != RadarAlertMode.ZONE) insideDangerZoneId = null
         }
         route = enriched
         cameras = enriched.speedCameras
@@ -313,14 +342,65 @@ class NavigationSession(
         cameras.firstOrNull { it.routeProgressMeters >= progressMeters - RADAR_PASSED_METERS }
 
     private fun queueRadarAnnouncement(announcements: MutableList<NavigationAnnouncement>) {
-        val camera = upcomingRadar() ?: return
-        val distance = (camera.routeProgressMeters - progressMeters).coerceAtLeast(0.0)
-        if (distance <= RADAR_ALERT_METERS && alertedCameras.add(camera.id)) {
+        when (radarMode) {
+            RadarAlertMode.FULL -> {
+                val camera = upcomingRadar() ?: return
+                val distance = (camera.routeProgressMeters - progressMeters).coerceAtLeast(0.0)
+                if (distance <= RADAR_ALERT_METERS && alertedCameras.add(camera.id)) {
+                    announcements.add(
+                        NavigationAnnouncement(
+                            templates.radar(distance, camera.speedLimitKmh, camera.type),
+                            phase = VoicePhase.RADAR,
+                        ),
+                    )
+                }
+            }
+            RadarAlertMode.ZONE -> queueDangerZoneAnnouncement(announcements)
+            RadarAlertMode.OFF -> Unit
+        }
+    }
+
+    private fun activeDangerZoneCamera(): SpeedCamera? {
+        if (arrived) return null
+        return cameras.firstOrNull { camera ->
+            val progress = camera.routeProgressMeters
+            progressMeters >= progress - DANGER_ZONE_RADIUS_METERS &&
+                progressMeters <= progress + DANGER_ZONE_RADIUS_METERS
+        }
+    }
+
+    private fun upcomingDangerZoneCamera(): SpeedCamera? {
+        if (arrived) return null
+        return cameras.firstOrNull { camera ->
+            camera.routeProgressMeters - DANGER_ZONE_RADIUS_METERS > progressMeters
+        }
+    }
+
+    private fun queueDangerZoneAnnouncement(announcements: MutableList<NavigationAnnouncement>) {
+        val active = activeDangerZoneCamera()
+        val previous = insideDangerZoneId
+        if (active != null) {
+            if (previous == null) {
+                announcements.add(
+                    NavigationAnnouncement(templates.dangerZoneEntry(), phase = VoicePhase.DANGER_ZONE),
+                )
+            }
+            insideDangerZoneId = active.id
+            return
+        }
+        if (previous != null) {
+            insideDangerZoneId = null
             announcements.add(
-                NavigationAnnouncement(
-                    templates.radar(distance, camera.speedLimitKmh, camera.type),
-                    phase = VoicePhase.RADAR,
-                ),
+                NavigationAnnouncement(templates.dangerZoneExit(), phase = VoicePhase.DANGER_ZONE),
+            )
+            return
+        }
+        val upcoming = upcomingDangerZoneCamera() ?: return
+        val distance = (upcoming.routeProgressMeters - DANGER_ZONE_RADIUS_METERS - progressMeters)
+            .coerceAtLeast(0.0)
+        if (distance <= RADAR_ALERT_METERS && alertedDangerZones.add(upcoming.id)) {
+            announcements.add(
+                NavigationAnnouncement(templates.dangerZone(distance), phase = VoicePhase.DANGER_ZONE),
             )
         }
     }
@@ -437,9 +517,20 @@ class NavigationSession(
         } else {
             0.0
         }
-        val radar = if (arrived || offRoute) null else upcomingRadar()?.let { camera ->
+        val radar = if (arrived || offRoute || radarMode != RadarAlertMode.FULL) null else upcomingRadar()?.let { camera ->
             val distance = (camera.routeProgressMeters - progressMeters).coerceAtLeast(0.0)
             if (distance <= RADAR_VISIBLE_METERS) camera to distance else null
+        }
+        val dangerActive = radarMode == RadarAlertMode.ZONE && !arrived && !offRoute &&
+            activeDangerZoneCamera() != null
+        val dangerDistance = if (radarMode == RadarAlertMode.ZONE && !arrived && !offRoute && !dangerActive) {
+            upcomingDangerZoneCamera()?.let { camera ->
+                val distance = (camera.routeProgressMeters - DANGER_ZONE_RADIUS_METERS - progressMeters)
+                    .coerceAtLeast(0.0)
+                distance.takeIf { it <= RADAR_VISIBLE_METERS }
+            }
+        } else {
+            null
         }
         val activeZone = if (arrived || offRoute) null else activeAverageZone()
         val upcomingZone = if (arrived || offRoute || activeZone != null) {
@@ -471,6 +562,8 @@ class NavigationSession(
             radarDistanceMeters = radar?.second,
             radarSpeedLimitKmh = radar?.first?.speedLimitKmh,
             radarType = radar?.first?.type,
+            dangerZoneDistanceMeters = dangerDistance,
+            dangerZoneActive = dangerActive,
             averageZoneDistanceMeters = zoneDistance,
             averageZoneSpeedLimitKmh = activeZone?.speedLimitKmh ?: upcomingZone?.speedLimitKmh,
             averageZoneActive = activeZone != null,

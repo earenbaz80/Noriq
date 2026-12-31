@@ -161,16 +161,22 @@ object OsmRoadData {
             "  node[\"highway\"=\"speed_camera\"]($bbox);\n" +
             "  node[\"highway\"=\"traffic_signals\"][\"enforcement\"]($bbox);\n" +
             "  node[\"highway\"=\"traffic_signals\"][\"speed_camera\"]($bbox);\n" +
-            "  node[\"enforcement\"~\"mobile_speed_camera|mobile speed camera|red_light|redlight|red light\",i]($bbox);\n" +
+            "  node[\"enforcement\"~\"$NODE_ENFORCEMENT_REGEX\",i]($bbox);\n" +
             "  node[\"speed_camera\"]($bbox);\n" +
             "  way[\"enforcement\"=\"average_speed\"]($bbox);\n" +
-            "  rel[\"type\"=\"enforcement\"][\"enforcement\"~\"average_speed|average speed|maxspeed|traffic_signals|traffic signals|red_light|redlight|red light|mobile_speed_camera|mobile speed camera\",i]($bbox);\n" +
+            "  rel[\"type\"=\"enforcement\"][\"enforcement\"~\"$RELATION_ENFORCEMENT_REGEX\",i]($bbox);\n" +
             ");\nout body geom;"
     }
 
     private val LIMIT_FILTERS = listOf(
         "way[\"highway\"][\"maxspeed\"]",
     )
+
+    private const val NODE_ENFORCEMENT_REGEX =
+        "mobile_speed_camera|mobile speed camera|red_light|redlight|red light|maxspeed|access|bus_lane|restricted_area|lane_violation"
+
+    private const val RELATION_ENFORCEMENT_REGEX =
+        "average_speed|average speed|maxspeed|traffic_signals|traffic signals|red_light|redlight|red light|mobile_speed_camera|mobile speed camera|access|bus_lane|restricted_area|lane_violation"
 
     private val DETAIL_FILTERS = listOf(
         "way[\"highway\"][\"turn:lanes\"]",
@@ -181,10 +187,10 @@ object OsmRoadData {
         "node[\"highway\"=\"motorway_junction\"]",
         "node[\"highway\"=\"speed_camera\"]",
         "node[\"highway\"=\"traffic_signals\"]",
-        "node[\"enforcement\"~\"mobile_speed_camera|mobile speed camera|red_light|redlight|red light\",i]",
+        "node[\"enforcement\"~\"$NODE_ENFORCEMENT_REGEX\",i]",
         "node[\"speed_camera\"]",
         "way[\"enforcement\"=\"average_speed\"]",
-        "rel[\"type\"=\"enforcement\"][\"enforcement\"~\"average_speed|average speed|maxspeed|traffic_signals|traffic signals|red_light|redlight|red light|mobile_speed_camera|mobile speed camera\",i]",
+        "rel[\"type\"=\"enforcement\"][\"enforcement\"~\"$RELATION_ENFORCEMENT_REGEX\",i]",
     )
 
     internal fun buildLimitsQuery(route: RouteResult): String? =
@@ -400,6 +406,9 @@ object OsmRoadData {
      * adicional es una cámara fija. Se reconocen valores de `enforcement`
      * como `maxspeed`, `mobile_speed_camera`, `traffic_signals` y
      * `red_light_camera`, además de `speed_camera` y `speed_camera:type`.
+     * Si la cámara controla velocidad y semáforo se marca `FIXED_RED_LIGHT`.
+     * `enforcement=access` (carril bus, zona restringida o invasión de carril) se
+     * marca `RESTRICTED`. `enforcement=toll` o `check` no son cámaras de tráfico.
      */
     fun parseCameraType(tags: Map<String, String>): SpeedCameraType? {
         val raw = listOf("speed_camera", "speed_camera:type", "speed_camera_type", "enforcement", "camera:type")
@@ -410,13 +419,27 @@ object OsmRoadData {
             .replace('-', '_')
             .replace(' ', '_')
         val highway = tags["highway"]?.trim()?.lowercase(Locale.ROOT)
+        val speedValue = tags["speed_camera"]?.trim()?.lowercase(Locale.ROOT)
         val mobile = (raw.contains("mobile") && !raw.contains("mobile_phone")) ||
             raw.contains("móvil") || raw.contains("movil")
+        val redLight = raw.contains("red_light") || raw.contains("redlight") ||
+            raw.contains("traffic_signals") || raw.contains("stop_lights")
+        val speedEvidence = raw.contains("fixed") || raw.contains("fijo") ||
+            raw.contains("stationary") || raw.contains("gatso") ||
+            raw.contains("truvelo") || raw.contains("poliscan") ||
+            raw.contains("hadecs") || raw.contains("maxspeed") ||
+            raw.contains("speed_limit") || raw.contains("radar") ||
+            speedValue == "yes" || speedValue == "true" || speedValue == "fixed" ||
+            highway == "speed_camera"
+        val restricted = raw.contains("access") || raw.contains("bus_lane") ||
+            raw.contains("restricted_area") || raw.contains("lane_violation") ||
+            raw.contains("turn_restriction")
         return when {
             raw.contains("average_speed") || raw.contains("specs") ||
                 raw.contains("section") -> SpeedCameraType.AVERAGE_SPEED
-            raw.contains("red_light") || raw.contains("redlight") ||
-                raw.contains("traffic_signals") || raw.contains("stop_lights") -> SpeedCameraType.RED_LIGHT
+            redLight && speedEvidence -> SpeedCameraType.FIXED_RED_LIGHT
+            redLight -> SpeedCameraType.RED_LIGHT
+            restricted -> SpeedCameraType.RESTRICTED
             mobile -> SpeedCameraType.MOBILE
             raw.contains("fixed") || raw.contains("fijo") || raw.contains("stationary") ||
                 raw.contains("gatso") || raw.contains("truvelo") || raw.contains("poliscan") ||

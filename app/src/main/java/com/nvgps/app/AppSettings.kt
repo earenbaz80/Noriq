@@ -167,6 +167,12 @@ class AppSettings(context: Context) {
             prefs.edit().putString(KEY_LOCATION_MARKER, normalizeMarker(value)).apply()
         }
 
+    var routeBarEnabled: Boolean
+        get() = prefs.getBoolean(KEY_ROUTE_BAR, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_ROUTE_BAR, value).apply()
+        }
+
     var overspeedAlert: Boolean
         get() = prefs.getBoolean(KEY_OVERSPEED, true)
         set(value) {
@@ -355,6 +361,7 @@ class AppSettings(context: Context) {
         private const val KEY_SHOW_PLACE_NAMES = "show_place_names"
         private const val KEY_START_VIEW = "start_view"
         private const val KEY_MAP_ORIENTATION = "map_orientation"
+        private const val KEY_ROUTE_BAR = "route_bar_enabled"
         private const val KEY_SHOW_ZOOM_BUTTONS = "show_zoom_buttons"
         private const val KEY_AVOID_UNPAVED = "avoid_unpaved"
         private const val KEY_AVOID_TUNNELS = "avoid_tunnels"
