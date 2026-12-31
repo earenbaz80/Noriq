@@ -626,6 +626,7 @@ fun RouteSummaryCard(
     route: RouteResult,
     onStart: () -> Unit,
     onCancel: () -> Unit,
+    onSimulate: (() -> Unit)? = null,
     country: CountryRules? = null,
     onExportGpx: (() -> Unit)? = null,
     metric: Boolean = country?.metric ?: true,
@@ -728,6 +729,12 @@ fun RouteSummaryCard(
                             onStart = onStart,
                             modifier = Modifier.fillMaxWidth(),
                         )
+                        if (onSimulate != null) {
+                            RouteSimulateButton(
+                                onSimulate = onSimulate,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
                         RouteCancelButton(
                             onCancel = onCancel,
                             modifier = Modifier.fillMaxWidth(),
@@ -744,13 +751,32 @@ fun RouteSummaryCard(
                     modifier = Modifier.widthIn(max = 300.dp),
                 )
                 Spacer(Modifier.height(10.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                if (onSimulate != null) {
                     RouteStartButton(
                         onStart = onStart,
-                        modifier = Modifier.widthIn(min = 170.dp),
+                        modifier = Modifier.fillMaxWidth(),
                     )
-                    Spacer(Modifier.width(10.dp))
-                    RouteCancelButton(onCancel = onCancel)
+                    Spacer(Modifier.height(8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        RouteSimulateButton(
+                            onSimulate = onSimulate,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        RouteCancelButton(
+                            onCancel = onCancel,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                } else {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        RouteStartButton(
+                            onStart = onStart,
+                            modifier = Modifier.widthIn(min = 170.dp),
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        RouteCancelButton(onCancel = onCancel)
+                    }
                 }
             }
         }
@@ -970,6 +996,36 @@ private fun RouteStartButton(
         Text(
             text = stringResource(R.string.route_start),
             fontWeight = FontWeight.Bold,
+            fontSize = 15.sp,
+        )
+    }
+}
+
+@Composable
+private fun RouteSimulateButton(
+    onSimulate: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    OutlinedButton(
+        onClick = onSimulate,
+        modifier = modifier
+            .height(50.dp)
+            .pressSink(),
+        shape = RoundedCornerShape(0.dp),
+        border = BorderStroke(1.dp, UiBlue),
+        contentPadding = PaddingValues(horizontal = 16.dp),
+    ) {
+        Icon(
+            painter = painterResource(R.drawable.ic_navigation),
+            contentDescription = null,
+            tint = UiBlue,
+            modifier = Modifier.size(18.dp),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = stringResource(R.string.route_simulate),
+            color = UiBlue,
+            fontWeight = FontWeight.SemiBold,
             fontSize = 15.sp,
         )
     }

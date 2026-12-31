@@ -140,6 +140,7 @@ import com.nvgps.app.navigation.VoiceTemplates
 import com.nvgps.app.navigation.VoicePhase
 import com.nvgps.app.navigation.bearingDegrees
 import com.nvgps.app.navigation.buildRouteVariants
+import com.nvgps.app.navigation.routePointAtDistance
 import com.nvgps.app.navigation.forVehicleProfile
 import com.nvgps.app.navigation.hasSpeedLimits
 import com.nvgps.app.navigation.haversineMeters
@@ -320,6 +321,7 @@ fun NvGpsApp(
     var routeRequestId by remember { mutableIntStateOf(0) }
     var osmLimitsState by remember { mutableStateOf(OsmLimitsState.AVAILABLE) }
     var navigationSession by remember { mutableStateOf<NavigationSession?>(null) }
+    var navigationSimulation by remember { mutableStateOf(false) }
     var overspeedSpoken by remember(navigationSession) { mutableStateOf(false) }
     var guidance by remember { mutableStateOf<NavigationGuidance?>(null) }
     var isRerouting by remember { mutableStateOf(false) }
@@ -614,8 +616,10 @@ fun NvGpsApp(
             onDispose { }
         } else {
             val tracker = LocationTracker(context.applicationContext) { location ->
-                userLocation = location
-                cruiseLocationFlow.value = location
+                if (!navigationSimulation) {
+                    userLocation = location
+                    cruiseLocationFlow.value = location
+                }
             }
             tracker.start()
             onDispose { tracker.stop() }
@@ -1134,9 +1138,10 @@ fun NvGpsApp(
         }
     }
 
-    fun startNavigation() {
+    fun startNavigation(simulated: Boolean = false) {
         val activeRoute = route ?: return
         val target = destination ?: return
+        navigationSimulation = simulated
         routeError = null
         isRerouting = false
         rerouteMessage = null
@@ -1153,27 +1158,44 @@ fun NvGpsApp(
                 null,
             )
         }
-        // Al comenzar, recalcula desde la posición actual si el coche ya se movió.
-        val location = userLocation
-        if (location != null && isOnline && !offlineActive &&
-            selectedRouteVariant != RouteVariantKind.ALTERNATIVE &&
-            activeRoute.geometry.isNotEmpty()
-        ) {
-            val from = LatLng(location.latitude, location.longitude)
-            if (haversineMeters(from, activeRoute.geometry.first()) > 40.0) {
-                requestRoute(
-                    fromLatitude = location.latitude,
-                    fromLongitude = location.longitude,
-                    target = target,
-                    fit = false,
-                    isReroute = true,
+        if (simulated) {
+            val geometry = activeRoute.geometry
+            if (geometry.size >= 2) {
+                val start = geometry.first()
+                userLocation = UserLocation(
+                    latitude = start.latitude,
+                    longitude = start.longitude,
+                    accuracy = 5f,
+                    speed = if (activeProfile.motorized) 12f else 4f,
+                    bearing = bearingDegrees(start, geometry[1]).toFloat(),
+                    altitude = 0.0,
                 )
+            }
+            Toast.makeText(context, R.string.nav_simulated_started, Toast.LENGTH_SHORT).show()
+        } else {
+            // Al comenzar, recalcula desde la posición actual si el coche ya se movió.
+            val location = userLocation
+            if (location != null && isOnline && !offlineActive &&
+                selectedRouteVariant != RouteVariantKind.ALTERNATIVE &&
+                activeRoute.geometry.isNotEmpty()
+            ) {
+                val from = LatLng(location.latitude, location.longitude)
+                if (haversineMeters(from, activeRoute.geometry.first()) > 40.0) {
+                    requestRoute(
+                        fromLatitude = location.latitude,
+                        fromLongitude = location.longitude,
+                        target = target,
+                        fit = false,
+                        isReroute = true,
+                    )
+                }
             }
         }
     }
 
     fun finishNavigation() {
         routeRequestId += 1
+        navigationSimulation = false
         navigationSession = null
         navCountryAnchor = null
         guidance = null
@@ -2019,6 +2041,38 @@ fun NvGpsApp(
         }
     }
 
+    LaunchedEffect(navigationSimulation, navigationSession) {
+        if (!navigationSimulation || navigationSession == null) return@LaunchedEffect
+        val activeRoute = route ?: return@LaunchedEffect
+        val geometry = activeRoute.geometry
+        val total = activeRoute.distanceMeters
+        if (geometry.size < 2 || total <= 0.0) return@LaunchedEffect
+        val motorized = activeProfile.motorized
+        val averageSpeed = total / activeRoute.durationSeconds.coerceAtLeast(1.0)
+        val speed = if (motorized) {
+            (averageSpeed * 2.5).coerceIn(11.0, 40.0)
+        } else {
+            (averageSpeed * 6.0).coerceIn(3.5, 15.0)
+        }
+        var travelled = 0.0
+        while (true) {
+            val point = routePointAtDistance(geometry, travelled) ?: break
+            val simulated = UserLocation(
+                latitude = point.latitude,
+                longitude = point.longitude,
+                accuracy = 5f,
+                speed = speed.toFloat(),
+                bearing = point.bearingDegrees,
+                altitude = 0.0,
+            )
+            userLocation = simulated
+            cruiseLocationFlow.value = simulated
+            if (travelled >= total) break
+            travelled += speed
+            delay(1000L)
+        }
+    }
+
     LaunchedEffect(mapTheme, mapReady, webView) {
         if (mapReady && mapError == null) {
             webView?.evaluateJavascript(
@@ -2838,6 +2892,7 @@ fun NvGpsApp(
                         destinationName = destinationName,
                         route = currentRoute,
                         onStart = { startNavigation() },
+                        onSimulate = { startNavigation(simulated = true) },
                         onCancel = { cancelRoute() },
                         country = countryRules,
                         metric = useMetric,
