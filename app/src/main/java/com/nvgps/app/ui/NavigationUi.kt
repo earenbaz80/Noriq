@@ -5,6 +5,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -88,6 +89,8 @@ import com.nvgps.app.navigation.OsmLimitsState
 import com.nvgps.app.navigation.SpeedCameraType
 import com.nvgps.app.navigation.PlaceResult
 import com.nvgps.app.navigation.RouteResult
+import com.nvgps.app.navigation.RouteVariant
+import com.nvgps.app.navigation.RouteVariantKind
 import com.nvgps.app.navigation.TripStats
 import com.nvgps.app.ui.theme.RetroBorder
 import com.nvgps.app.ui.theme.RetroCoral
@@ -484,8 +487,7 @@ fun RouteLoadingCard(
         color = RetroCream.copy(alpha = 0.97f),
         shadowElevation = 10.dp,
         modifier = modifier
-            .widthIn(max = RoutePanelMaxWidth)
-            .fillMaxWidth(),
+            .widthIn(max = 360.dp),
     ) {
         Row(
             modifier = Modifier.padding(start = 16.dp, end = 6.dp, top = 14.dp, bottom = 14.dp),
@@ -497,7 +499,7 @@ fun RouteLoadingCard(
                 strokeWidth = 2.5.dp,
             )
             Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
+            Column(modifier = Modifier.widthIn(max = 260.dp)) {
                 Text(
                     text = stringResource(R.string.route_loading),
                     color = UiTextPrimary,
@@ -538,8 +540,7 @@ fun RouteErrorCard(
         color = RetroCream.copy(alpha = 0.97f),
         shadowElevation = 10.dp,
         modifier = modifier
-            .widthIn(max = RoutePanelMaxWidth)
-            .fillMaxWidth(),
+            .widthIn(max = 420.dp),
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -558,7 +559,7 @@ fun RouteErrorCard(
                     )
                 }
                 Spacer(Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
+                Column(modifier = Modifier.widthIn(max = 280.dp)) {
                     Text(
                         text = stringResource(R.string.route_error_title),
                         color = UiTextPrimary,
@@ -580,10 +581,11 @@ fun RouteErrorCard(
                 color = UiTextSecondary,
                 fontSize = 13.sp,
                 lineHeight = 17.sp,
+                modifier = Modifier.widthIn(max = 340.dp),
             )
             Spacer(Modifier.height(6.dp))
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.align(Alignment.End),
                 horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -624,19 +626,20 @@ fun RouteSummaryCard(
     metric: Boolean = country?.metric ?: true,
     use24h: Boolean = true,
     limitsState: OsmLimitsState? = null,
+    variants: List<RouteVariant> = emptyList(),
+    selectedVariantIndex: Int = -1,
+    onSelectVariant: ((Int) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val eta = remember(route, use24h) { formatEta(route.durationSeconds, use24h) }
-    AdaptivePanelWidth(
-        maxPanelWidth = RoutePanelMaxWidth,
-        wideAt = 560.dp,
-        modifier = modifier,
-    ) { wide ->
+    BoxWithConstraints(
+        modifier = modifier.widthIn(max = RoutePanelMaxWidth),
+    ) {
+        val wide = maxWidth >= 560.dp
         Surface(
             shape = RoundedCornerShape(0.dp),
             color = RetroCream.copy(alpha = 0.97f),
             shadowElevation = 10.dp,
-            modifier = Modifier.fillMaxWidth(),
         ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -655,7 +658,7 @@ fun RouteSummaryCard(
                     )
                 }
                 Spacer(Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
+                Column(modifier = Modifier.widthIn(max = 220.dp)) {
                     Text(
                         text = stringResource(R.string.route_to),
                         color = UiTextSecondary,
@@ -681,10 +684,26 @@ fun RouteSummaryCard(
                     )
                 }
             }
-            Spacer(Modifier.height(12.dp))
+            if (variants.size > 1 && onSelectVariant != null) {
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    variants.forEachIndexed { index, variant ->
+                        RouteVariantChip(
+                            variant = variant,
+                            selected = index == selectedVariantIndex,
+                            onClick = { onSelectVariant(index) },
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+            } else {
+                Spacer(Modifier.height(12.dp))
+            }
             if (wide) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                     verticalAlignment = Alignment.Top,
                 ) {
@@ -694,7 +713,7 @@ fun RouteSummaryCard(
                         eta = eta,
                         limitsState = limitsState,
                         onExportGpx = onExportGpx,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.widthIn(max = 280.dp),
                     )
                     Column(
                         modifier = Modifier.width(208.dp),
@@ -717,13 +736,13 @@ fun RouteSummaryCard(
                     eta = eta,
                     limitsState = limitsState,
                     onExportGpx = onExportGpx,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.widthIn(max = 300.dp),
                 )
                 Spacer(Modifier.height(10.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     RouteStartButton(
                         onStart = onStart,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.widthIn(min = 170.dp),
                     )
                     Spacer(Modifier.width(10.dp))
                     RouteCancelButton(onCancel = onCancel)
@@ -821,7 +840,11 @@ private fun RouteMeta(
                             add(stringResource(R.string.route_country_prefix, prefix))
                         }
                     }
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(
+                        modifier = Modifier.widthIn(
+                            max = if (onExportGpx != null) 200.dp else 280.dp,
+                        ),
+                    ) {
                         Text(
                             text = stringResource(
                                 R.string.route_country_info,
@@ -842,8 +865,6 @@ private fun RouteMeta(
                             )
                         }
                     }
-                } else {
-                    Spacer(Modifier.weight(1f))
                 }
                 onExportGpx?.let { export ->
                     TextButton(
@@ -862,6 +883,60 @@ private fun RouteMeta(
             }
         }
     }
+}
+
+@Composable
+private fun RouteVariantChip(
+    variant: RouteVariant,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val accent = when (variant.kind) {
+        RouteVariantKind.FASTEST -> RetroTeal
+        RouteVariantKind.SHORTEST -> RetroSky
+        RouteVariantKind.ECONOMICAL -> RetroPlum
+        RouteVariantKind.ALTERNATIVE -> UiBlue
+    }
+    val background = when (variant.kind) {
+        RouteVariantKind.FASTEST -> RetroTealSoft
+        RouteVariantKind.SHORTEST -> RetroSkySoft
+        RouteVariantKind.ECONOMICAL -> RetroPlumSoft
+        RouteVariantKind.ALTERNATIVE -> UiSoftBlue
+    }
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = if (selected) accent else background,
+        shadowElevation = if (selected) 3.dp else 0.dp,
+        modifier = Modifier
+            .pressSink()
+            .plainClickable(onClick = onClick),
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+        ) {
+            Text(
+                text = stringResource(variantLabelRes(variant.kind)),
+                color = if (selected) Color.White else accent,
+                fontWeight = FontWeight.Bold,
+                fontSize = 12.sp,
+                maxLines = 1,
+            )
+            Text(
+                text = "${formatDuration(variant.route.durationSeconds)} · " +
+                    formatDistanceMeters(variant.route.distanceMeters),
+                color = if (selected) Color.White.copy(alpha = 0.9f) else UiTextSecondary,
+                fontSize = 10.5.sp,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+private fun variantLabelRes(kind: RouteVariantKind): Int = when (kind) {
+    RouteVariantKind.FASTEST -> R.string.route_variant_fastest
+    RouteVariantKind.SHORTEST -> R.string.route_variant_shortest
+    RouteVariantKind.ECONOMICAL -> R.string.route_variant_economical
+    RouteVariantKind.ALTERNATIVE -> R.string.route_variant_alternative
 }
 
 @Composable
@@ -1360,7 +1435,6 @@ fun NavigationHud(
 ) {
     Column(
         modifier = modifier
-            .fillMaxWidth()
             .widthIn(max = 360.dp),
         verticalArrangement = Arrangement.spacedBy(7.dp),
     ) {
@@ -1395,7 +1469,7 @@ fun NavigationHud(
                         tint = Color.White,
                     )
                     Spacer(Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(modifier = Modifier.widthIn(max = 250.dp)) {
                         Text(
                             text = stringResource(R.string.nav_arrived_title),
                             color = Color.White,
@@ -1505,7 +1579,7 @@ private fun NavigationCardSurface(
         shape = RoundedCornerShape(9.dp),
         color = color,
         shadowElevation = 8.dp,
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier,
     ) {
         content()
     }
@@ -1516,7 +1590,6 @@ private fun NavigationInstructionCard(guidance: NavigationGuidance) {
     NavigationCardSurface {
         Row(
             modifier = Modifier
-                .fillMaxWidth()
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -1526,7 +1599,7 @@ private fun NavigationInstructionCard(guidance: NavigationGuidance) {
                 tint = Color.White,
             )
             Spacer(Modifier.width(10.dp))
-            Column(modifier = Modifier.weight(1f)) {
+            Column(modifier = Modifier.widthIn(max = 250.dp)) {
                 Text(
                     text = tomTomManeuverDistance(guidance),
                     color = Color.White,
@@ -1562,7 +1635,7 @@ private fun NavigationAlertCards(
     metric: Boolean,
 ) {
     Column(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier,
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         if (guidance.laneGuide != null) {
@@ -1570,7 +1643,7 @@ private fun NavigationAlertCards(
                 shape = RoundedCornerShape(9.dp),
                 color = Color.White.copy(alpha = 0.95f),
                 shadowElevation = 6.dp,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.widthIn(max = 340.dp),
             ) {
                 Box(
                     modifier = Modifier
@@ -1589,7 +1662,6 @@ private fun NavigationAlertCards(
                     shape = RoundedCornerShape(9.dp),
                     color = Color.White.copy(alpha = 0.95f),
                     shadowElevation = 6.dp,
-                    modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
                         text = stringResource(R.string.nav_lane_hint, hint),
@@ -1598,7 +1670,9 @@ private fun NavigationAlertCards(
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                        modifier = Modifier
+                            .widthIn(max = 320.dp)
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
                     )
                 }
             }
@@ -1625,7 +1699,6 @@ private fun NavigationAlertCards(
                 shape = RoundedCornerShape(9.dp),
                 color = NavigationSidebarColor.copy(alpha = 0.92f),
                 shadowElevation = 5.dp,
-                modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(
                     text = stringResource(R.string.nav_signpost, sign),
@@ -1634,7 +1707,9 @@ private fun NavigationAlertCards(
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                    modifier = Modifier
+                        .widthIn(max = 320.dp)
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
                 )
             }
         }
@@ -1647,7 +1722,6 @@ private fun NavigationBannerCard(text: String, color: Color) {
         shape = RoundedCornerShape(9.dp),
         color = color,
         shadowElevation = 5.dp,
-        modifier = Modifier.fillMaxWidth(),
     ) {
         Text(
             text = text,
@@ -1656,7 +1730,9 @@ private fun NavigationBannerCard(text: String, color: Color) {
             fontSize = 12.5.sp,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+            modifier = Modifier
+                .widthIn(max = 320.dp)
+                .padding(horizontal = 10.dp, vertical = 7.dp),
         )
     }
 }
@@ -1672,15 +1748,12 @@ private fun NavigationStatusCard(
         shape = RoundedCornerShape(9.dp),
         color = Color.White.copy(alpha = 0.94f),
         shadowElevation = 5.dp,
-        modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 8.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(modifier = Modifier.weight(1f)) {
+            Box(modifier = Modifier.widthIn(max = 260.dp)) {
                 when {
                     isRerouting -> Row(verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(

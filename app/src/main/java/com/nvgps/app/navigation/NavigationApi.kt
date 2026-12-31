@@ -28,6 +28,13 @@ data class RouteOptions(
     val avoidTunnels: Boolean = false,
     val shortest: Boolean = false,
     val profile: VehicleProfile = VehicleProfile.CAR,
+    val alternates: Int = 0,
+)
+
+/** Ruta principal y alternativas devueltas por Valhalla. */
+data class RouteResponse(
+    val route: RouteResult,
+    val alternates: List<RouteResult> = emptyList(),
 )
 
 object NavigationApi {
@@ -47,6 +54,7 @@ object NavigationApi {
         val route: RouteResult,
         val baseRoute: RouteResult? = null,
         val localData: OsmRoadResponse? = null,
+        val alternates: List<RouteResult> = emptyList(),
     )
 
     fun search(query: String, onResult: (Result<List<PlaceResult>>) -> Unit) {
@@ -65,75 +73,125 @@ object NavigationApi {
         offlineOsm: OfflineOsmProvider? = null,
         onOsmLimits: ((RouteResult?, Boolean) -> Unit)? = null,
         onOsmDetails: ((RouteResult) -> Unit)? = null,
-        onResult: (Result<RouteResult>) -> Unit,
+        onResult: (Result<RouteResponse>) -> Unit,
     ) {
         executor.execute {
             val fetched = runCatching {
                 fetchRoute(fromLatitude, fromLongitude, toLatitude, toLongitude, options, offlineOsm)
             }
-            mainHandler.post { onResult(fetched.map { it.route }) }
+            mainHandler.post {
+                onResult(fetched.map { RouteResponse(it.route, it.alternates) })
+            }
             val initial = fetched.getOrNull() ?: return@execute
             val baseRoute = initial.baseRoute ?: return@execute
             if (onOsmLimits == null && onOsmDetails == null) return@execute
             // Overpass va en otro hilo: no bloquea la ruta ni la cola de búsquedas.
             osmExecutor.execute {
-                val localData = initial.localData
-                var limitsData: OsmRoadResponse? = null
-                val limitsResult = runCatching {
-                    OsmRoadRepository.loadRouteLimits(baseRoute)
-                }.getOrNull()
-                if (limitsResult != null && limitsResult.success && limitsResult.response.hasData()) {
-                    val limitsResponse = limitsResult.response
-                    limitsData = limitsResponse
-                    val merged = if (localData != null) {
-                        OsmRoadData.mergeResponses(limitsResponse, localData)
-                    } else {
-                        limitsResponse
-                    }
-                    val limitsRoute = runCatching {
-                        OsmRoadData.apply(baseRoute, merged).forVehicleProfile(options.profile)
-                    }.getOrNull()
-                    val available = limitsRoute?.hasSpeedLimits() == true
-                    onOsmLimits?.let { callback ->
-                        val update = limitsRoute.takeIf { available }
-                        mainHandler.post { callback(update, available) }
-                    }
-                } else {
-                    onOsmLimits?.let { callback ->
-                        mainHandler.post { callback(null, false) }
-                    }
-                }
+                loadRouteOsm(
+                    baseRoute = baseRoute,
+                    localData = initial.localData,
+                    options = options,
+                    onOsmLimits = onOsmLimits,
+                    onOsmDetails = onOsmDetails,
+                )
+            }
+        }
+    }
 
-                val detailsResult = runCatching {
-                    OsmRoadRepository.loadRouteDetails(baseRoute)
+    /**
+     * Carga límites, radares y avisos OSM para una ruta ya calculada (por ejemplo,
+     * una variante elegida antes de navegar). No vuelve a pedir la ruta a Valhalla.
+     */
+    fun enrichRoute(
+        route: RouteResult,
+        options: RouteOptions = RouteOptions(),
+        offlineOsm: OfflineOsmProvider? = null,
+        onOsmLimits: ((RouteResult?, Boolean) -> Unit)? = null,
+        onOsmDetails: ((RouteResult) -> Unit)? = null,
+    ) {
+        if (!options.profile.motorized) return
+        osmExecutor.execute {
+            val localData = runCatching { offlineOsm?.load(route) }.getOrNull()
+            if (localData != null) {
+                val localRoute = runCatching {
+                    OsmRoadData.enrichLocal(route, localData).forVehicleProfile(options.profile)
                 }.getOrNull()
-                val detailsData = detailsResult?.response?.takeIf {
-                    detailsResult.success && it.hasData()
+                if (localRoute != null) {
+                    mainHandler.post { onOsmDetails?.invoke(localRoute) }
                 }
-                val limitsForMerge = limitsData
-                var merged = detailsData
-                if (limitsForMerge != null) {
-                    merged = if (merged != null) {
-                        OsmRoadData.mergeResponses(limitsForMerge, merged)
-                    } else {
-                        limitsForMerge
-                    }
-                }
-                if (localData != null) {
-                    merged = if (merged != null) {
-                        OsmRoadData.mergeResponses(merged, localData)
-                    } else {
-                        localData
-                    }
-                }
-                if (onOsmDetails != null && merged != null) {
-                    val fullRoute = runCatching {
-                        OsmRoadData.apply(baseRoute, merged).forVehicleProfile(options.profile)
-                    }.getOrNull()
-                    if (fullRoute != null) {
-                        mainHandler.post { onOsmDetails(fullRoute) }
-                    }
-                }
+            }
+            loadRouteOsm(
+                baseRoute = route,
+                localData = localData,
+                options = options,
+                onOsmLimits = onOsmLimits,
+                onOsmDetails = onOsmDetails,
+            )
+        }
+    }
+
+    /** Consulta Overpass y entrega los datos OSM en el hilo principal. */
+    private fun loadRouteOsm(
+        baseRoute: RouteResult,
+        localData: OsmRoadResponse?,
+        options: RouteOptions,
+        onOsmLimits: ((RouteResult?, Boolean) -> Unit)?,
+        onOsmDetails: ((RouteResult) -> Unit)?,
+    ) {
+        var limitsData: OsmRoadResponse? = null
+        val limitsResult = runCatching {
+            OsmRoadRepository.loadRouteLimits(baseRoute)
+        }.getOrNull()
+        if (limitsResult != null && limitsResult.success && limitsResult.response.hasData()) {
+            val limitsResponse = limitsResult.response
+            limitsData = limitsResponse
+            val merged = if (localData != null) {
+                OsmRoadData.mergeResponses(limitsResponse, localData)
+            } else {
+                limitsResponse
+            }
+            val limitsRoute = runCatching {
+                OsmRoadData.apply(baseRoute, merged).forVehicleProfile(options.profile)
+            }.getOrNull()
+            val available = limitsRoute?.hasSpeedLimits() == true
+            onOsmLimits?.let { callback ->
+                val update = limitsRoute.takeIf { available }
+                mainHandler.post { callback(update, available) }
+            }
+        } else {
+            onOsmLimits?.let { callback ->
+                mainHandler.post { callback(null, false) }
+            }
+        }
+
+        val detailsResult = runCatching {
+            OsmRoadRepository.loadRouteDetails(baseRoute)
+        }.getOrNull()
+        val detailsData = detailsResult?.response?.takeIf {
+            detailsResult.success && it.hasData()
+        }
+        val limitsForMerge = limitsData
+        var merged = detailsData
+        if (limitsForMerge != null) {
+            merged = if (merged != null) {
+                OsmRoadData.mergeResponses(limitsForMerge, merged)
+            } else {
+                limitsForMerge
+            }
+        }
+        if (localData != null) {
+            merged = if (merged != null) {
+                OsmRoadData.mergeResponses(merged, localData)
+            } else {
+                localData
+            }
+        }
+        if (onOsmDetails != null && merged != null) {
+            val fullRoute = runCatching {
+                OsmRoadData.apply(baseRoute, merged).forVehicleProfile(options.profile)
+            }.getOrNull()
+            if (fullRoute != null) {
+                mainHandler.post { onOsmDetails(fullRoute) }
             }
         }
     }
@@ -251,26 +309,50 @@ object NavigationApi {
         } finally {
             connection.disconnect()
         }
-        val route = parseRoute(body)
+        val root = JSONObject(body)
+        val route = parseRouteRoot(root)
+        val alternates = parseAlternates(root)
         // En bicicleta o a pie no se añaden radares, carriles ni límites de velocidad.
-        if (!options.profile.motorized) return FetchedRoute(route)
+        if (!options.profile.motorized) return FetchedRoute(route, alternates = alternates)
         // Los datos guardados se aplican al instante; Overpass se consulta en segundo plano.
         val localData = runCatching { offlineOsm?.load(route) }.getOrNull()
-        val initialRoute = if (localData != null) {
-            runCatching { OsmRoadData.enrichLocal(route, localData) }.getOrElse { error ->
+        fun applyLocal(source: RouteResult): RouteResult = if (localData != null) {
+            runCatching { OsmRoadData.enrichLocal(source, localData) }.getOrElse { error ->
                 Log.w(TAG, "No se pudieron aplicar datos OSM guardados: ${error.message}")
-                route
+                source
             }
         } else {
-            route
+            source
         }
-        return FetchedRoute(route = initialRoute, baseRoute = route, localData = localData)
+        val initialRoute = applyLocal(route)
+        val initialAlternates = alternates.map { applyLocal(it) }
+        return FetchedRoute(
+            route = initialRoute,
+            baseRoute = route,
+            localData = localData,
+            alternates = initialAlternates,
+        )
     }
 
-    private fun parseRoute(body: String): RouteResult {
-        val root = JSONObject(body)
+    private fun parseRouteRoot(root: JSONObject): RouteResult {
         val trip = root.optJSONObject("trip")
             ?: throw IOException("La respuesta del servicio de rutas no es válida.")
+        return parseTrip(trip)
+    }
+
+    private fun parseAlternates(root: JSONObject): List<RouteResult> {
+        val array = root.optJSONArray("alternates") ?: return emptyList()
+        val result = ArrayList<RouteResult>(array.length())
+        for (index in 0 until array.length()) {
+            val alternate = array.optJSONObject(index) ?: continue
+            val trip = alternate.optJSONObject("trip") ?: continue
+            val parsed = runCatching { parseTrip(trip) }.getOrNull() ?: continue
+            result.add(parsed)
+        }
+        return result
+    }
+
+    private fun parseTrip(trip: JSONObject): RouteResult {
         if (trip.optInt("status", 0) != 0) {
             throw IOException("No se encontró una ruta para ese destino.")
         }
@@ -363,6 +445,9 @@ object NavigationApi {
             steps = steps,
             distanceMeters = totalDistance,
             durationSeconds = durationSeconds,
+            hasToll = summary?.optBoolean("has_toll", false) == true,
+            hasHighway = summary?.optBoolean("has_highway", false) == true,
+            hasFerry = summary?.optBoolean("has_ferry", false) == true,
         )
     }
 
@@ -437,10 +522,45 @@ internal fun buildRouteRequestBody(
     request["costing"] = costing
     request["language"] = "es-ES"
     request["units"] = "kilometers"
+    if (options.alternates > 0) {
+        request["alternates"] = options.alternates.coerceAtMost(3)
+    }
     if (costingOptions.isNotEmpty()) {
         request["costing_options"] = mapOf(costing to costingOptions)
     }
     return toJson(request)
+}
+
+/**
+ * Elige las variantes útiles entre la ruta principal y las alternativas de Valhalla:
+ * más rápida (tiempo), más corta (distancia) y económica (sin peajes).
+ */
+internal fun buildRouteVariants(
+    primary: RouteResult,
+    alternates: List<RouteResult>,
+): List<RouteVariant> {
+    val candidates = listOf(primary) + alternates
+    val result = ArrayList<RouteVariant>()
+    val fastest = candidates.minByOrNull { it.durationSeconds } ?: primary
+    result.add(RouteVariant(RouteVariantKind.FASTEST, fastest))
+    val shortest = candidates.minByOrNull { it.distanceMeters }
+    if (shortest != null && shortest !== fastest &&
+        shortest.distanceMeters < fastest.distanceMeters - 20.0
+    ) {
+        result.add(RouteVariant(RouteVariantKind.SHORTEST, shortest))
+    }
+    val economical = candidates
+        .filter { !it.hasToll }
+        .minByOrNull { it.durationSeconds }
+    if (economical != null && result.none { it.route === economical }) {
+        result.add(RouteVariant(RouteVariantKind.ECONOMICAL, economical))
+    }
+    for (candidate in candidates) {
+        if (result.none { it.route === candidate }) {
+            result.add(RouteVariant(RouteVariantKind.ALTERNATIVE, candidate))
+        }
+    }
+    return result
 }
 
 private fun toJson(value: Any?): String = when (value) {

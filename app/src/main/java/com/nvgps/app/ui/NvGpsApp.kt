@@ -124,12 +124,15 @@ import com.nvgps.app.navigation.NavigationSession
 import com.nvgps.app.navigation.PlaceResult
 import com.nvgps.app.navigation.RouteOptions
 import com.nvgps.app.navigation.RouteResult
+import com.nvgps.app.navigation.RouteVariant
+import com.nvgps.app.navigation.RouteVariantKind
 import com.nvgps.app.navigation.TripStats
 import com.nvgps.app.navigation.VehicleProfile
 import com.nvgps.app.navigation.VoiceGuidance
 import com.nvgps.app.navigation.VoiceTemplates
 import com.nvgps.app.navigation.VoicePhase
 import com.nvgps.app.navigation.bearingDegrees
+import com.nvgps.app.navigation.buildRouteVariants
 import com.nvgps.app.navigation.forVehicleProfile
 import com.nvgps.app.navigation.hasSpeedLimits
 import com.nvgps.app.navigation.haversineMeters
@@ -299,6 +302,9 @@ fun NvGpsApp(
     var lastSubmittedQuery by remember { mutableStateOf("") }
     var destination by remember { mutableStateOf<PlaceResult?>(null) }
     var route by remember { mutableStateOf<RouteResult?>(null) }
+    var routeVariants by remember { mutableStateOf<List<RouteVariant>>(emptyList()) }
+    var selectedRouteVariant by remember { mutableStateOf<RouteVariantKind?>(null) }
+    var selectedVariantIndex by remember { mutableIntStateOf(-1) }
     var routeLoading by remember { mutableStateOf(false) }
     var routeError by remember { mutableStateOf<String?>(null) }
     var routeRequestId by remember { mutableIntStateOf(0) }
@@ -460,6 +466,9 @@ fun NvGpsApp(
         searchRequestId += 1
         searchState = SearchUiState.Idle
         route = importedRoute
+        routeVariants = emptyList()
+        selectedRouteVariant = null
+        selectedVariantIndex = -1
         destination = place
         val profile = VehicleProfile.fromKey(vehicleProfile)
         osmLimitsState = if (!profile.motorized || importedRoute.hasSpeedLimits()) {
@@ -621,6 +630,14 @@ fun NvGpsApp(
         }
     }
 
+    fun updateVariantRoute(index: Int, updated: RouteResult) {
+        if (index !in routeVariants.indices) return
+        val variant = routeVariants[index]
+        routeVariants = routeVariants.toMutableList().also { list ->
+            list[index] = variant.copy(route = updated)
+        }
+    }
+
     fun requestRoute(
         fromLatitude: Double,
         fromLongitude: Double,
@@ -629,6 +646,7 @@ fun NvGpsApp(
         isReroute: Boolean,
     ) {
         val profile = VehicleProfile.fromKey(vehicleProfile)
+        val activeVariantKind = selectedRouteVariant
         routeRequestId += 1
         val requestId = routeRequestId
         osmLimitsState = if (profile.motorized) {
@@ -642,12 +660,24 @@ fun NvGpsApp(
         } else {
             routeLoading = true
             routeError = null
+            routeVariants = emptyList()
+            selectedVariantIndex = -1
+            selectedRouteVariant = null
         }
         val localZones = offlineZones
 
         fun applyOsmUpdate(enriched: RouteResult) {
             val enrichedRoute = enriched.forVehicleProfile(profile)
+            val current = route
+            // Los datos OSM deben corresponder a la ruta activa; si no, se ignoran.
+            if (current == null ||
+                current.geometry.size != enrichedRoute.geometry.size ||
+                current.distanceMeters != enrichedRoute.distanceMeters
+            ) {
+                return
+            }
             route = enrichedRoute
+            updateVariantRoute(selectedVariantIndex, enrichedRoute)
             navigationSession?.let { session ->
                 val update = session.applyEnrichedRoute(enrichedRoute) ?: return@let
                 val effectiveRadarWarnings = radarWarnings && profile.motorized &&
@@ -673,13 +703,21 @@ fun NvGpsApp(
             toLatitude = target.latitude,
             toLongitude = target.longitude,
             options = RouteOptions(
-                avoidTolls = avoidTolls,
+                avoidTolls = avoidTolls || activeVariantKind == RouteVariantKind.ECONOMICAL,
                 avoidHighways = avoidHighways,
                 avoidFerries = avoidFerries,
                 avoidUnpaved = avoidUnpaved,
                 avoidTunnels = avoidTunnels,
-                shortest = routeType == AppSettings.ROUTE_SHORTEST,
+                shortest = when (activeVariantKind) {
+                    RouteVariantKind.SHORTEST -> true
+                    RouteVariantKind.FASTEST,
+                    RouteVariantKind.ECONOMICAL,
+                    RouteVariantKind.ALTERNATIVE,
+                    -> false
+                    null -> routeType == AppSettings.ROUTE_SHORTEST
+                },
                 profile = profile,
+                alternates = if (isReroute) 0 else 3,
             ),
             offlineOsm = OfflineOsmProvider { computed ->
                 offlineStore.loadOsmDataForGeometry(computed.geometry, localZones)
@@ -702,7 +740,7 @@ fun NvGpsApp(
         ) { result ->
             if (requestId == routeRequestId) {
                 result.onSuccess { computed ->
-                    val profileRoute = computed.forVehicleProfile(profile)
+                    val profileRoute = computed.route.forVehicleProfile(profile)
                     if (!profile.motorized || profileRoute.hasSpeedLimits()) {
                         osmLimitsState = OsmLimitsState.AVAILABLE
                     }
@@ -713,6 +751,8 @@ fun NvGpsApp(
                         isRerouting = false
                         rerouteMessage = null
                         route = profileRoute
+                        routeVariants = emptyList()
+                        selectedVariantIndex = -1
                         destination = target
                         guidance = null
                         navigationSession = NavigationSession(
@@ -728,11 +768,31 @@ fun NvGpsApp(
                     } else {
                         routeLoading = false
                         routeError = null
-                        route = profileRoute
                         destination = target
+                        val variants = buildRouteVariants(
+                            profileRoute,
+                            computed.alternates.map { it.forVehicleProfile(profile) },
+                        )
+                        routeVariants = variants
+                        val primaryIndex = variants.indexOfFirst { it.route === profileRoute }
+                        val preferredIndex = if (activeVariantKind != null) {
+                            variants.indexOfFirst { it.kind == activeVariantKind }
+                        } else {
+                            -1
+                        }
+                        val chosenIndex = when {
+                            preferredIndex >= 0 -> preferredIndex
+                            primaryIndex >= 0 -> primaryIndex
+                            else -> 0
+                        }
+                        selectedVariantIndex = chosenIndex
+                        selectedRouteVariant = variants.getOrNull(chosenIndex)?.kind
+                            ?: RouteVariantKind.FASTEST
+                        val chosenRoute = variants.getOrNull(chosenIndex)?.route ?: profileRoute
+                        route = chosenRoute
                         if (mapReady && mapError == null) {
                             webView?.evaluateJavascript(
-                                "window.NvGps && window.NvGps.showRoute(${buildRouteJson(profileRoute, target, useMetric)}, $fit);",
+                                "window.NvGps && window.NvGps.showRoute(${buildRouteJson(chosenRoute, target, useMetric)}, $fit);",
                                 null,
                             )
                         }
@@ -757,6 +817,68 @@ fun NvGpsApp(
                 }
             }
         }
+    }
+
+    fun selectVariant(index: Int) {
+        val variant = routeVariants.getOrNull(index) ?: return
+        val target = destination ?: return
+        val profile = VehicleProfile.fromKey(vehicleProfile)
+        routeRequestId += 1
+        val requestId = routeRequestId
+        val profileRoute = variant.route.forVehicleProfile(profile)
+        selectedVariantIndex = index
+        selectedRouteVariant = variant.kind
+        routeError = null
+        route = profileRoute
+        osmLimitsState = if (!profile.motorized) {
+            OsmLimitsState.AVAILABLE
+        } else if (profileRoute.hasSpeedLimits()) {
+            OsmLimitsState.AVAILABLE
+        } else {
+            OsmLimitsState.LOADING
+        }
+        if (mapReady && mapError == null) {
+            webView?.evaluateJavascript(
+                "window.NvGps && window.NvGps.showRoute(${buildRouteJson(profileRoute, target, useMetric)}, true);",
+                null,
+            )
+        }
+        if (!profile.motorized) return
+        val localZones = offlineZones
+        fun applyEnriched(enriched: RouteResult) {
+            if (requestId != routeRequestId) return
+            val enrichedRoute = enriched.forVehicleProfile(profile)
+            route = enrichedRoute
+            updateVariantRoute(index, enrichedRoute)
+            if (mapReady && mapError == null) {
+                webView?.evaluateJavascript(
+                    "window.NvGps && window.NvGps.showRoute(${buildRouteJson(enrichedRoute, target, useMetric)}, false);",
+                    null,
+                )
+            }
+        }
+        NavigationApi.enrichRoute(
+            route = profileRoute,
+            options = RouteOptions(profile = profile),
+            offlineOsm = OfflineOsmProvider { computed ->
+                offlineStore.loadOsmDataForGeometry(computed.geometry, localZones)
+                    ?.toOsmRoadResponse()
+            },
+            onOsmLimits = { limitsRoute, available ->
+                if (requestId != routeRequestId) return@enrichRoute
+                if (limitsRoute != null) applyEnriched(limitsRoute)
+                osmLimitsState = when {
+                    available -> OsmLimitsState.AVAILABLE
+                    route?.hasSpeedLimits() == true -> OsmLimitsState.AVAILABLE
+                    else -> OsmLimitsState.UNAVAILABLE
+                }
+            },
+            onOsmDetails = { enriched ->
+                if (requestId != routeRequestId) return@enrichRoute
+                applyEnriched(enriched)
+                if (enriched.hasSpeedLimits()) osmLimitsState = OsmLimitsState.AVAILABLE
+            },
+        )
     }
 
     fun maybeReroute(session: NavigationSession, location: UserLocation, force: Boolean = false) {
@@ -882,6 +1004,9 @@ fun NvGpsApp(
             routeLoading = false
             routeError = null
             route = null
+            routeVariants = emptyList()
+            selectedRouteVariant = null
+            selectedVariantIndex = -1
             destination = null
             countryRules = null
             osmLimitsState = OsmLimitsState.AVAILABLE
@@ -910,6 +1035,9 @@ fun NvGpsApp(
         searchState = SearchUiState.Idle
         destination = place
         route = null
+        routeVariants = emptyList()
+        selectedRouteVariant = null
+        selectedVariantIndex = -1
         osmLimitsState = OsmLimitsState.AVAILABLE
         routeError = null
         routeLoading = false
@@ -962,6 +1090,9 @@ fun NvGpsApp(
         routeLoading = false
         routeError = null
         route = null
+        routeVariants = emptyList()
+        selectedRouteVariant = null
+        selectedVariantIndex = -1
         destination = null
         countryRules = null
         osmLimitsState = OsmLimitsState.AVAILABLE
@@ -978,7 +1109,7 @@ fun NvGpsApp(
 
     fun startNavigation() {
         val activeRoute = route ?: return
-        if (destination == null) return
+        val target = destination ?: return
         routeError = null
         isRerouting = false
         rerouteMessage = null
@@ -994,6 +1125,23 @@ fun NvGpsApp(
                 null,
             )
         }
+        // Al comenzar, recalcula desde la posición actual si el coche ya se movió.
+        val location = userLocation
+        if (location != null && isOnline && !offlineActive &&
+            selectedRouteVariant != RouteVariantKind.ALTERNATIVE &&
+            activeRoute.geometry.isNotEmpty()
+        ) {
+            val from = LatLng(location.latitude, location.longitude)
+            if (haversineMeters(from, activeRoute.geometry.first()) > 40.0) {
+                requestRoute(
+                    fromLatitude = location.latitude,
+                    fromLongitude = location.longitude,
+                    target = target,
+                    fit = false,
+                    isReroute = true,
+                )
+            }
+        }
     }
 
     fun finishNavigation() {
@@ -1005,6 +1153,9 @@ fun NvGpsApp(
         routeLoading = false
         routeError = null
         route = null
+        routeVariants = emptyList()
+        selectedRouteVariant = null
+        selectedVariantIndex = -1
         destination = null
         countryRules = null
         osmLimitsState = OsmLimitsState.AVAILABLE
@@ -2544,6 +2695,9 @@ fun NvGpsApp(
                         metric = useMetric,
                         use24h = timeFormat24h,
                         limitsState = if (motorizedVehicle) osmLimitsState else null,
+                        variants = routeVariants,
+                        selectedVariantIndex = selectedVariantIndex,
+                        onSelectVariant = { index -> selectVariant(index) },
                         onExportGpx = {
                             pendingGpxExport = GpxCodec.exportGpx(currentRoute, destinationName)
                             gpxExportLauncher.launch(suggestedGpxFileName(destinationName))

@@ -127,6 +127,23 @@ data class RouteResult(
     val speedLimitSigns: List<SpeedLimitSign> = emptyList(),
     val trafficSignals: List<TrafficSignal> = emptyList(),
     val averageSpeedZones: List<AverageSpeedZone> = emptyList(),
+    val hasToll: Boolean = false,
+    val hasHighway: Boolean = false,
+    val hasFerry: Boolean = false,
+)
+
+/** Tipo de variante de ruta que se ofrece antes de iniciar la navegación. */
+enum class RouteVariantKind {
+    FASTEST,
+    SHORTEST,
+    ECONOMICAL,
+    ALTERNATIVE,
+}
+
+/** Una ruta alternativa que se puede elegir antes de iniciar la navegación. */
+data class RouteVariant(
+    val kind: RouteVariantKind,
+    val route: RouteResult,
 )
 
 /** Perfil de vehículo: define el costing de Valhalla y si aplican avisos de vehículo. */

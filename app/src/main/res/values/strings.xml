@@ -42,6 +42,10 @@
     <string name="route_need_location">Activa tu ubicación para calcular la ruta.</string>
     <string name="route_need_internet_offline">Sin conexión. Para calcular la ruta necesitas Internet; la búsqueda sí funciona sin conexión.</string>
     <string name="route_to">Destino</string>
+    <string name="route_variant_fastest">Rápida</string>
+    <string name="route_variant_shortest">Más corta</string>
+    <string name="route_variant_economical">Económica</string>
+    <string name="route_variant_alternative">Alternativa</string>
     <string name="route_start">Iniciar</string>
     <string name="route_cancel">Cancelar</string>
     <string name="route_eta">Llegada %1$s</string>
