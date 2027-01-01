@@ -85,33 +85,24 @@ body.nv-night .maplibregl-ctrl-scale {
     height: 60px;
 }
 
-body.nv-car3d .nv-user-marker--car {
-    opacity: 0;
-}
-
 body.nv-walker3d .nv-user-marker--person,
 body.nv-walker3d .nv-user-marker--hiking {
     opacity: 0;
 }
 
 .nv-user-marker--car {
-    width: 64px;
-    height: 90px;
+    width: 44px;
+    height: 62px;
     transition: width 0.25s ease, height 0.25s ease;
 }
 
 .nv-user-marker--car.is-navigating {
-    width: 78px;
-    height: 109px;
+    width: 52px;
+    height: 73px;
 }
 
 .nv-user-marker--car .nv-user-marker__icon {
     filter: drop-shadow(0 5px 5px rgba(3, 8, 18, 0.5)) drop-shadow(0 1px 0.8px rgba(210, 235, 255, 0.4));
-}
-
-.nv-user-marker--car .nv-user-marker__icon svg {
-    transform: scaleY(1.08);
-    transform-origin: 50% 100%;
 }
 
 .nv-user-marker--car.is-moving .nv-user-marker__icon {

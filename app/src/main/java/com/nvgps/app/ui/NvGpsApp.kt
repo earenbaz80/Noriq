@@ -32,6 +32,7 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -40,6 +41,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -78,7 +80,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -227,6 +228,7 @@ fun NvGpsApp(
     var favorites by remember { mutableStateOf(settingsStore.loadFavorites()) }
     var favoritesOpen by remember { mutableStateOf(false) }
     var settingsOpen by remember { mutableStateOf(false) }
+    var weatherOpen by remember { mutableStateOf(false) }
     var voiceEnabled by remember { mutableStateOf(settingsStore.voiceEnabled) }
     var dashcamEnabled by remember { mutableStateOf(settingsStore.dashcamEnabled) }
     var dashcamRecording by remember { mutableStateOf(false) }
@@ -259,7 +261,19 @@ fun NvGpsApp(
     var unitsMode by remember { mutableStateOf(settingsStore.unitsMode) }
     var mapTheme by remember { mutableStateOf(settingsStore.mapTheme) }
     var mapOrientation by remember { mutableStateOf(settingsStore.mapOrientation) }
-    var locationMarker by remember { mutableStateOf(settingsStore.locationMarker) }
+    var locationMarker by remember {
+        mutableStateOf(
+            AppSettings.syncMarkerWithProfile(settingsStore.locationMarker, settingsStore.vehicleProfile),
+        )
+    }
+    LaunchedEffect(Unit) {
+        if (settingsStore.locationMarker != locationMarker) settingsStore.locationMarker = locationMarker
+    }
+    val initialMapCenter = remember {
+        val lat = settingsStore.lastLocationLatitude
+        val lon = settingsStore.lastLocationLongitude
+        if (lat.isFinite() && lon.isFinite()) LatLng(lat, lon) else null
+    }
     var showZoomButtons by remember { mutableStateOf(settingsStore.showZoomButtons) }
     var showPois by remember { mutableStateOf(settingsStore.showPois) }
     var poiCategories by remember { mutableStateOf(settingsStore.poiCategories) }
@@ -305,7 +319,7 @@ fun NvGpsApp(
     val offlineActive = offlineZones.isNotEmpty() && (forceOffline || !isOnline)
 
     var hasLocationPermission by remember { mutableStateOf(hasLocationPermission(context)) }
-    var permissionRequested by rememberSaveable { mutableStateOf(false) }
+    var permissionRequested by remember { mutableStateOf(settingsStore.locationPermissionRequested) }
     var userLocation by remember { mutableStateOf<UserLocation?>(null) }
 
     var webView by remember { mutableStateOf<WebView?>(null) }
@@ -371,7 +385,7 @@ fun NvGpsApp(
         downloadState is OfflineDownloadUiState.WaitingForWifi ||
         downloadState is OfflineDownloadUiState.Running ||
         downloadState is OfflineDownloadUiState.Failed
-    val panelOverlayActive = offlineOverlayActive || favoritesOpen || settingsOpen
+    val panelOverlayActive = offlineOverlayActive || favoritesOpen || settingsOpen || weatherOpen
     val destinationName = destination?.name.orEmpty()
 
     fun openSpeedLimitReport(latitude: Double, longitude: Double, limitKmh: Int) {
@@ -382,7 +396,7 @@ fun NvGpsApp(
         )
     }
     val mapFeatureAnchor = mapCenter ?: userLocation?.let { LatLng(it.latitude, it.longitude) }
-        ?: LatLng(40.4168, -3.7038)
+        ?: LatLng(0.0, 0.0)
     val mapFeatureLatCell = (mapFeatureAnchor.latitude * 100.0).roundToInt()
     val mapFeatureLonCell = (mapFeatureAnchor.longitude * 100.0).roundToInt()
     val latestLocation = rememberUpdatedState(userLocation)
@@ -446,6 +460,7 @@ fun NvGpsApp(
         contract = ActivityResultContracts.RequestMultiplePermissions(),
     ) {
         permissionRequested = true
+        settingsStore.locationPermissionRequested = true
         hasLocationPermission = hasLocationPermission(context)
     }
 
@@ -637,6 +652,18 @@ fun NvGpsApp(
             onDispose { tracker.stop() }
         }
     }
+
+    RequestLocationOnLaunch(
+        hasPermission = hasLocationPermission,
+        permissionRequested = permissionRequested,
+        settingsStore = settingsStore,
+        permissionLauncher = permissionLauncher,
+    )
+    SaveLastKnownLocation(
+        userLocation = userLocation,
+        navigationSimulation = navigationSimulation,
+        settingsStore = settingsStore,
+    )
 
     val toggle3D: () -> Unit = {
         val next = !is3D
@@ -1302,6 +1329,7 @@ fun NvGpsApp(
         searchOpen = false
         searchState = SearchUiState.Idle
         settingsOpen = false
+        weatherOpen = false
         favoritesOpen = true
     }
 
@@ -1309,12 +1337,26 @@ fun NvGpsApp(
         searchOpen = false
         searchState = SearchUiState.Idle
         favoritesOpen = false
+        weatherOpen = false
         settingsOpen = true
+    }
+
+    val showWeather: () -> Unit = {
+        searchOpen = false
+        searchState = SearchUiState.Idle
+        favoritesOpen = false
+        settingsOpen = false
+        weatherOpen = true
     }
 
     val selectVehicleProfile: (String) -> Unit = { mode ->
         val next = AppSettings.normalizeProfile(mode)
         if (next != vehicleProfile) {
+            // El icono del mapa sigue al modo activo salvo que sea un marcador fijo.
+            if (AppSettings.markerFollowsProfile(locationMarker)) {
+                locationMarker = AppSettings.MARKER_AUTO
+                settingsStore.locationMarker = AppSettings.MARKER_AUTO
+            }
             val wasHiking = VehicleProfile.fromKey(vehicleProfile) == VehicleProfile.HIKING
             val isHiking = VehicleProfile.fromKey(next) == VehicleProfile.HIKING
             vehicleProfile = next
@@ -2288,6 +2330,7 @@ fun NvGpsApp(
     BackHandler(enabled = cruiseActive && !isNavigating) { stopCruise() }
     BackHandler(enabled = favoritesOpen) { favoritesOpen = false }
     BackHandler(enabled = settingsOpen) { settingsOpen = false }
+    BackHandler(enabled = weatherOpen) { weatherOpen = false }
     BackHandler(enabled = searchOpen) { closeSearch() }
     BackHandler(enabled = !searchOpen && previewActive) { cancelRoute() }
     BackHandler(
@@ -2313,6 +2356,7 @@ fun NvGpsApp(
                 initialTopo = topoMap,
                 initialTheme = AppSettings.normalizeTheme(mapTheme),
                 initialProfile = VehicleProfile.fromKey(vehicleProfile).key,
+                initialCenter = initialMapCenter,
                 onWebViewCreated = { view -> webView = view },
                 onMapReady = {
                     mapReady = true
@@ -2514,8 +2558,8 @@ fun NvGpsApp(
         if (zoneSelecting) {
             val plan = remember(zoneRadiusKm, userLocation?.latitude, userLocation?.longitude) {
                 OfflinePlanner.plan(
-                    centerLat = userLocation?.latitude ?: 40.4168,
-                    centerLon = userLocation?.longitude ?: -3.7038,
+                    centerLat = mapCenter?.latitude ?: userLocation?.latitude ?: 0.0,
+                    centerLon = mapCenter?.longitude ?: userLocation?.longitude ?: 0.0,
                     radiusKm = zoneRadiusKm,
                 )
             }
@@ -2669,6 +2713,14 @@ fun NvGpsApp(
                     onClose = { favoritesOpen = false },
                 )
             }
+        } else if (weatherOpen) {
+            WeatherPanelHost(
+                latitude = userLocation?.latitude,
+                longitude = userLocation?.longitude,
+                metric = useMetric,
+                online = isOnline && !offlineActive,
+                onClose = { weatherOpen = false },
+            )
         } else if (settingsOpen) {
             Column(
                 modifier = Modifier
@@ -2934,161 +2986,43 @@ fun NvGpsApp(
                 }
             }
         } else {
-            if (isNavigating) {
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .navigationBarsPadding()
-                        .padding(start = 8.dp, bottom = 12.dp),
-                    horizontalAlignment = Alignment.Start,
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    if (dashcamRecording) {
-                        Text(
-                            text = stringResource(R.string.dashcam_rec),
-                            color = RetroCoral,
-                            style = TextStyle(
-                                shadow = OverlayTextShadow,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 13.sp,
-                            ),
-                        )
-                    }
-                    if (showCompass) {
-                        CompassRose(
-                            rotationDegrees = mapBearing,
-                            onClick = resetNorth,
-                            description = stringResource(R.string.cd_compass),
-                            size = 42.dp,
-                            labels = cardinalLabels,
-                            is3D = is3D,
-                        )
-                    }
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        NavigationRoundButton(
-                            onClick = { finishNavigation() },
-                            description = stringResource(R.string.nav_finish),
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_close),
-                                contentDescription = null,
-                                tint = RetroCoral,
-                                modifier = Modifier.size(21.dp),
-                            )
-                        }
-                        NavigationRoundButton(
-                            onClick = { hudMode = true },
-                            description = stringResource(R.string.nav_hud),
-                        ) {
-                            Text(
-                                text = stringResource(R.string.nav_hud),
-                                color = RetroInk,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 10.5.sp,
-                            )
-                        }
-                        NavigationRoundButton(
-                            onClick = recenter,
-                            description = stringResource(R.string.cd_recenter),
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_my_location),
-                                contentDescription = null,
-                                tint = RetroTeal,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                    }
-                }
-            } else if (cruiseActive) {
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .navigationBarsPadding()
-                        .padding(end = 10.dp, bottom = 12.dp),
-                    horizontalAlignment = Alignment.End,
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    if (showCompass) {
-                        CompassRose(
-                            rotationDegrees = mapBearing,
-                            onClick = resetNorth,
-                            description = stringResource(R.string.cd_compass),
-                            size = 56.dp,
-                            labels = cardinalLabels,
-                            is3D = is3D,
-                        )
-                    }
-                    OverlayControlButton(
-                        icon = painterResource(R.drawable.ic_my_location),
-                        contentDescription = stringResource(R.string.cd_recenter),
-                        onClick = recenter,
-                        size = 56.dp,
+            MapControlsOverlay(
+                isNavigating = isNavigating,
+                dashcamRecording = dashcamRecording,
+                cruiseActive = cruiseActive,
+                showCompass = showCompass,
+                mapBearing = mapBearing,
+                cardinalLabels = cardinalLabels,
+                is3D = is3D,
+                showZoomButtons = showZoomButtons,
+                vehicleProfile = vehicleProfile,
+                searchOpen = searchOpen,
+                mapReady = mapReady,
+                mapError = mapError,
+                onResetNorth = resetNorth,
+                onFinishNavigation = { finishNavigation() },
+                onEnterHud = { hudMode = true },
+                onRecenter = recenter,
+                onZoomIn = {
+                    webView?.evaluateJavascript(
+                        "window.NvGps && window.NvGps.zoomIn();",
+                        null,
                     )
-                }
-            } else {
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .navigationBarsPadding()
-                        .padding(end = 14.dp, bottom = 14.dp),
-                    horizontalAlignment = Alignment.End,
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    OverlayTextButton(
-                        label = stringResource(R.string.cruise_start),
-                        onClick = { startCruise() },
+                },
+                onZoomOut = {
+                    webView?.evaluateJavascript(
+                        "window.NvGps && window.NvGps.zoomOut();",
+                        null,
                     )
-                    if (showZoomButtons) {
-                        MapControlButton(
-                            icon = painterResource(R.drawable.ic_zoom_in),
-                            contentDescription = stringResource(R.string.cd_zoom_in),
-                            onClick = {
-                                webView?.evaluateJavascript(
-                                    "window.NvGps && window.NvGps.zoomIn();",
-                                    null,
-                                )
-                            },
-                            size = 48.dp,
-                            tint = RetroTeal,
-                        )
-                        MapControlButton(
-                            icon = painterResource(R.drawable.ic_zoom_out),
-                            contentDescription = stringResource(R.string.cd_zoom_out),
-                            onClick = {
-                                webView?.evaluateJavascript(
-                                    "window.NvGps && window.NvGps.zoomOut();",
-                                    null,
-                                )
-                            },
-                            size = 48.dp,
-                            tint = RetroCoral,
-                        )
-                    }
-                    ModeButton(is3D = is3D, onClick = toggle3D)
-                    MapControlButton(
-                        icon = painterResource(R.drawable.ic_my_location),
-                        contentDescription = stringResource(R.string.cd_recenter),
-                        onClick = recenter,
-                        size = 56.dp,
-                        tint = RetroSky,
-                    )
-                }
-                if (!searchOpen && mapReady && mapError == null) {
-                    BottomArcCarousel(
-                        activeProfile = vehicleProfile,
-                        onSearch = openSearch,
-                        onFavorites = showFavorites,
-                        onSettings = showSettings,
-                        onCruise = { startCruise() },
-                        onProfileSelected = selectVehicleProfile,
-                        modifier = Modifier.align(Alignment.BottomCenter),
-                    )
-                }
-            }
+                },
+                onToggle3D = toggle3D,
+                onOpenSearch = openSearch,
+                onFavorites = showFavorites,
+                onSettings = showSettings,
+                onCruise = { startCruise() },
+                onWeather = showWeather,
+                onProfileSelected = selectVehicleProfile,
+            )
         }
 
         if (!mapReady && mapError == null) {
@@ -3518,6 +3452,253 @@ private fun ErrorOverlay(onRetry: () -> Unit) {
     }
 }
 
+@Composable
+private fun BoxScope.MapControlsOverlay(
+    isNavigating: Boolean,
+    dashcamRecording: Boolean,
+    cruiseActive: Boolean,
+    showCompass: Boolean,
+    mapBearing: Float,
+    cardinalLabels: List<String>,
+    is3D: Boolean,
+    showZoomButtons: Boolean,
+    vehicleProfile: String,
+    searchOpen: Boolean,
+    mapReady: Boolean,
+    mapError: String?,
+    onResetNorth: () -> Unit,
+    onFinishNavigation: () -> Unit,
+    onEnterHud: () -> Unit,
+    onRecenter: () -> Unit,
+    onZoomIn: () -> Unit,
+    onZoomOut: () -> Unit,
+    onToggle3D: () -> Unit,
+    onOpenSearch: () -> Unit,
+    onFavorites: () -> Unit,
+    onSettings: () -> Unit,
+    onCruise: () -> Unit,
+    onWeather: () -> Unit,
+    onProfileSelected: (String) -> Unit,
+) {
+    if (isNavigating) {
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .navigationBarsPadding()
+                .padding(start = 8.dp, bottom = 12.dp),
+            horizontalAlignment = Alignment.Start,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (dashcamRecording) {
+                Text(
+                    text = stringResource(R.string.dashcam_rec),
+                    color = RetroCoral,
+                    style = TextStyle(
+                        shadow = OverlayTextShadow,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp,
+                    ),
+                )
+            }
+            if (showCompass) {
+                CompassRose(
+                    rotationDegrees = mapBearing,
+                    onClick = onResetNorth,
+                    description = stringResource(R.string.cd_compass),
+                    size = 42.dp,
+                    labels = cardinalLabels,
+                    is3D = is3D,
+                )
+            }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                NavigationRoundButton(
+                    onClick = onFinishNavigation,
+                    description = stringResource(R.string.nav_finish),
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_close),
+                        contentDescription = null,
+                        tint = RetroCoral,
+                        modifier = Modifier.size(21.dp),
+                    )
+                }
+                NavigationRoundButton(
+                    onClick = onEnterHud,
+                    description = stringResource(R.string.nav_hud),
+                ) {
+                    Text(
+                        text = stringResource(R.string.nav_hud),
+                        color = RetroInk,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 10.5.sp,
+                    )
+                }
+                NavigationRoundButton(
+                    onClick = onRecenter,
+                    description = stringResource(R.string.cd_recenter),
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_my_location),
+                        contentDescription = null,
+                        tint = RetroTeal,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+        }
+    } else if (cruiseActive) {
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .navigationBarsPadding()
+                .padding(end = 10.dp, bottom = 12.dp),
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (showCompass) {
+                CompassRose(
+                    rotationDegrees = mapBearing,
+                    onClick = onResetNorth,
+                    description = stringResource(R.string.cd_compass),
+                    size = 56.dp,
+                    labels = cardinalLabels,
+                    is3D = is3D,
+                )
+            }
+            OverlayControlButton(
+                icon = painterResource(R.drawable.ic_my_location),
+                contentDescription = stringResource(R.string.cd_recenter),
+                onClick = onRecenter,
+                size = 56.dp,
+            )
+        }
+    } else {
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .navigationBarsPadding()
+                .padding(end = 14.dp, bottom = 14.dp),
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            OverlayTextButton(
+                label = stringResource(R.string.cruise_start),
+                onClick = onCruise,
+            )
+            if (showZoomButtons) {
+                MapControlButton(
+                    icon = painterResource(R.drawable.ic_zoom_in),
+                    contentDescription = stringResource(R.string.cd_zoom_in),
+                    onClick = onZoomIn,
+                    size = 48.dp,
+                    tint = RetroTeal,
+                )
+                MapControlButton(
+                    icon = painterResource(R.drawable.ic_zoom_out),
+                    contentDescription = stringResource(R.string.cd_zoom_out),
+                    onClick = onZoomOut,
+                    size = 48.dp,
+                    tint = RetroCoral,
+                )
+            }
+            ModeButton(is3D = is3D, onClick = onToggle3D)
+            MapControlButton(
+                icon = painterResource(R.drawable.ic_my_location),
+                contentDescription = stringResource(R.string.cd_recenter),
+                onClick = onRecenter,
+                size = 56.dp,
+                tint = RetroSky,
+            )
+        }
+        if (!searchOpen && mapReady && mapError == null) {
+            BottomArcCarousel(
+                activeProfile = vehicleProfile,
+                onSearch = onOpenSearch,
+                onFavorites = onFavorites,
+                onSettings = onSettings,
+                onCruise = onCruise,
+                onWeather = onWeather,
+                onProfileSelected = onProfileSelected,
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
+        }
+    }
+}
+
+@Composable
+private fun RequestLocationOnLaunch(
+    hasPermission: Boolean,
+    permissionRequested: Boolean,
+    settingsStore: AppSettings,
+    permissionLauncher: ActivityResultLauncher<Array<String>>,
+) {
+    LaunchedEffect(Unit) {
+        if (!hasPermission && !permissionRequested) {
+            settingsStore.locationPermissionRequested = true
+            permissionLauncher.launch(
+                arrayOf(
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION,
+                ),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SaveLastKnownLocation(
+    userLocation: UserLocation?,
+    navigationSimulation: Boolean,
+    settingsStore: AppSettings,
+) {
+    LaunchedEffect(userLocation) {
+        if (navigationSimulation) return@LaunchedEffect
+        val location = userLocation ?: return@LaunchedEffect
+        val lastLat = settingsStore.lastLocationLatitude
+        val lastLon = settingsStore.lastLocationLongitude
+        val moved = if (lastLat.isFinite() && lastLon.isFinite()) {
+            haversineMeters(LatLng(lastLat, lastLon), LatLng(location.latitude, location.longitude))
+        } else {
+            Double.MAX_VALUE
+        }
+        if (moved > 50.0) {
+            settingsStore.lastLocationLatitude = location.latitude
+            settingsStore.lastLocationLongitude = location.longitude
+        }
+    }
+}
+
+@Composable
+private fun BoxScope.WeatherPanelHost(
+    latitude: Double?,
+    longitude: Double?,
+    metric: Boolean,
+    online: Boolean,
+    onClose: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .align(Alignment.BottomCenter)
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(horizontal = 14.dp)
+            .padding(bottom = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        WeatherPanel(
+            latitude = latitude,
+            longitude = longitude,
+            metric = metric,
+            online = online,
+            onClose = onClose,
+        )
+    }
+}
+
 // Lint no resuelve los métodos @JavascriptInterface de MapJsHost y avisa por error.
 @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
 @Composable
@@ -3528,6 +3709,7 @@ private fun MapWebView(
     initialTopo: Boolean,
     initialTheme: String,
     initialProfile: String,
+    initialCenter: LatLng?,
     onWebViewCreated: (WebView) -> Unit,
     onMapReady: () -> Unit,
     onMapError: (String) -> Unit,
@@ -3624,6 +3806,10 @@ private fun MapWebView(
                     if (initialTopo && !offlineMode) add("topo=1")
                     add("theme=$initialTheme")
                     add("profile=$initialProfile")
+                    initialCenter?.let { center ->
+                        add("lat=${center.latitude}")
+                        add("lon=${center.longitude}")
+                    }
                 }.joinToString("&")
                 // El estilo, el tema y el perfil van en la URL para que el mapa
                 // se dibuje ya con su aspecto final y no cambie de color al cargar.

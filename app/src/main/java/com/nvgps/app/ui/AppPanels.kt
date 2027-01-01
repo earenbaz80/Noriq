@@ -108,7 +108,7 @@ internal fun AdaptivePanelWidth(
 }
 
 @Composable
-private fun PanelHeader(
+internal fun PanelHeader(
     icon: Painter,
     title: String,
     onClose: () -> Unit,

@@ -36,21 +36,27 @@ class LocationTracker(
         if (!hasPermission()) return
 
         running = true
-        val providers = listOf(
+        val updateProviders = listOf(
             LocationManager.GPS_PROVIDER,
             LocationManager.NETWORK_PROVIDER,
         ).filter { provider ->
             runCatching { manager.isProviderEnabled(provider) }.getOrDefault(false)
         }
+        // La ubicación pasiva también sirve para arrancar con la última conocida.
+        val historyProviders = (updateProviders + LocationManager.PASSIVE_PROVIDER)
+            .distinct()
+            .filter { provider ->
+                runCatching { manager.isProviderEnabled(provider) }.getOrDefault(false)
+            }
 
-        val lastKnown = providers
+        val lastKnown = historyProviders
             .mapNotNull { provider ->
                 runCatching { manager.getLastKnownLocation(provider) }.getOrNull()
             }
             .maxByOrNull { it.time }
         lastKnown?.let(::publish)
 
-        providers.forEach { provider ->
+        updateProviders.forEach { provider ->
             try {
                 manager.requestLocationUpdates(
                     provider,

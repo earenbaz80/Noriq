@@ -179,6 +179,26 @@ class AppSettings(context: Context) {
             prefs.edit().putString(KEY_LOCATION_MARKER, normalizeMarker(value)).apply()
         }
 
+    /** Si ya se pidió el permiso de ubicación al usuario. */
+    var locationPermissionRequested: Boolean
+        get() = prefs.getBoolean(KEY_LOCATION_PERMISSION_REQUESTED, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_LOCATION_PERMISSION_REQUESTED, value).apply()
+        }
+
+    /** Última ubicación conocida: se usa como centro inicial del mapa. */
+    var lastLocationLatitude: Double
+        get() = prefs.getString(KEY_LAST_LAT, null)?.toDoubleOrNull() ?: Double.NaN
+        set(value) {
+            prefs.edit().putString(KEY_LAST_LAT, value.toString()).apply()
+        }
+
+    var lastLocationLongitude: Double
+        get() = prefs.getString(KEY_LAST_LON, null)?.toDoubleOrNull() ?: Double.NaN
+        set(value) {
+            prefs.edit().putString(KEY_LAST_LON, value.toString()).apply()
+        }
+
     var overspeedAlert: Boolean
         get() = prefs.getBoolean(KEY_OVERSPEED, true)
         set(value) {
@@ -364,6 +384,9 @@ class AppSettings(context: Context) {
         private const val KEY_SHOW_TACHOMETER = "show_tachometer"
         private const val KEY_ROUTE_BAR = "route_bar_enabled"
         private const val KEY_LOCATION_MARKER = "location_marker"
+        private const val KEY_LAST_LAT = "last_location_lat"
+        private const val KEY_LAST_LON = "last_location_lon"
+        private const val KEY_LOCATION_PERMISSION_REQUESTED = "location_permission_requested"
         private const val KEY_OVERSPEED = "overspeed_alert"
         private const val KEY_OVERSPEED_MARGIN = "overspeed_margin"
         private const val KEY_OVERSPEED_VOICE = "overspeed_voice"
@@ -397,6 +420,30 @@ class AppSettings(context: Context) {
 
         fun normalizeMarker(mode: String?): String =
             if (mode != null && mode in MARKER_STYLES) mode else MARKER_AUTO
+
+        private val PROFILE_FOLLOWING_MARKERS = setOf(
+            MARKER_AUTO,
+            MARKER_CAR,
+            MARKER_MOTORCYCLE,
+            MARKER_BICYCLE,
+            MARKER_TRANSIT,
+            MARKER_HIKING,
+            MARKER_PERSON,
+        )
+
+        /** El marcador cambia con el modo si es automático o un icono de perfil. */
+        fun markerFollowsProfile(mode: String?): Boolean =
+            normalizeMarker(mode) in PROFILE_FOLLOWING_MARKERS
+
+        /**
+         * Al arrancar: si el marcador guardado es un icono de perfil y no corresponde
+         * al modo activo, pasa a automático. Los marcadores fijos no cambian.
+         */
+        fun syncMarkerWithProfile(mode: String?, profileKey: String?): String {
+            val marker = normalizeMarker(mode)
+            if (marker == MARKER_AUTO || marker !in PROFILE_FOLLOWING_MARKERS) return marker
+            return if (marker == resolveMarkerStyle(MARKER_AUTO, profileKey)) marker else MARKER_AUTO
+        }
 
         /** Icono del marcador: el automático sigue el perfil de navegación activo. */
         fun resolveMarkerStyle(mode: String?, profileKey: String?): String {

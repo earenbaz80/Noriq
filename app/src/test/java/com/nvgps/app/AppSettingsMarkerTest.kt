@@ -1,6 +1,8 @@
 package com.nvgps.app
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AppSettingsMarkerTest {
@@ -46,5 +48,34 @@ class AppSettingsMarkerTest {
         assertEquals(AppSettings.MARKER_HIKING, AppSettings.resolveMarkerStyle("hiking", "motorcycle"))
         assertEquals(AppSettings.MARKER_PERSON, AppSettings.resolveMarkerStyle("person", "car"))
         assertEquals(AppSettings.MARKER_DOT, AppSettings.resolveMarkerStyle("dot", "pedestrian"))
+    }
+
+    @Test
+    fun syncMarkerWithProfileFixesMismatchedProfileIconsOnLaunch() {
+        assertEquals(AppSettings.MARKER_AUTO, AppSettings.syncMarkerWithProfile("car", "motorcycle"))
+        assertEquals(AppSettings.MARKER_AUTO, AppSettings.syncMarkerWithProfile("motorcycle", "car"))
+        assertEquals(AppSettings.MARKER_AUTO, AppSettings.syncMarkerWithProfile("bicycle", "pedestrian"))
+        assertEquals(AppSettings.MARKER_AUTO, AppSettings.syncMarkerWithProfile("hiking", "car"))
+        assertEquals(AppSettings.MARKER_CAR, AppSettings.syncMarkerWithProfile("car", "car"))
+        assertEquals(AppSettings.MARKER_MOTORCYCLE, AppSettings.syncMarkerWithProfile("motorcycle", "motorcycle"))
+        assertEquals(AppSettings.MARKER_AUTO, AppSettings.syncMarkerWithProfile("auto", "motorcycle"))
+        assertEquals(AppSettings.MARKER_ARROW, AppSettings.syncMarkerWithProfile("arrow", "motorcycle"))
+        assertEquals(AppSettings.MARKER_DOT, AppSettings.syncMarkerWithProfile("dot", "car"))
+        assertEquals(AppSettings.MARKER_SCOOTER, AppSettings.syncMarkerWithProfile("scooter", "pedestrian"))
+    }
+
+    @Test
+    fun markerFollowsProfileForAutoAndProfileIcons() {
+        assertTrue(AppSettings.markerFollowsProfile(AppSettings.MARKER_AUTO))
+        assertTrue(AppSettings.markerFollowsProfile(AppSettings.MARKER_CAR))
+        assertTrue(AppSettings.markerFollowsProfile(AppSettings.MARKER_MOTORCYCLE))
+        assertTrue(AppSettings.markerFollowsProfile(AppSettings.MARKER_BICYCLE))
+        assertTrue(AppSettings.markerFollowsProfile(AppSettings.MARKER_TRANSIT))
+        assertTrue(AppSettings.markerFollowsProfile(AppSettings.MARKER_HIKING))
+        assertTrue(AppSettings.markerFollowsProfile(AppSettings.MARKER_PERSON))
+        assertTrue(AppSettings.markerFollowsProfile(null))
+        assertFalse(AppSettings.markerFollowsProfile(AppSettings.MARKER_ARROW))
+        assertFalse(AppSettings.markerFollowsProfile(AppSettings.MARKER_DOT))
+        assertFalse(AppSettings.markerFollowsProfile(AppSettings.MARKER_SCOOTER))
     }
 }

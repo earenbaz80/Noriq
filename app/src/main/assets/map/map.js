@@ -60,8 +60,9 @@
     var TERRAIN_SOURCE = 'copernicus-terrain';
     var HILLSHADE_SOURCE = 'copernicus-hillshade';
     var HILLSHADE_LAYER = 'copernicus-hillshade-layer';
-    var DEFAULT_CENTER = [-3.7038, 40.4168];
-    var DEFAULT_ZOOM = 14.6;
+    // Sin ubicación todavía se muestra el mundo, no una ciudad fija.
+    var WORLD_CENTER = [0, 20];
+    var WORLD_ZOOM = 1.6;
     var DEFAULT_BEARING = -18;
     var PITCH_3D = 58;
     var PITCH_2D = 0;
@@ -127,6 +128,7 @@
     var map = null;
     var userMarker = null;
     var lastLocation = null;
+    var hasUserFix = false;
     var follow = true;
     var is3D = true;
     var buildingsEnabled = true;
@@ -535,6 +537,7 @@
         var element = userMarker.getElement();
         if (!element) return;
         var moving = !!lastLocation && lastLocation.speed > 0.3;
+        element.style.display = lastLocation ? '' : 'none';
         element.classList.toggle('is-moving', moving);
         element.classList.toggle('is-navigating', navigationMode);
         if (GROUND_ALIGNED_MARKER_STYLES.indexOf(locationMarkerStyle) !== -1) {
@@ -572,7 +575,7 @@
             .setLngLat(
                 lastLocation
                     ? [lastLocation.longitude, lastLocation.latitude]
-                    : DEFAULT_CENTER
+                    : WORLD_CENTER
             )
             .addTo(map);
         if (lastLocation) syncSmoothFollow();
@@ -620,29 +623,6 @@
         applyNavigationRoadWidths();
     }
 
-    var CAR_LAYER_ID = 'nv-car-3d';
-    var car3d = {
-        ready: false,
-        failed: false,
-        program: null,
-        posBuffer: null,
-        normalBuffer: null,
-        colorBuffer: null,
-        propsBuffer: null,
-        attrPos: -1,
-        attrNormal: -1,
-        attrColor: -1,
-        attrProps: -1,
-        uniformMatrix: null,
-        uniformTranslate: null,
-        uniformScale: null,
-        uniformCos: null,
-        uniformSin: null,
-        uniformDepth: null,
-        shadowCount: 0,
-        totalCount: 0
-    };
-
     var WALKER_LAYER_ID = 'nv-walker-3d';
     var walker3d = {
         ready: false,
@@ -673,452 +653,7 @@
         blend: 0
     };
 
-    function createCarMeshData() {
-        var positions = [];
-        var normals = [];
-        var colors = [];
-        var props = [];
-        var shadowCount = 0;
-        var BODY = [0.96, 0.59, 0.18];
-        var BODY_DARK = [0.06, 0.07, 0.09];
-        var ROOF = [0.07, 0.085, 0.11];
-        var GLASS = [0.36, 0.60, 0.66];
-        var TIRE = [0.04, 0.045, 0.055];
-        var RIM = [0.72, 0.75, 0.79];
-        var RIM_DARK = [0.09, 0.10, 0.12];
-        var TAIL = [2.0, 0.16, 0.08];
-        var TAIL_CORE = [2.6, 0.35, 0.18];
-        var HEAD = [1.7, 1.8, 1.95];
-        var PLATE = [0.82, 0.86, 0.90];
-        var BODY_ROUND = 3.2;
-
-        function sub(a, b) {
-            return [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-        }
-
-        function cross(a, b) {
-            return [
-                a[1] * b[2] - a[2] * b[1],
-                a[2] * b[0] - a[0] * b[2],
-                a[0] * b[1] - a[1] * b[0]
-            ];
-        }
-
-        function normalize(a) {
-            var len = Math.sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]) || 1;
-            return [a[0] / len, a[1] / len, a[2] / len];
-        }
-
-        function pushVertex(p, n, color, spec, opacity) {
-            positions.push(p[0], p[1], p[2]);
-            normals.push(n[0], n[1], n[2]);
-            colors.push(color[0], color[1], color[2]);
-            props.push(spec, opacity);
-        }
-
-        function orientNormal(n, mid, outward) {
-            if (!outward) return n;
-            var d = sub(mid, outward);
-            if (n[0] * d[0] + n[1] * d[1] + n[2] * d[2] < 0) {
-                return [-n[0], -n[1], -n[2]];
-            }
-            return n;
-        }
-
-        function addTri(a, b, c, color, spec, opacity, outward) {
-            if (!a || !b || !c) return;
-            var n = normalize(cross(sub(b, a), sub(c, a)));
-            var mid = [
-                (a[0] + b[0] + c[0]) / 3,
-                (a[1] + b[1] + c[1]) / 3,
-                (a[2] + b[2] + c[2]) / 3
-            ];
-            n = orientNormal(n, mid, outward);
-            pushVertex(a, n, color, spec, opacity);
-            pushVertex(b, n, color, spec, opacity);
-            pushVertex(c, n, color, spec, opacity);
-        }
-
-        function addQuad(a, b, c, d, color, spec, opacity, outward) {
-            if (!a || !b || !c || !d) return;
-            var n = normalize(cross(sub(b, a), sub(c, a)));
-            var mid = [
-                (a[0] + b[0] + c[0] + d[0]) / 4,
-                (a[1] + b[1] + c[1] + d[1]) / 4,
-                (a[2] + b[2] + c[2] + d[2]) / 4
-            ];
-            n = orientNormal(n, mid, outward);
-            pushVertex(a, n, color, spec, opacity);
-            pushVertex(b, n, color, spec, opacity);
-            pushVertex(c, n, color, spec, opacity);
-            pushVertex(a, n, color, spec, opacity);
-            pushVertex(c, n, color, spec, opacity);
-            pushVertex(d, n, color, spec, opacity);
-        }
-
-        function addBox(cx, cy, cz, sx, sy, sz, color, spec, opacity) {
-            var x0 = cx - sx / 2, x1 = cx + sx / 2;
-            var y0 = cy - sy / 2, y1 = cy + sy / 2;
-            var z0 = cz - sz / 2, z1 = cz + sz / 2;
-            var center = [cx, cy, cz];
-            addQuad([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], color, spec, opacity, center);
-            addQuad([x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0], color, spec, opacity, center);
-            addQuad([x0, y0, z0], [x0, y1, z0], [x0, y1, z1], [x0, y0, z1], color, spec, opacity, center);
-            addQuad([x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1], color, spec, opacity, center);
-            addQuad([x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1], color, spec, opacity, center);
-            addQuad([x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1], color, spec, opacity, center);
-        }
-
-        function smoothValue(a, b, c, d, t) {
-            var t2 = t * t;
-            var t3 = t2 * t;
-            return 0.5 * ((2 * b) + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (-a + 3 * b - 3 * c + d) * t3);
-        }
-
-        // Suaviza una lista de secciones clave (Catmull-Rom) para que el
-        // contorno longitudinal de la carrocería y de la cabina sea continuo.
-        function sampleKeys(keys, subdivisions, fields) {
-            var out = [];
-            for (var i = 0; i < keys.length - 1; i++) {
-                var k0 = keys[Math.max(0, i - 1)];
-                var k1 = keys[i];
-                var k2 = keys[i + 1];
-                var k3 = keys[Math.min(keys.length - 1, i + 2)];
-                for (var s = 0; s < subdivisions; s++) {
-                    var t = s / subdivisions;
-                    var item = {};
-                    for (var f = 0; f < fields.length; f++) {
-                        var field = fields[f];
-                        item[field] = smoothValue(k0[field], k1[field], k2[field], k3[field], t);
-                    }
-                    out.push(item);
-                }
-            }
-            out.push(keys[keys.length - 1]);
-            return out;
-        }
-
-        // Sombra de contacto (elipse proyectada sobre la calzada).
-        var shadowSegments = 20;
-        for (var s = 0; s < shadowSegments; s++) {
-            var sa0 = (s / shadowSegments) * Math.PI * 2;
-            var sa1 = ((s + 1) / shadowSegments) * Math.PI * 2;
-            var p0 = [Math.cos(sa0) * 1.04, Math.sin(sa0) * 2.16, 0.025];
-            var p1 = [Math.cos(sa1) * 1.04, Math.sin(sa1) * 2.16, 0.025];
-            pushVertex([0, 0, 0.025], [0, 0, 1], [0, 0, 0], 0, 0.42);
-            pushVertex(p0, [0, 0, 1], [0, 0, 0], 0, 0.42);
-            pushVertex(p1, [0, 0, 1], [0, 0, 0], 0, 0.42);
-        }
-        shadowCount = positions.length / 3;
-
-        // Carrocería: secciones transversales redondeadas (superelipse) que
-        // se cierran en curva en el portón trasero y en el morro.
-        var bodyKeys = [
-            { y: -2.14, w: 0.46, zb: 0.50, zt: 0.86 },
-            { y: -2.04, w: 0.72, zb: 0.38, zt: 0.93 },
-            { y: -1.86, w: 0.87, zb: 0.28, zt: 0.97 },
-            { y: -1.10, w: 0.93, zb: 0.24, zt: 0.97 },
-            { y: -0.10, w: 0.94, zb: 0.24, zt: 0.96 },
-            { y: 0.85, w: 0.93, zb: 0.24, zt: 0.93 },
-            { y: 1.55, w: 0.89, zb: 0.27, zt: 0.87 },
-            { y: 1.95, w: 0.80, zb: 0.32, zt: 0.82 },
-            { y: 2.10, w: 0.64, zb: 0.40, zt: 0.76 },
-            { y: 2.16, w: 0.42, zb: 0.48, zt: 0.68 }
-        ];
-
-        // Secciones muestreadas: las usan tanto la malla como los parches
-        // de faros y pilotos, para que queden pegados a la superficie.
-        var bodySections = sampleKeys(bodyKeys, 3, ['y', 'w', 'zb', 'zt']);
-
-        function bodyParams(y) {
-            if (y <= bodySections[0].y) {
-                var first = bodySections[0];
-                return { y: y, w: first.w, zb: first.zb, zt: first.zt };
-            }
-            for (var i = 0; i < bodySections.length - 1; i++) {
-                var a = bodySections[i];
-                var b = bodySections[i + 1];
-                if (y <= b.y) {
-                    var t = (y - a.y) / (b.y - a.y);
-                    return {
-                        y: y,
-                        w: a.w + (b.w - a.w) * t,
-                        zb: a.zb + (b.zb - a.zb) * t,
-                        zt: a.zt + (b.zt - a.zt) * t
-                    };
-                }
-            }
-            var last = bodySections[bodySections.length - 1];
-            return { y: y, w: last.w, zb: last.zb, zt: last.zt };
-        }
-
-        function roundPow(v, exp) {
-            return (v < 0 ? -1 : 1) * Math.pow(Math.abs(v), exp);
-        }
-
-        // Punto de la superficie de la carrocería: theta = 0 costado derecho,
-        // theta = PI/2 parte superior, theta = -PI/2 parte inferior.
-        function bodyPointAt(y, theta, offset) {
-            var params = bodyParams(y);
-            var zc = (params.zb + params.zt) / 2;
-            var h = (params.zt - params.zb) / 2;
-            var x = params.w * roundPow(Math.cos(theta), 2 / BODY_ROUND);
-            var z = zc + h * roundPow(Math.sin(theta), 2 / BODY_ROUND);
-            if (offset) {
-                var dx = x;
-                var dz = z - zc;
-                var len = Math.sqrt(dx * dx + dz * dz) || 1;
-                x += dx / len * offset;
-                z += dz / len * offset;
-            }
-            return [x, y, z];
-        }
-
-        // Parche pegado a la superficie curva (pilotos, faros, paragolpes).
-        function bodyPatch(yA, yB, thA, thB, color, spec, opacity, offset, side) {
-            var a = bodyPointAt(yA, thA, offset);
-            var b = bodyPointAt(yB, thA, offset);
-            var c = bodyPointAt(yB, thB, offset);
-            var d = bodyPointAt(yA, thB, offset);
-            if (side < 0) {
-                a[0] = -a[0];
-                b[0] = -b[0];
-                c[0] = -c[0];
-                d[0] = -d[0];
-            }
-            addQuad(a, b, c, d, color, spec, opacity, [0, (yA + yB) / 2, 0.62]);
-        }
-
-        var bodyRingSegments = 16;
-
-        function bodyRing(sec) {
-            var ring = [];
-            var zc = (sec.zb + sec.zt) / 2;
-            var h = (sec.zt - sec.zb) / 2;
-            for (var i = 0; i < bodyRingSegments; i++) {
-                var theta = (i / bodyRingSegments) * Math.PI * 2 - Math.PI / 2;
-                ring.push([
-                    sec.w * roundPow(Math.cos(theta), 2 / BODY_ROUND),
-                    zc + h * roundPow(Math.sin(theta), 2 / BODY_ROUND)
-                ]);
-            }
-            return ring;
-        }
-
-        var bodyRings = [];
-        for (var br = 0; br < bodySections.length; br++) bodyRings.push(bodyRing(bodySections[br]));
-
-        function bodyPoint(sec, pt) {
-            return [pt[0], sec.y, pt[1]];
-        }
-
-        for (var bi = 0; bi < bodySections.length - 1; bi++) {
-            var secA = bodySections[bi];
-            var secB = bodySections[bi + 1];
-            var ringA = bodyRings[bi];
-            var ringB = bodyRings[bi + 1];
-            var inside = [0, (secA.y + secB.y) / 2, 0.62];
-            for (var k = 0; k < ringA.length; k++) {
-                var next = (k + 1) % ringA.length;
-                addQuad(
-                    bodyPoint(secA, ringA[k]),
-                    bodyPoint(secA, ringA[next]),
-                    bodyPoint(secB, ringB[next]),
-                    bodyPoint(secB, ringB[k]),
-                    BODY,
-                    0.62,
-                    1,
-                    inside
-                );
-            }
-        }
-
-        function addCap(sec, ring, inside) {
-            var cz = 0;
-            for (var i = 0; i < ring.length; i++) cz += ring[i][1];
-            cz /= ring.length;
-            var center = [0, sec.y, cz];
-            for (var j = 0; j < ring.length; j++) {
-                var n = (j + 1) % ring.length;
-                addTri(center, bodyPoint(sec, ring[j]), bodyPoint(sec, ring[n]), BODY, 0.5, 1, inside);
-            }
-        }
-
-        addCap(bodySections[0], bodyRings[0], [0, bodySections[0].y, 0.62]);
-        addCap(bodySections[bodySections.length - 1], bodyRings[bodyRings.length - 1], [0, bodySections[bodySections.length - 1].y, 0.62]);
-
-        // Cabina acristalada: portón trasero más vertical, techo panorámico
-        // redondeado y parabrisas tendido.
-        var cabinKeys = [
-            { y: -1.86, bw: 0.85, tw: 0.80, zb: 0.95, zt: 0.98 },
-            { y: -1.52, bw: 0.83, tw: 0.60, zb: 0.96, zt: 1.375 },
-            { y: -1.05, bw: 0.83, tw: 0.60, zb: 0.96, zt: 1.405 },
-            { y: 0.10, bw: 0.83, tw: 0.60, zb: 0.95, zt: 1.41 },
-            { y: 0.55, bw: 0.81, tw: 0.62, zb: 0.94, zt: 1.385 },
-            { y: 1.26, bw: 0.77, tw: 0.72, zb: 0.92, zt: 0.95 }
-        ];
-
-        function cabinRing(sec) {
-            var roofRound = Math.min(0.06, Math.max(0.01, (sec.zt - sec.zb) * 0.5));
-            return [
-                [-sec.bw, sec.zb],
-                [-sec.tw, sec.zt - roofRound],
-                [-sec.tw + 0.06, sec.zt],
-                [sec.tw - 0.06, sec.zt],
-                [sec.tw, sec.zt - roofRound],
-                [sec.bw, sec.zb]
-            ];
-        }
-
-        var cabinSections = sampleKeys(cabinKeys, 3, ['y', 'bw', 'tw', 'zb', 'zt']);
-        var cabinRings = [];
-        for (var cr = 0; cr < cabinSections.length; cr++) cabinRings.push(cabinRing(cabinSections[cr]));
-
-        for (var ci = 0; ci < cabinSections.length - 1; ci++) {
-            var cA = cabinSections[ci];
-            var cB = cabinSections[ci + 1];
-            var cRingA = cabinRings[ci];
-            var cRingB = cabinRings[ci + 1];
-            var cMidY = (cA.y + cB.y) / 2;
-            var cInside = [0, cMidY, 0.86];
-            var onRoof = cMidY > -1.52 && cMidY < 0.55;
-            // Techo panorámico negro; lunas azul claro y montantes naranjas.
-            var cTopColor = onRoof ? ROOF : GLASS;
-            var cTopSpec = onRoof ? 1.25 : 1.15;
-            var cSideColor = onRoof ? GLASS : BODY;
-            var cSideSpec = onRoof ? 1.05 : 0.62;
-            for (var ck = 0; ck < 5; ck++) {
-                var cn = ck + 1;
-                var isCTop = ck >= 1 && ck <= 3;
-                addQuad(
-                    bodyPoint(cA, cRingA[ck]),
-                    bodyPoint(cA, cRingA[cn]),
-                    bodyPoint(cB, cRingB[cn]),
-                    bodyPoint(cB, cRingB[ck]),
-                    isCTop ? cTopColor : cSideColor,
-                    isCTop ? cTopSpec : cSideSpec,
-                    1,
-                    cInside
-                );
-            }
-        }
-
-        // Marco del techo panorámico negro.
-        addBox(0.50, -0.45, 1.392, 0.05, 1.05, 0.035, ROOF, 1.15, 1);
-        addBox(-0.50, -0.45, 1.392, 0.05, 1.05, 0.035, ROOF, 1.15, 1);
-
-        // Ruedas con llanta de aleación de cinco radios.
-        function addWheel(cx, cy, cz, side) {
-            var radius = 0.37;
-            var halfWidth = 0.13;
-            var segments = 18;
-            var xIn = cx - side * halfWidth;
-            var xOut = cx + side * halfWidth;
-            var wheelCenter = [cx, cy, cz];
-            for (var i = 0; i < segments; i++) {
-                var a0 = (i / segments) * Math.PI * 2;
-                var a1 = ((i + 1) / segments) * Math.PI * 2;
-                var y0 = cy + Math.cos(a0) * radius;
-                var z0 = cz + Math.sin(a0) * radius;
-                var y1 = cy + Math.cos(a1) * radius;
-                var z1 = cz + Math.sin(a1) * radius;
-                var pIn0 = [xIn, y0, z0];
-                var pIn1 = [xIn, y1, z1];
-                var pOut0 = [xOut, y0, z0];
-                var pOut1 = [xOut, y1, z1];
-                addQuad(pIn0, pIn1, pOut1, pOut0, TIRE, 0.08, 1, wheelCenter);
-                addTri([xOut, cy, cz], pOut0, pOut1, TIRE, 0.08, 1, wheelCenter);
-            }
-            function wheelPt(x, r, a) {
-                return [x, cy + Math.cos(a) * r, cz + Math.sin(a) * r];
-            }
-            var xRim = xOut + side * 0.006;
-            var xSpoke = xOut + side * 0.010;
-            // Fondo oscuro de la llanta.
-            for (var r0 = 0; r0 < segments; r0++) {
-                var ra0 = (r0 / segments) * Math.PI * 2;
-                var ra1 = ((r0 + 1) / segments) * Math.PI * 2;
-                addTri([xRim, cy, cz], wheelPt(xRim, 0.245, ra0), wheelPt(xRim, 0.245, ra1), RIM_DARK, 0.12, 1, wheelCenter);
-            }
-            // Aro exterior plateado.
-            for (var r1 = 0; r1 < segments; r1++) {
-                var rb0 = (r1 / segments) * Math.PI * 2;
-                var rb1 = ((r1 + 1) / segments) * Math.PI * 2;
-                addQuad(
-                    wheelPt(xSpoke, 0.205, rb0),
-                    wheelPt(xSpoke, 0.205, rb1),
-                    wheelPt(xSpoke, 0.250, rb1),
-                    wheelPt(xSpoke, 0.250, rb0),
-                    RIM, 0.85, 1, wheelCenter
-                );
-            }
-            // Cinco radios.
-            for (var sp = 0; sp < 5; sp++) {
-                var sc = sp * Math.PI * 2 / 5 + 0.32;
-                addQuad(
-                    wheelPt(xSpoke, 0.060, sc - 0.20),
-                    wheelPt(xSpoke, 0.060, sc + 0.20),
-                    wheelPt(xSpoke, 0.210, sc + 0.115),
-                    wheelPt(xSpoke, 0.210, sc - 0.115),
-                    RIM, 0.95, 1, wheelCenter
-                );
-            }
-            // Tapón central.
-            for (var h = 0; h < segments; h++) {
-                var ha0 = (h / segments) * Math.PI * 2;
-                var ha1 = ((h + 1) / segments) * Math.PI * 2;
-                addTri([xSpoke, cy, cz], wheelPt(xSpoke, 0.062, ha0), wheelPt(xSpoke, 0.062, ha1), RIM, 0.9, 1, wheelCenter);
-            }
-        }
-
-        addWheel(0.84, -1.24, 0.37, 1);
-        addWheel(0.84, 1.30, 0.37, 1);
-        addWheel(-0.84, -1.24, 0.37, -1);
-        addWheel(-0.84, 1.30, 0.37, -1);
-
-        var carInside = [0, 0, 0.64];
-
-        // Detalles traseros: pilotos envolventes, paragolpes, matrícula y tirador.
-        bodyPatch(-2.132, -1.99, -0.06 * Math.PI, 0.32 * Math.PI, TAIL, 0.4, 1, 0.024, 1);
-        bodyPatch(-2.132, -1.99, -0.06 * Math.PI, 0.32 * Math.PI, TAIL, 0.4, 1, 0.024, -1);
-        bodyPatch(-2.127, -2.045, 0.02 * Math.PI, 0.25 * Math.PI, TAIL_CORE, 0.9, 1, 0.034, 1);
-        bodyPatch(-2.127, -2.045, 0.02 * Math.PI, 0.25 * Math.PI, TAIL_CORE, 0.9, 1, 0.034, -1);
-        // Pilotos en el plano del portón (visibles desde atrás).
-        addQuad([0.22, -2.148, 0.63], [0.45, -2.148, 0.63], [0.45, -2.148, 0.795], [0.22, -2.148, 0.795], TAIL, 0.4, 1, carInside);
-        addQuad([-0.22, -2.148, 0.63], [-0.45, -2.148, 0.63], [-0.45, -2.148, 0.795], [-0.22, -2.148, 0.795], TAIL, 0.4, 1, carInside);
-        addQuad([0.26, -2.154, 0.675], [0.42, -2.154, 0.675], [0.42, -2.154, 0.765], [0.26, -2.154, 0.765], TAIL_CORE, 0.9, 1, carInside);
-        addQuad([-0.26, -2.154, 0.675], [-0.42, -2.154, 0.675], [-0.42, -2.154, 0.765], [-0.26, -2.154, 0.765], TAIL_CORE, 0.9, 1, carInside);
-        bodyPatch(-2.13, -1.98, -0.44 * Math.PI, -0.10 * Math.PI, BODY_DARK, 0.12, 1, 0.010, 1);
-        bodyPatch(-2.13, -1.98, -0.44 * Math.PI, -0.10 * Math.PI, BODY_DARK, 0.12, 1, 0.010, -1);
-        addQuad([-0.20, -2.152, 0.61], [0.20, -2.152, 0.61], [0.20, -2.152, 0.735], [-0.20, -2.152, 0.735], PLATE, 0.3, 1, carInside);
-        addQuad([-0.22, -2.152, 0.775], [0.22, -2.152, 0.775], [0.22, -2.152, 0.815], [-0.22, -2.152, 0.815], BODY_DARK, 0.25, 1, carInside);
-
-        // Detalles delanteros: faros en las esquinas, parrilla y toma de aire.
-        bodyPatch(2.00, 2.145, 0.05 * Math.PI, 0.33 * Math.PI, HEAD, 1.0, 1, 0.024, 1);
-        bodyPatch(2.00, 2.145, 0.05 * Math.PI, 0.33 * Math.PI, HEAD, 1.0, 1, 0.024, -1);
-        // Faros en el plano de la parrilla (visibles desde delante).
-        addQuad([0.18, 2.166, 0.575], [0.41, 2.166, 0.575], [0.41, 2.166, 0.66], [0.18, 2.166, 0.66], HEAD, 1.0, 1, carInside);
-        addQuad([-0.18, 2.166, 0.575], [-0.41, 2.166, 0.575], [-0.41, 2.166, 0.66], [-0.18, 2.166, 0.66], HEAD, 1.0, 1, carInside);
-        bodyPatch(2.09, 2.155, -0.34 * Math.PI, -0.08 * Math.PI, BODY_DARK, 0.15, 1, 0.016, 1);
-        bodyPatch(2.09, 2.155, -0.34 * Math.PI, -0.08 * Math.PI, BODY_DARK, 0.15, 1, 0.016, -1);
-        addQuad([-0.24, 2.172, 0.555], [0.24, 2.172, 0.555], [0.22, 2.172, 0.62], [-0.22, 2.172, 0.62], BODY_DARK, 0.3, 1, carInside);
-
-        // Retrovisores naranjas y alerón trasero negro.
-        addBox(0.97, 0.92, 1.02, 0.16, 0.10, 0.075, BODY, 0.55, 1);
-        addBox(-0.97, 0.92, 1.02, 0.16, 0.10, 0.075, BODY, 0.55, 1);
-        addBox(0, -1.50, 1.385, 1.05, 0.20, 0.045, ROOF, 1.15, 1);
-
-        return {
-            positions: positions,
-            normals: normals,
-            colors: colors,
-            props: props,
-            shadowCount: shadowCount,
-            totalCount: positions.length / 3
-        };
-    }
-
-    // Utilidades WebGL compartidas por los marcadores 3D (coche y peatón).
+    // Utilidades WebGL del peatón 3D.
     function compileGLShader(gl, type, source, errorMessage) {
         var shader = gl.createShader(type);
         gl.shaderSource(shader, source);
@@ -1158,173 +693,9 @@
         gl.vertexAttribPointer(location, size, gl.FLOAT, false, 0, 0);
     }
 
-    function initCar3DGL(gl) {
-        if (car3d.ready || car3d.failed) {
-            apply3DMarkerVisibility();
-            return;
-        }
-        try {
-            var vertexSource =
-                'attribute vec3 a_pos;' +
-                'attribute vec3 a_normal;' +
-                'attribute vec3 a_color;' +
-                'attribute vec2 a_props;' +
-                'uniform mat4 u_matrix;' +
-                'uniform vec3 u_translate;' +
-                'uniform float u_scale;' +
-                'uniform float u_cos;' +
-                'uniform float u_sin;' +
-                'uniform vec3 u_depth;' +
-                'varying vec3 v_normal;' +
-                'varying vec3 v_color;' +
-                'varying vec2 v_props;' +
-                'void main() {' +
-                '  vec2 p = a_pos.xy;' +
-                '  vec2 r = vec2(p.x * u_cos + p.y * u_sin, p.x * u_sin - p.y * u_cos);' +
-                '  vec3 world = vec3(r.x * u_scale + u_translate.x, r.y * u_scale + u_translate.y, u_translate.z + a_pos.z * u_scale);' +
-                '  gl_Position = u_matrix * vec4(world, 1.0);' +
-                // Profundidad propia del coche: el rango de la cámara del mapa
-                // es demasiado amplio para distinguir sus piezas cercanas.
-                '  float carDepth = dot(a_pos, u_depth) / 3.2;' +
-                '  gl_Position.z = -carDepth * gl_Position.w;' +
-                '  v_normal = a_normal;' +
-                '  v_color = a_color;' +
-                '  v_props = a_props;' +
-                '}';
-            var fragmentSource =
-                'precision mediump float;' +
-                'varying vec3 v_normal;' +
-                'varying vec3 v_color;' +
-                'varying vec2 v_props;' +
-                'void main() {' +
-                '  vec3 n = normalize(v_normal);' +
-                '  vec3 L = normalize(vec3(-0.42, -0.58, 0.78));' +
-                '  vec3 V = normalize(vec3(0.0, -1.0, 0.62));' +
-                '  vec3 H = normalize(L + V);' +
-                '  float diff = max(dot(n, L), 0.0);' +
-                '  float spec = pow(max(dot(n, H), 0.0), 44.0) * v_props.x;' +
-                '  vec3 lit = v_color * (0.52 + 0.74 * diff) + vec3(1.0, 0.99, 0.96) * spec;' +
-                '  gl_FragColor = vec4(lit, v_props.y);' +
-                '}';
-
-            var program = linkGLProgram(gl, vertexSource, fragmentSource, 'Programa del coche 3D inválido');
-            car3d.program = program;
-            car3d.attrPos = gl.getAttribLocation(program, 'a_pos');
-            car3d.attrNormal = gl.getAttribLocation(program, 'a_normal');
-            car3d.attrColor = gl.getAttribLocation(program, 'a_color');
-            car3d.attrProps = gl.getAttribLocation(program, 'a_props');
-            car3d.uniformMatrix = gl.getUniformLocation(program, 'u_matrix');
-            car3d.uniformTranslate = gl.getUniformLocation(program, 'u_translate');
-            car3d.uniformScale = gl.getUniformLocation(program, 'u_scale');
-            car3d.uniformCos = gl.getUniformLocation(program, 'u_cos');
-            car3d.uniformSin = gl.getUniformLocation(program, 'u_sin');
-            car3d.uniformDepth = gl.getUniformLocation(program, 'u_depth');
-
-            var mesh = createCarMeshData();
-            car3d.posBuffer = makeGLBuffer(gl, new Float32Array(mesh.positions));
-            car3d.normalBuffer = makeGLBuffer(gl, new Float32Array(mesh.normals));
-            car3d.colorBuffer = makeGLBuffer(gl, new Float32Array(mesh.colors));
-            car3d.propsBuffer = makeGLBuffer(gl, new Float32Array(mesh.props));
-            car3d.shadowCount = mesh.shadowCount;
-            car3d.totalCount = mesh.totalCount;
-            car3d.ready = true;
-        } catch (error) {
-            car3d.failed = true;
-            console.warn('No se pudo crear el coche 3D', error);
-        }
-        apply3DMarkerVisibility();
-    }
-
-    function markerHeadingDegrees() {
-        if (smoothFollow.active) return smoothFollow.heading || 0;
-        if (lastLocation && isValidHeading(lastLocation.heading)) return lastLocation.heading;
-        return 0;
-    }
-
-    function renderCar3D(gl, frame) {
-        if (!car3d.ready || locationMarkerStyle !== 'car' || !lastLocation) return;
-        try {
-            var mat = extractProjectionMatrix(frame);
-            if (!mat) return;
-            var heading = markerHeadingDegrees();
-            var rad = heading * Math.PI / 180;
-            var groundElevation = 0;
-            try {
-                if (typeof map.queryTerrainElevation === 'function') {
-                    var queriedElevation = map.queryTerrainElevation(
-                        [lastLocation.longitude, lastLocation.latitude]
-                    );
-                    if (isValidCoordinate(queriedElevation)) groundElevation = queriedElevation;
-                }
-            } catch (error) {
-                console.warn('No se pudo consultar la elevación del coche', error);
-            }
-            var merc = maplibregl.MercatorCoordinate.fromLngLat(
-                [lastLocation.longitude, lastLocation.latitude],
-                groundElevation
-            );
-            var latRad = lastLocation.latitude * Math.PI / 180;
-            var metersPerPx = 40075016.686 * Math.cos(latRad) /
-                (512 * Math.pow(2, map.getZoom()));
-            var desiredWidthPx = navigationMode ? 74 : 58;
-            var visualFactor = (desiredWidthPx * metersPerPx) / 1.86;
-            var scale = merc.meterInMercatorCoordinateUnits() * visualFactor;
-
-            gl.useProgram(car3d.program);
-            bindGLAttribute(gl, car3d.posBuffer, car3d.attrPos, 3);
-            bindGLAttribute(gl, car3d.normalBuffer, car3d.attrNormal, 3);
-            bindGLAttribute(gl, car3d.colorBuffer, car3d.attrColor, 3);
-            bindGLAttribute(gl, car3d.propsBuffer, car3d.attrProps, 2);
-            gl.uniformMatrix4fv(car3d.uniformMatrix, false, mat);
-            gl.uniform3f(car3d.uniformTranslate, merc.x, merc.y, merc.z);
-            gl.uniform1f(car3d.uniformScale, scale);
-            gl.uniform1f(car3d.uniformCos, Math.cos(rad));
-            gl.uniform1f(car3d.uniformSin, Math.sin(rad));
-            var bearing = map && map.getBearing ? map.getBearing() : 0;
-            var pitchRad = (map && map.getPitch ? map.getPitch() : 0) * Math.PI / 180;
-            var relRad = (((heading - bearing) % 360 + 360) % 360) * Math.PI / 180;
-            var sinPitch = Math.sin(pitchRad);
-            gl.uniform3f(
-                car3d.uniformDepth,
-                Math.sin(relRad) * sinPitch,
-                -Math.cos(relRad) * sinPitch,
-                Math.cos(pitchRad)
-            );
-
-            // Sombra de contacto sin profundidad; luego el coche opaco con
-            // prueba de profundidad para resolver la oclusión en cualquier vista.
-            gl.disable(gl.DEPTH_TEST);
-            gl.disable(gl.CULL_FACE);
-            gl.enable(gl.BLEND);
-            gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-            gl.depthMask(false);
-            gl.drawArrays(gl.TRIANGLES, 0, car3d.shadowCount);
-            gl.depthMask(true);
-            gl.disable(gl.BLEND);
-            gl.clearDepth(1);
-            gl.clear(gl.DEPTH_BUFFER_BIT);
-            gl.enable(gl.DEPTH_TEST);
-            gl.depthFunc(gl.LEQUAL);
-            gl.depthRange(0, 1);
-            gl.drawArrays(
-                gl.TRIANGLES,
-                car3d.shadowCount,
-                car3d.totalCount - car3d.shadowCount
-            );
-            gl.disable(gl.DEPTH_TEST);
-        } catch (error) {
-            car3d.failed = true;
-            apply3DMarkerVisibility();
-            console.warn('No se pudo dibujar el coche 3D', error);
-        }
-    }
-
     function apply3DMarkerVisibility() {
-        var carShow = car3d.ready && !car3d.failed && locationMarkerStyle === 'car';
         var walkerShow = walker3d.ready && !walker3d.failed && isWalker3DStyle();
-        var show = carShow || walkerShow;
         try {
-            document.body.classList.toggle('nv-car3d', carShow);
             document.body.classList.toggle('nv-walker3d', walkerShow);
         } catch (error) {
             console.warn('No se pudo cambiar el marcador 3D', error);
@@ -1333,41 +704,20 @@
             try {
                 var markerEl = userMarker.getElement();
                 if (markerEl && markerEl.style) {
-                    markerEl.style.opacity = show ? '0' : '';
-                    markerEl.style.visibility = show ? 'hidden' : '';
+                    markerEl.style.opacity = walkerShow ? '0' : '';
+                    markerEl.style.visibility = walkerShow ? 'hidden' : '';
                 }
             } catch (error) {
                 console.warn('No se pudo ocultar el marcador 2D', error);
             }
         }
         syncWalker3DAnimation();
-        if (map && (show || car3d.ready || walker3d.ready) && typeof map.triggerRepaint === 'function') {
+        if (map && (walkerShow || walker3d.ready) && typeof map.triggerRepaint === 'function') {
             try {
                 map.triggerRepaint();
             } catch (error) {
                 console.warn('No se pudo redibujar el marcador 3D', error);
             }
-        }
-    }
-
-    function ensureCar3DLayer() {
-        if (!map || car3d.failed || map.getLayer(CAR_LAYER_ID)) return;
-        try {
-            map.addLayer({
-                id: CAR_LAYER_ID,
-                type: 'custom',
-                renderingMode: '3d',
-                onAdd: function (mapInstance, gl) {
-                    initCar3DGL(gl);
-                },
-                render: function (gl, matrix) {
-                    renderCar3D(gl, matrix);
-                }
-            });
-        } catch (error) {
-            car3d.failed = true;
-            console.warn('No se pudo añadir el coche 3D', error);
-            apply3DMarkerVisibility();
         }
     }
 
@@ -2030,6 +1380,8 @@
             heading: isValidHeading(parsedHeading) ? parsedHeading : 0
         };
         navigationBearing = isValidHeading(parsedNavBearing) ? parsedNavBearing : null;
+        var firstFix = !hasUserFix;
+        hasUserFix = true;
 
         if (!map) return;
         ensureUserMarker();
@@ -2042,6 +1394,16 @@
         scheduleExtrasRefresh();
         if (follow && isReady) {
             applyUserMarkerStyle(smoothFollow.heading);
+            if (firstFix) {
+                // Primer fix: mueve el marcador y centra al instante en la ubicación real.
+                if (userMarker) {
+                    userMarker.setLngLat([lastLocation.longitude, lastLocation.latitude]);
+                }
+                stopSmoothFollow();
+                syncSmoothFollow();
+                followCamera(false);
+                return;
+            }
             startSmoothFollow();
             return;
         }
@@ -2058,10 +1420,10 @@
             stopSmoothFollow();
             syncSmoothFollow();
             map.easeTo({
-                center: DEFAULT_CENTER,
-                zoom: Math.max(map.getZoom(), DEFAULT_ZOOM),
-                pitch: is3D ? PITCH_3D : PITCH_2D,
-                bearing: mapOrientation === 'north' ? 0 : (is3D ? DEFAULT_BEARING : 0),
+                center: WORLD_CENTER,
+                zoom: WORLD_ZOOM,
+                pitch: PITCH_2D,
+                bearing: 0,
                 duration: 700,
                 essential: true,
                 padding: ZERO_PADDING
@@ -2447,7 +1809,6 @@
         ensureGlobeProjection();
         ensureWorldOverlay();
         refreshStyleState();
-        ensureCar3DLayer();
         ensureWalker3DLayer();
         apply3DMarkerVisibility();
         applyScaleControl();
@@ -2457,6 +1818,7 @@
             loadTimeoutId = null;
         }
         if (lastLocation) {
+            hasUserFix = true;
             updateUserMarker();
             followCamera(false);
         }
@@ -3294,7 +2656,7 @@
 
     function getCenter() {
         if (!map) {
-            return { latitude: DEFAULT_CENTER[1], longitude: DEFAULT_CENTER[0] };
+            return { latitude: WORLD_CENTER[1], longitude: WORLD_CENTER[0] };
         }
         var center = getZonePickCenter();
         return { latitude: center.lat, longitude: center.lng };
@@ -4923,14 +4285,25 @@
         }
     }, 30000);
 
+    // Si la app guardó la última ubicación, abre allí; si no, muestra el mundo
+    // hasta recibir el primer fix real.
+    var startLat = parseFloat(getQueryParam('lat'));
+    var startLon = parseFloat(getQueryParam('lon'));
+    var hasStartCenter = isValidCoordinate(startLat) && isValidCoordinate(startLon) &&
+        Math.abs(startLat) <= 90 && Math.abs(startLon) <= 180;
+    var startCenter = hasStartCenter ? [startLon, startLat] : WORLD_CENTER;
+    var startZoom = hasStartCenter ? FOLLOW_ZOOM : WORLD_ZOOM;
+    var startPitch = hasStartCenter && is3D ? PITCH_3D : PITCH_2D;
+    var startBearing = hasStartCenter && is3D && mapOrientation !== 'north' ? DEFAULT_BEARING : 0;
+
     try {
         map = new maplibregl.Map({
             container: 'map',
             style: offlineMode ? OFFLINE_STYLE_URL : topoStyleActive ? TOPO_STYLE : STYLE_URL,
-            center: DEFAULT_CENTER,
-            zoom: DEFAULT_ZOOM,
-            pitch: PITCH_3D,
-            bearing: DEFAULT_BEARING,
+            center: startCenter,
+            zoom: startZoom,
+            pitch: startPitch,
+            bearing: startBearing,
             minZoom: 0,
             maxZoom: 19,
             maxPitch: 60,
@@ -4964,11 +4337,14 @@
                 ensureGlobeProjection();
                 ensureWorldOverlay();
                 refreshStyleState();
-                ensureCar3DLayer();
                 ensureWalker3DLayer();
                 apply3DMarkerVisibility();
                 updateGlobeCentering();
-                if (lastLocation) updateUserMarker();
+                if (lastLocation) {
+                    hasUserFix = true;
+                    updateUserMarker();
+                    followCamera(false);
+                }
                 try {
                     document.body.classList.add('nv-map-ready');
                 } catch (error) {
@@ -4988,7 +4364,6 @@
             console.warn('No se pudo reactivar el relieve Copernicus', error);
         }
         restoreAfterStyleLoad();
-        ensureCar3DLayer();
         ensureWalker3DLayer();
         apply3DMarkerVisibility();
         updateGlobeCentering();

@@ -55,6 +55,7 @@ import com.nvgps.app.ui.theme.RetroCoral
 import com.nvgps.app.ui.theme.RetroCream
 import com.nvgps.app.ui.theme.RetroInk
 import com.nvgps.app.ui.theme.RetroMint
+import com.nvgps.app.ui.theme.RetroMustard
 import com.nvgps.app.ui.theme.RetroPlum
 import com.nvgps.app.ui.theme.RetroRose
 import com.nvgps.app.ui.theme.RetroSky
@@ -98,6 +99,7 @@ fun BottomArcCarousel(
     onFavorites: () -> Unit,
     onSettings: () -> Unit,
     onCruise: () -> Unit,
+    onWeather: () -> Unit,
     onProfileSelected: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -129,6 +131,13 @@ fun BottomArcCarousel(
             description = stringResource(R.string.cruise_title),
             icon = painterResource(R.drawable.ic_cruise),
             tint = RetroCoral,
+        ),
+        ArcCarouselItem(
+            key = "weather",
+            label = stringResource(R.string.cd_weather),
+            description = stringResource(R.string.cd_weather),
+            icon = painterResource(R.drawable.ic_weather),
+            tint = RetroMustard,
         ),
         ArcCarouselItem(
             key = "car",
@@ -182,7 +191,8 @@ fun BottomArcCarousel(
 
     val normalizedProfile = AppSettings.normalizeProfile(activeProfile)
     val profileKeys = items.mapNotNull { it.profileKey }
-    val initialCenter = 4 + profileKeys.indexOf(normalizedProfile).coerceAtLeast(0)
+    val profileStart = items.indexOfFirst { it.profileKey != null }
+    val initialCenter = profileStart + profileKeys.indexOf(normalizedProfile).coerceAtLeast(0)
 
     val screenWidth = LocalConfiguration.current.screenWidthDp.dp
     val width = (screenWidth - 158.dp).coerceIn(228.dp, 320.dp)
@@ -343,6 +353,7 @@ fun BottomArcCarousel(
                                 "favorites" -> onFavorites()
                                 "settings" -> onSettings()
                                 "cruise" -> onCruise()
+                                "weather" -> onWeather()
                             }
                         }
                     }
