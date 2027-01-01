@@ -265,6 +265,8 @@
     <string name="nav_average_zone_active">Average speed zone</string>
     <string name="nav_average_zone_ahead_limit">Average speed zone in %1$s · Limit %2$s</string>
     <string name="nav_average_zone_ahead">Average speed zone in %1$s</string>
+    <string name="nav_now">Now</string>
+    <string name="nav_in_distance">In %1$s</string>
     <string name="nav_signpost">Sign: %1$s</string>
     <string name="nav_trip_stats">Max %1$d %2$s · Altitude %3$s · Slope %4$s</string>
     <string name="hud_exit">Exit</string>

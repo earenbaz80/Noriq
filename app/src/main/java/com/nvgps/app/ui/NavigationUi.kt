@@ -1,9 +1,11 @@
 package com.nvgps.app.ui
 
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -68,6 +70,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -1791,16 +1794,28 @@ internal const val NEXT_TURN_BLINK_METERS = 60.0
 internal fun nextTurnBlinks(guidance: NavigationGuidance): Boolean =
     !guidance.isFinalStep && !guidance.arrived && guidance.distanceToManeuverMeters <= NEXT_TURN_BLINK_METERS
 
+internal const val NEXT_TURN_LED_CYCLE_MILLIS = 700
+internal const val NEXT_TURN_LED_ON_MILLIS = 420
+internal const val NEXT_TURN_LED_SWITCH_MILLIS = 35
+internal const val NEXT_TURN_LED_OFF_ALPHA = 0.08f
+
 @Composable
 internal fun rememberNextTurnBlinkAlpha(blinking: Boolean): Float {
     if (!blinking) return 1f
     val blink = rememberInfiniteTransition(label = "nextTurnBlink")
     val blinkAlpha by blink.animateFloat(
         initialValue = 1f,
-        targetValue = 0.3f,
+        targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 550, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
+            animation = keyframes {
+                durationMillis = NEXT_TURN_LED_CYCLE_MILLIS
+                1f at 0 using LinearEasing
+                1f at NEXT_TURN_LED_ON_MILLIS using LinearEasing
+                NEXT_TURN_LED_OFF_ALPHA at (NEXT_TURN_LED_ON_MILLIS + NEXT_TURN_LED_SWITCH_MILLIS) using LinearEasing
+                NEXT_TURN_LED_OFF_ALPHA at (NEXT_TURN_LED_CYCLE_MILLIS - NEXT_TURN_LED_SWITCH_MILLIS) using LinearEasing
+                1f at NEXT_TURN_LED_CYCLE_MILLIS
+            },
+            repeatMode = RepeatMode.Restart,
         ),
         label = "nextTurnBlinkAlpha",
     )
@@ -1849,8 +1864,11 @@ private fun NavigationInstructionCard(guidance: NavigationGuidance) {
     }
 }
 
+@Composable
 private fun tomTomManeuverDistance(guidance: NavigationGuidance): String {
-    if (!guidance.isFinalStep && guidance.distanceToManeuverMeters <= 12.0) return "Ahora"
+    if (!guidance.isFinalStep && guidance.distanceToManeuverMeters <= 12.0) {
+        return stringResource(R.string.nav_now)
+    }
     return formatDistanceMeters(guidance.distanceToManeuverMeters)
 }
 
@@ -2512,10 +2530,38 @@ internal fun averageZoneWarningText(
     }
 }
 
+@Composable
 private fun maneuverDistanceLabel(guidance: NavigationGuidance): String {
     if (guidance.isFinalStep) return formatDistanceMeters(guidance.distanceToManeuverMeters)
-    if (guidance.distanceToManeuverMeters <= 12.0) return "Ahora"
-    return "En ${formatDistanceMeters(guidance.distanceToManeuverMeters)}"
+    if (guidance.distanceToManeuverMeters <= 12.0) return stringResource(R.string.nav_now)
+    return stringResource(
+        R.string.nav_in_distance,
+        formatDistanceMeters(guidance.distanceToManeuverMeters),
+    )
+}
+
+private val SpeedLegalGreen = Color(0xFF2ECC71)
+private val SpeedOverLimitRed = Color(0xFFFF3B30)
+private val SpeedGlowShadow = Shadow(
+    color = SpeedOverLimitRed.copy(alpha = 0.95f),
+    offset = Offset.Zero,
+    blurRadius = 18f,
+)
+
+@Composable
+private fun speedAlertBlinkAlpha(blinking: Boolean): Float {
+    if (!blinking) return 1f
+    val transition = rememberInfiniteTransition(label = "overspeedBlink")
+    val alpha by transition.animateFloat(
+        initialValue = 1f,
+        targetValue = 0.25f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 420, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "overspeedBlinkAlpha",
+    )
+    return alpha
 }
 
 @Composable
@@ -2529,18 +2575,29 @@ fun TachometerOverlay(
 ) {
     val speed = (if (metric) speedKmh else speedKmh / 1.609344f).roundToInt().coerceAtLeast(0)
     val speedUnit = if (metric) "km/h" else "mph"
+    val hasLimit = speedLimitKmh != null && speedLimitKmh > 0
     val overLimit = isOverspeed(speedKmh, speedLimitKmh, overspeedAlert, overspeedMarginPercent)
-    val speedColor = if (overLimit) Color(0xFFE53935) else RetroNavy
+    val atPermittedSpeed = hasLimit && overspeedAlert && !overLimit
+    val speedColor = when {
+        overLimit -> SpeedOverLimitRed
+        atPermittedSpeed -> SpeedLegalGreen
+        else -> RetroNavy
+    }
+    val blinkAlpha = speedAlertBlinkAlpha(overLimit)
+    val speedShadow = if (overLimit) SpeedGlowShadow else OverlayTextShadow
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.Bottom,
     ) {
-        Column(horizontalAlignment = Alignment.End) {
+        Column(
+            horizontalAlignment = Alignment.End,
+            modifier = Modifier.alpha(blinkAlpha),
+        ) {
             Text(
                 text = speed.toString(),
                 color = speedColor,
                 style = TextStyle(
-                    shadow = OverlayTextShadow,
+                    shadow = speedShadow,
                     fontWeight = FontWeight.Bold,
                     fontSize = 44.sp,
                     lineHeight = 44.sp,
@@ -2550,7 +2607,7 @@ fun TachometerOverlay(
                 text = speedUnit,
                 color = speedColor,
                 style = TextStyle(
-                    shadow = OverlayTextShadow,
+                    shadow = speedShadow,
                     fontWeight = FontWeight.Bold,
                     fontSize = 13.sp,
                 ),
@@ -2857,9 +2914,16 @@ fun NavigationSpeedCapsule(
 ) {
     val speed = (if (metric) speedKmh else speedKmh / 1.609344f).roundToInt().coerceAtLeast(0)
     val speedUnit = if (metric) "km/h" else "mph"
-    val overLimit = isOverspeed(speedKmh, speedLimitKmh, overspeedAlert, overspeedMarginPercent)
+    val limit = speedLimitKmh?.takeIf { it > 0 }
+    val overLimit = isOverspeed(speedKmh, limit, overspeedAlert, overspeedMarginPercent)
+    val atPermittedSpeed = limit != null && overspeedAlert && !overLimit
+    val speedColor = when {
+        overLimit -> SpeedOverLimitRed
+        atPermittedSpeed -> SpeedLegalGreen
+        else -> Color.White
+    }
+    val blinkAlpha = speedAlertBlinkAlpha(overLimit)
     Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
-        val limit = speedLimitKmh?.takeIf { it > 0 }
         if (limit != null) {
             val signShape = if (metric) CircleShape else RoundedCornerShape(4.dp)
             SpeedLimitSign(
@@ -2881,21 +2945,30 @@ fun NavigationSpeedCapsule(
             shadowElevation = 6.dp,
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                modifier = Modifier
+                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                    .alpha(blinkAlpha),
                 verticalAlignment = Alignment.Bottom,
             ) {
                 Text(
                     text = speed.toString(),
-                    color = if (overLimit) Color(0xFFFF6B6B) else Color.White,
-                    fontFamily = FontFamily.SansSerif,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 24.sp,
-                    lineHeight = 26.sp,
+                    color = speedColor,
+                    style = TextStyle(
+                        shadow = if (overLimit) SpeedGlowShadow else null,
+                        fontFamily = FontFamily.SansSerif,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 24.sp,
+                        lineHeight = 26.sp,
+                    ),
                 )
                 Spacer(Modifier.width(3.dp))
                 Text(
                     text = speedUnit,
-                    color = Color.White.copy(alpha = 0.85f),
+                    color = if (overLimit || atPermittedSpeed) {
+                        speedColor
+                    } else {
+                        Color.White.copy(alpha = 0.85f)
+                    },
                     fontFamily = FontFamily.SansSerif,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 11.sp,

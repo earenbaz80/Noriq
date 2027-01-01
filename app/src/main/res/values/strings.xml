@@ -265,6 +265,8 @@
     <string name="nav_average_zone_active">Tramo de velocidad media</string>
     <string name="nav_average_zone_ahead_limit">Tramo de velocidad media a %1$s · Límite %2$s</string>
     <string name="nav_average_zone_ahead">Tramo de velocidad media a %1$s</string>
+    <string name="nav_now">Ahora</string>
+    <string name="nav_in_distance">En %1$s</string>
     <string name="nav_signpost">Señal: %1$s</string>
     <string name="nav_trip_stats">Máx %1$d %2$s · Altitud %3$s · Pendiente %4$s</string>
     <string name="hud_exit">Salir</string>

@@ -553,6 +553,7 @@ fun NvGpsApp(
         val requestId = routeRequestId
         routeLoading = false
         routeError = null
+        val wasNavigating = navigationSession != null
         navigationSession = null
         guidance = null
         hudMode = false
@@ -575,8 +576,13 @@ fun NvGpsApp(
             OsmLimitsState.UNAVAILABLE
         }
         if (mapReady && mapError == null) {
+            val stopNavigationJs = if (wasNavigating) {
+                "window.NvGps && window.NvGps.stopNavigation(); "
+            } else {
+                ""
+            }
             webView?.evaluateJavascript(
-                "window.NvGps && window.NvGps.showRoute(${buildRouteJson(importedRoute, place, useMetric)}, true);",
+                "${stopNavigationJs}window.NvGps && window.NvGps.showRoute(${buildRouteJson(importedRoute, place, useMetric)}, true);",
                 null,
             )
         }
@@ -1300,6 +1306,7 @@ fun NvGpsApp(
         }
         if (isNavigating || destination != null) {
             routeRequestId += 1
+            val wasNavigating = navigationSession != null
             navigationSession = null
             guidance = null
             isRerouting = false
@@ -1316,8 +1323,13 @@ fun NvGpsApp(
             osmLimitsState = OsmLimitsState.AVAILABLE
             hudMode = false
             if (mapReady && mapError == null) {
+                val stopNavigationJs = if (wasNavigating) {
+                    "window.NvGps && window.NvGps.stopNavigation(); "
+                } else {
+                    ""
+                }
                 webView?.evaluateJavascript(
-                    "window.NvGps && window.NvGps.clearRoute(); window.NvGps && window.NvGps.followUser();",
+                    "${stopNavigationJs}window.NvGps && window.NvGps.clearRoute(); window.NvGps && window.NvGps.followUser();",
                     null,
                 )
             }
