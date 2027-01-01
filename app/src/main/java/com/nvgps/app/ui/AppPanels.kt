@@ -719,6 +719,8 @@ fun SettingsPanel(
     onShowSpeedLimitsOnMapChange: (Boolean) -> Unit,
     showTrafficSignals: Boolean,
     onShowTrafficSignalsChange: (Boolean) -> Unit,
+    showRoadEvents: Boolean,
+    onShowRoadEventsChange: (Boolean) -> Unit,
     showTachometer: Boolean,
     onShowTachometerChange: (Boolean) -> Unit,
     overspeedAlert: Boolean,
@@ -1058,6 +1060,12 @@ fun SettingsPanel(
                     checked = showTrafficSignals,
                     onCheckedChange = onShowTrafficSignalsChange,
                 ),
+                SwitchOption(
+                    title = stringResource(R.string.settings_map_events_title),
+                    body = stringResource(R.string.settings_map_events_body),
+                    checked = showRoadEvents,
+                    onCheckedChange = onShowRoadEventsChange,
+                ),
             )
             SettingSwitchGrid(
                 items = mapSwitchesBottom,
@@ -1252,6 +1260,27 @@ private fun AttributionLinks() {
             AttributionLink(
                 label = stringResource(R.string.attribution_openfreemap),
                 onClick = { openLink("https://openfreemap.org/") },
+                color = linkColor,
+                fontSize = linkStyleSize,
+            )
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = stringResource(R.string.attribution_road_events),
+                color = linkColor,
+                fontSize = linkStyleSize,
+            )
+            Spacer(Modifier.width(3.dp))
+            AttributionLink(
+                label = stringResource(R.string.attribution_osm),
+                onClick = { openLink("https://www.openstreetmap.org/copyright") },
+                color = linkColor,
+                fontSize = linkStyleSize,
+            )
+            Text(text = " · ", color = linkColor, fontSize = linkStyleSize)
+            AttributionLink(
+                label = "Overpass API",
+                onClick = { openLink("https://overpass-api.de/") },
                 color = linkColor,
                 fontSize = linkStyleSize,
             )

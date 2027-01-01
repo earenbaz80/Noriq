@@ -120,6 +120,7 @@
     <string name="attribution_topographic">Mapa topográfico: ©</string>
     <string name="attribution_mapterhorn">Mapterhorn</string>
     <string name="attribution_route">Ruta:</string>
+    <string name="attribution_road_events">Obras y cortes:</string>
     <string name="attribution_valhalla">Valhalla</string>
     <string name="attribution_fossgis">FOSSGIS</string>
 
@@ -422,6 +423,11 @@
     <string name="settings_map_limits_body">Muestra señales con el límite de las vías cercanas.</string>
     <string name="settings_map_signals_title">Semáforos en el mapa</string>
     <string name="settings_map_signals_body">Muestra los semáforos de OpenStreetMap cerca de la zona visible.</string>
+    <string name="settings_map_events_title">Obras y cortes en el mapa</string>
+    <string name="settings_map_events_body">Muestra obras y cortes de OpenStreetMap cerca de la zona visible. Datos aproximados, sin tiempo real.</string>
+    <string name="road_event_works">Obras</string>
+    <string name="road_event_closure">Corte</string>
+    <string name="road_event_opening">Reapertura: %1$s</string>
     <string name="settings_tachometer_title">Velocímetro en el mapa</string>
     <string name="settings_tachometer_body">Muestra la velocidad actual y el límite en la pantalla de mapa.</string>
     <string name="settings_overspeed_title">Aviso de exceso de velocidad</string>

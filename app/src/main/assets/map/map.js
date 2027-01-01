@@ -206,12 +206,15 @@
     var showRadarsOnMapEnabled = true;
     var showSpeedLimitsOnMapEnabled = true;
     var showTrafficSignalsEnabled = true;
+    var showRoadEventsEnabled = true;
+    var roadEventsData = [];
     var routeExtras = { cameras: [], speedLimits: [], signals: [] };
     var mapExtras = { cameras: [], speedLimits: [], signals: [], crossings: [] };
     var radarMarkers = [];
     var speedLimitMarkers = [];
     var signalMarkers = [];
     var crossingMarkers = [];
+    var roadEventMarkers = [];
     var activeVehicleProfile = normalizeVehicleProfile(getQueryParam('profile'));
     var HOUSE_NUMBER_LAYER = 'nv-housenumber';
     var PEAK_LAYER = 'nv-peak-label';
@@ -4153,6 +4156,69 @@
         renderRouteExtras();
     }
 
+    var ROAD_EVENT_ICONS = {
+        works:
+            '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">' +
+            '<path d="M12 3.2 21.2 19.2H2.8L12 3.2Z" fill="#ffffff"/>' +
+            '<path d="M12 8.4v4.6" stroke="#b45309" stroke-width="2" stroke-linecap="round"/>' +
+            '<circle cx="12" cy="15.8" r="1.2" fill="#b45309"/>' +
+            '</svg>',
+        closure:
+            '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">' +
+            '<circle cx="12" cy="12" r="8.5" fill="none" stroke="#ffffff" stroke-width="2.4"/>' +
+            '<rect x="6.4" y="10.4" width="11.2" height="3.2" rx="1.6" fill="#ffffff"/>' +
+            '</svg>'
+    };
+
+    function renderRoadEvents() {
+        if (!map || !isReady) return;
+        clearDomMarkers(roadEventMarkers);
+        if (!showRoadEventsEnabled || !Array.isArray(roadEventsData)) return;
+        var limit = Math.min(roadEventsData.length, 150);
+        for (var i = 0; i < limit; i++) {
+            var item = roadEventsData[i];
+            if (!item || !isValidCoordinate(item.lat) || !isValidCoordinate(item.lon)) continue;
+            var kind = item.kind === 'closure' ? 'closure' : 'works';
+            var element = document.createElement('div');
+            element.className = 'nv-road-event-marker nv-road-event-marker--' + kind;
+            element.innerHTML = ROAD_EVENT_ICONS[kind] || ROAD_EVENT_ICONS.works;
+            var label = typeof item.label === 'string' && item.label
+                ? item.label
+                : kind === 'closure' ? 'Corte' : 'Obra';
+            var name = typeof item.name === 'string' ? item.name : '';
+            var detail = typeof item.detail === 'string' ? item.detail : '';
+            var text = label + (name ? ' · ' + name : '') + (detail ? ' · ' + detail : '');
+            element.setAttribute('role', 'img');
+            element.setAttribute('aria-label', text);
+            element.setAttribute('title', text);
+            var marker = new maplibregl.Marker({
+                element: element,
+                anchor: 'center'
+            })
+                .setLngLat([item.lon, item.lat])
+                .addTo(map);
+            roadEventMarkers.push(marker);
+        }
+    }
+
+    function setRoadEvents(eventsArg) {
+        var list = eventsArg;
+        if (typeof list === 'string') {
+            try {
+                list = JSON.parse(list);
+            } catch (error) {
+                list = [];
+            }
+        }
+        roadEventsData = Array.isArray(list) ? list.slice(0, 150) : [];
+        renderRoadEvents();
+    }
+
+    function setRoadEventsVisible(enabled) {
+        showRoadEventsEnabled = !!enabled;
+        renderRoadEvents();
+    }
+
     function setCruiseMarkers(camerasArg) {
         var list = camerasArg;
         if (typeof list === 'string') {
@@ -4330,6 +4396,7 @@
         applyLabelVisibility();
         applyBuildingVisibility();
         renderRouteExtras();
+        renderRoadEvents();
         var styleLayers = (map.getStyle() && map.getStyle().layers) || [];
         for (var si = 0; si < styleLayers.length; si++) {
             var styleLayer = styleLayers[si];
@@ -4368,6 +4435,8 @@
         setSpeedLimitMarkersVisible: setSpeedLimitMarkersVisible,
         setTrafficSignalsVisible: setTrafficSignalsVisible,
         setMapExtras: setMapExtras,
+        setRoadEvents: setRoadEvents,
+        setRoadEventsVisible: setRoadEventsVisible,
         setCruiseMarkers: setCruiseMarkers,
         followUser: followUser,
         resetNorth: resetNorth,

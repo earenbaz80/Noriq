@@ -521,3 +521,27 @@ body.nv-night .nv-world-label {
     border-radius: 50%;
     background: #ffffff;
 }
+
+.nv-road-event-marker {
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 25px;
+    height: 25px;
+    border-radius: 50%;
+    border: 1.5px solid #ffffff;
+    background: #f59e0b;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+    pointer-events: none;
+}
+
+.nv-road-event-marker svg {
+    display: block;
+    width: 16px;
+    height: 16px;
+}
+
+.nv-road-event-marker--closure {
+    background: #dc2626;
+}

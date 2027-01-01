@@ -161,6 +161,12 @@ class AppSettings(context: Context) {
             prefs.edit().putBoolean(KEY_SHOW_SIGNALS, value).apply()
         }
 
+    var showRoadEvents: Boolean
+        get() = prefs.getBoolean(KEY_SHOW_ROAD_EVENTS, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_SHOW_ROAD_EVENTS, value).apply()
+        }
+
     var showTachometer: Boolean
         get() = prefs.getBoolean(KEY_SHOW_TACHOMETER, true)
         set(value) {
@@ -395,6 +401,7 @@ class AppSettings(context: Context) {
         private const val KEY_SHOW_RADARS = "show_radars_map"
         private const val KEY_SHOW_LIMITS = "show_limits_map"
         private const val KEY_SHOW_SIGNALS = "show_signals_map"
+        private const val KEY_SHOW_ROAD_EVENTS = "show_road_events_map"
         private const val KEY_SHOW_TACHOMETER = "show_tachometer"
         private const val KEY_ROUTE_BAR = "route_bar_enabled"
         private const val KEY_LOCATION_MARKER = "location_marker"

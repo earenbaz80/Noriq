@@ -120,6 +120,7 @@
     <string name="attribution_topographic">Topographic map: ©</string>
     <string name="attribution_mapterhorn">Mapterhorn</string>
     <string name="attribution_route">Route:</string>
+    <string name="attribution_road_events">Roadworks and closures:</string>
     <string name="attribution_valhalla">Valhalla</string>
     <string name="attribution_fossgis">FOSSGIS</string>
 
@@ -422,6 +423,11 @@
     <string name="settings_map_limits_body">Show signs with the speed limit of nearby roads.</string>
     <string name="settings_map_signals_title">Traffic lights on the map</string>
     <string name="settings_map_signals_body">Show OpenStreetMap traffic lights near the visible map area.</string>
+    <string name="settings_map_events_title">Roadworks and closures on the map</string>
+    <string name="settings_map_events_body">Show OpenStreetMap roadworks and closures near the visible map area. Approximate data, not real time.</string>
+    <string name="road_event_works">Roadworks</string>
+    <string name="road_event_closure">Closure</string>
+    <string name="road_event_opening">Reopening: %1$s</string>
     <string name="settings_tachometer_title">Speedometer on the map</string>
     <string name="settings_tachometer_body">Show current speed and speed limit on the map screen.</string>
     <string name="settings_overspeed_title">Speeding alert</string>

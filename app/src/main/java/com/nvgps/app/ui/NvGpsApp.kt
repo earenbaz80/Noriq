@@ -127,6 +127,8 @@ import com.nvgps.app.navigation.OsmCrossing
 import com.nvgps.app.navigation.OsmLimitsState
 import com.nvgps.app.navigation.OsmNotesApi
 import com.nvgps.app.navigation.OsmRoadData
+import com.nvgps.app.navigation.OsmRoadEvent
+import com.nvgps.app.navigation.OsmRoadEvents
 import com.nvgps.app.navigation.OsmRoadRepository
 import com.nvgps.app.navigation.OsmRoadResponse
 import com.nvgps.app.navigation.OsmWay
@@ -292,6 +294,7 @@ fun NvGpsApp(
     var showRadarsOnMap by remember { mutableStateOf(settingsStore.showRadarsOnMap) }
     var showSpeedLimitsOnMap by remember { mutableStateOf(settingsStore.showSpeedLimitsOnMap) }
     var showTrafficSignals by remember { mutableStateOf(settingsStore.showTrafficSignals) }
+    var showRoadEvents by remember { mutableStateOf(settingsStore.showRoadEvents) }
     var showTachometer by remember { mutableStateOf(settingsStore.showTachometer) }
     var overspeedAlert by remember { mutableStateOf(settingsStore.overspeedAlert) }
     var overspeedMargin by remember { mutableStateOf(settingsStore.overspeedMargin) }
@@ -2396,81 +2399,35 @@ fun NvGpsApp(
         }
     }
 
-    LaunchedEffect(mapTheme, mapReady, webView) {
-        if (mapReady && mapError == null) {
-            webView?.evaluateJavascript(
-                "window.NvGps && window.NvGps.setTheme('${AppSettings.normalizeTheme(mapTheme)}');",
-                null,
-            )
-        }
-    }
+    MapLayerSyncEffects(
+        mapReady = mapReady,
+        mapError = mapError,
+        webView = webView,
+        mapTheme = mapTheme,
+        mapOrientation = mapOrientation,
+        locationMarker = locationMarker,
+        vehicleProfile = vehicleProfile,
+        isNavigating = isNavigating,
+        showPois = showPois,
+        poiCategories = poiCategories,
+        showHouseNumbers = showHouseNumbers,
+        showRadarsOnMap = showRadarsOnMap,
+        countryRules = countryRules,
+        showSpeedLimitsOnMap = showSpeedLimitsOnMap,
+        showTrafficSignals = showTrafficSignals,
+    )
 
-    LaunchedEffect(mapOrientation, mapReady, webView) {
-        if (mapReady && mapError == null) {
-            webView?.evaluateJavascript(
-                "window.NvGps && window.NvGps.setMapOrientation('${AppSettings.normalizeOrientation(mapOrientation)}');",
-                null,
-            )
-        }
-    }
-
-    LaunchedEffect(locationMarker, vehicleProfile, isNavigating, mapReady, webView) {
-        if (mapReady && mapError == null) {
-            val markerStyle = AppSettings.resolveMapMarkerStyle(locationMarker, vehicleProfile, isNavigating)
-            webView?.evaluateJavascript(
-                "window.NvGps && window.NvGps.setLocationMarker('$markerStyle');",
-                null,
-            )
-        }
-    }
-
-    LaunchedEffect(showPois, poiCategories, mapReady, webView) {
-        if (mapReady && mapError == null) {
-            val categories = poiCategories.joinToString(",")
-            webView?.evaluateJavascript(
-                "window.NvGps && (window.NvGps.setPois($showPois), window.NvGps.setPoiCategories('$categories'));",
-                null,
-            )
-        }
-    }
-
-    LaunchedEffect(showHouseNumbers, mapReady, webView) {
-        if (mapReady && mapError == null) {
-            webView?.evaluateJavascript(
-                "window.NvGps && window.NvGps.setHouseNumbers($showHouseNumbers);",
-                null,
-            )
-        }
-    }
-
-    LaunchedEffect(showRadarsOnMap, countryRules, mapReady, webView) {
-        if (mapReady && mapError == null) {
-            val visible = showRadarsOnMap &&
-                (countryRules?.radarAlertMode ?: RadarAlertMode.FULL) == RadarAlertMode.FULL
-            webView?.evaluateJavascript(
-                "window.NvGps && window.NvGps.setRadarMarkersVisible($visible);",
-                null,
-            )
-        }
-    }
-
-    LaunchedEffect(showSpeedLimitsOnMap, mapReady, webView) {
-        if (mapReady && mapError == null) {
-            webView?.evaluateJavascript(
-                "window.NvGps && window.NvGps.setSpeedLimitMarkersVisible($showSpeedLimitsOnMap);",
-                null,
-            )
-        }
-    }
-
-    LaunchedEffect(showTrafficSignals, mapReady, webView) {
-        if (mapReady && mapError == null) {
-            webView?.evaluateJavascript(
-                "window.NvGps && window.NvGps.setTrafficSignalsVisible($showTrafficSignals);",
-                null,
-            )
-        }
-    }
+    RoadEventsEffects(
+        mapReady = mapReady,
+        mapError = mapError,
+        webView = webView,
+        mapFeatureLatCell = mapFeatureLatCell,
+        mapFeatureLonCell = mapFeatureLonCell,
+        isOnline = isOnline,
+        useOfflineMap = useOfflineMap,
+        hasMapAnchor = mapCenter != null || userLocation != null,
+        showRoadEvents = showRoadEvents,
+    )
 
     LaunchedEffect(
         mapReady,
@@ -3100,6 +3057,11 @@ fun NvGpsApp(
                     onShowTrafficSignalsChange = { enabled ->
                         showTrafficSignals = enabled
                         settingsStore.showTrafficSignals = enabled
+                    },
+                    showRoadEvents = showRoadEvents,
+                    onShowRoadEventsChange = { enabled ->
+                        showRoadEvents = enabled
+                        settingsStore.showRoadEvents = enabled
                     },
                     showTachometer = showTachometer,
                     onShowTachometerChange = { enabled ->
@@ -4459,6 +4421,191 @@ private fun signalsJson(signals: List<TrafficSignal>): JSONArray {
 
 private fun OsmRoadResponse.hasMapFeatures(): Boolean =
     ways.isNotEmpty() || cameras.isNotEmpty() || signals.isNotEmpty() || crossings.isNotEmpty()
+
+@Composable
+private fun MapLayerSyncEffects(
+    mapReady: Boolean,
+    mapError: String?,
+    webView: WebView?,
+    mapTheme: String,
+    mapOrientation: String,
+    locationMarker: String,
+    vehicleProfile: String,
+    isNavigating: Boolean,
+    showPois: Boolean,
+    poiCategories: Set<String>,
+    showHouseNumbers: Boolean,
+    showRadarsOnMap: Boolean,
+    countryRules: CountryRules?,
+    showSpeedLimitsOnMap: Boolean,
+    showTrafficSignals: Boolean,
+) {
+    LaunchedEffect(mapTheme, mapReady, webView) {
+        if (mapReady && mapError == null) {
+            webView?.evaluateJavascript(
+                "window.NvGps && window.NvGps.setTheme('${AppSettings.normalizeTheme(mapTheme)}');",
+                null,
+            )
+        }
+    }
+
+    LaunchedEffect(mapOrientation, mapReady, webView) {
+        if (mapReady && mapError == null) {
+            webView?.evaluateJavascript(
+                "window.NvGps && window.NvGps.setMapOrientation('${AppSettings.normalizeOrientation(mapOrientation)}');",
+                null,
+            )
+        }
+    }
+
+    LaunchedEffect(locationMarker, vehicleProfile, isNavigating, mapReady, webView) {
+        if (mapReady && mapError == null) {
+            val markerStyle = AppSettings.resolveMapMarkerStyle(locationMarker, vehicleProfile, isNavigating)
+            webView?.evaluateJavascript(
+                "window.NvGps && window.NvGps.setLocationMarker('$markerStyle');",
+                null,
+            )
+        }
+    }
+
+    LaunchedEffect(showPois, poiCategories, mapReady, webView) {
+        if (mapReady && mapError == null) {
+            val categories = poiCategories.joinToString(",")
+            webView?.evaluateJavascript(
+                "window.NvGps && (window.NvGps.setPois($showPois), window.NvGps.setPoiCategories('$categories'));",
+                null,
+            )
+        }
+    }
+
+    LaunchedEffect(showHouseNumbers, mapReady, webView) {
+        if (mapReady && mapError == null) {
+            webView?.evaluateJavascript(
+                "window.NvGps && window.NvGps.setHouseNumbers($showHouseNumbers);",
+                null,
+            )
+        }
+    }
+
+    LaunchedEffect(showRadarsOnMap, countryRules, mapReady, webView) {
+        if (mapReady && mapError == null) {
+            val visible = showRadarsOnMap &&
+                (countryRules?.radarAlertMode ?: RadarAlertMode.FULL) == RadarAlertMode.FULL
+            webView?.evaluateJavascript(
+                "window.NvGps && window.NvGps.setRadarMarkersVisible($visible);",
+                null,
+            )
+        }
+    }
+
+    LaunchedEffect(showSpeedLimitsOnMap, mapReady, webView) {
+        if (mapReady && mapError == null) {
+            webView?.evaluateJavascript(
+                "window.NvGps && window.NvGps.setSpeedLimitMarkersVisible($showSpeedLimitsOnMap);",
+                null,
+            )
+        }
+    }
+
+    LaunchedEffect(showTrafficSignals, mapReady, webView) {
+        if (mapReady && mapError == null) {
+            webView?.evaluateJavascript(
+                "window.NvGps && window.NvGps.setTrafficSignalsVisible($showTrafficSignals);",
+                null,
+            )
+        }
+    }
+}
+
+@Composable
+private fun RoadEventsEffects(
+    mapReady: Boolean,
+    mapError: String?,
+    webView: WebView?,
+    mapFeatureLatCell: Int,
+    mapFeatureLonCell: Int,
+    isOnline: Boolean,
+    useOfflineMap: Boolean,
+    hasMapAnchor: Boolean,
+    showRoadEvents: Boolean,
+) {
+    val worksLabel = stringResource(R.string.road_event_works)
+    val closureLabel = stringResource(R.string.road_event_closure)
+    val openingLabel = stringResource(R.string.road_event_opening)
+    var roadEvents by remember { mutableStateOf<List<OsmRoadEvent>>(emptyList()) }
+
+    LaunchedEffect(
+        mapReady,
+        mapFeatureLatCell,
+        mapFeatureLonCell,
+        isOnline,
+        useOfflineMap,
+        hasMapAnchor,
+        showRoadEvents,
+    ) {
+        if (!mapReady) return@LaunchedEffect
+        if (!showRoadEvents) {
+            roadEvents = emptyList()
+            return@LaunchedEffect
+        }
+        if (!isOnline || useOfflineMap || !hasMapAnchor) return@LaunchedEffect
+        val center = LatLng(mapFeatureLatCell / 100.0, mapFeatureLonCell / 100.0)
+        delay(500L)
+        roadEvents = withContext(Dispatchers.IO) {
+            runCatching {
+                OsmRoadEvents.loadAround(center.latitude, center.longitude, 0.015)
+            }.getOrDefault(emptyList())
+        }
+    }
+
+    LaunchedEffect(
+        roadEvents,
+        showRoadEvents,
+        worksLabel,
+        closureLabel,
+        openingLabel,
+        mapReady,
+        webView,
+    ) {
+        if (!mapReady || mapError != null) return@LaunchedEffect
+        webView?.evaluateJavascript(
+            "window.NvGps && window.NvGps.setRoadEventsVisible($showRoadEvents);",
+            null,
+        )
+        val json = buildRoadEventsJson(roadEvents, worksLabel, closureLabel, openingLabel)
+        webView?.evaluateJavascript(
+            "window.NvGps && window.NvGps.setRoadEvents($json);",
+            null,
+        )
+    }
+}
+
+private fun buildRoadEventsJson(
+    events: List<OsmRoadEvent>,
+    worksLabel: String,
+    closureLabel: String,
+    openingLabel: String,
+): String {
+    val result = JSONArray()
+    for (event in events) {
+        val detail = ArrayList<String>()
+        event.openingDate?.takeIf { it.isNotBlank() }?.let { date ->
+            detail.add(String.format(Locale.US, openingLabel, date))
+        }
+        event.note?.takeIf { it.isNotBlank() }?.let { note -> detail.add(note) }
+        result.put(
+            JSONObject()
+                .put("id", event.id)
+                .put("kind", event.kind)
+                .put("lat", event.latitude)
+                .put("lon", event.longitude)
+                .put("label", if (event.kind == "closure") closureLabel else worksLabel)
+                .put("name", event.name.orEmpty())
+                .put("detail", detail.joinToString(" · ")),
+        )
+    }
+    return result.toString()
+}
 
 private fun buildMapExtrasJson(
     response: OsmRoadResponse,

@@ -120,6 +120,7 @@
     <string name="attribution_topographic">地形図: ©</string>
     <string name="attribution_mapterhorn">Mapterhorn</string>
     <string name="attribution_route">ルート:</string>
+    <string name="attribution_road_events">工事と通行止め:</string>
     <string name="attribution_valhalla">Valhalla</string>
     <string name="attribution_fossgis">FOSSGIS</string>
 
@@ -422,6 +423,11 @@
     <string name="settings_map_limits_body">近くの道路の制限速度標識を表示します。</string>
     <string name="settings_map_signals_title">マップ上の信号機</string>
     <string name="settings_map_signals_body">表示エリア付近のOpenStreetMapの信号機を表示します。</string>
+    <string name="settings_map_events_title">マップ上の工事と通行止め</string>
+    <string name="settings_map_events_body">表示エリア付近のOpenStreetMapの工事と通行止めを表示します。おおよそのデータで、リアルタイムではありません。</string>
+    <string name="road_event_works">工事</string>
+    <string name="road_event_closure">通行止め</string>
+    <string name="road_event_opening">再開予定: %1$s</string>
     <string name="settings_tachometer_title">マップ上の速度計</string>
     <string name="settings_tachometer_body">マップ画面に現在の速度と制限速度を表示します。</string>
     <string name="settings_overspeed_title">速度超過警告</string>

@@ -120,6 +120,7 @@
     <string name="attribution_topographic">Топографическая карта: ©</string>
     <string name="attribution_mapterhorn">Mapterhorn</string>
     <string name="attribution_route">Маршрут:</string>
+    <string name="attribution_road_events">Дорожные работы и перекрытия:</string>
     <string name="attribution_valhalla">Valhalla</string>
     <string name="attribution_fossgis">FOSSGIS</string>
 
@@ -422,6 +423,11 @@
     <string name="settings_map_limits_body">Показывает знаки с ограничением на ближайших дорогах.</string>
     <string name="settings_map_signals_title">Светофоры на карте</string>
     <string name="settings_map_signals_body">Показывает светофоры OpenStreetMap рядом с видимой областью.</string>
+    <string name="settings_map_events_title">Дорожные работы и перекрытия на карте</string>
+    <string name="settings_map_events_body">Показывает дорожные работы и перекрытия OpenStreetMap рядом с видимой областью. Данные приблизительные, не в реальном времени.</string>
+    <string name="road_event_works">Дорожные работы</string>
+    <string name="road_event_closure">Перекрытие</string>
+    <string name="road_event_opening">Открытие: %1$s</string>
     <string name="settings_tachometer_title">Спидометр на карте</string>
     <string name="settings_tachometer_body">Показывает текущую скорость и ограничение на экране карты.</string>
     <string name="settings_overspeed_title">Оповещение о превышении скорости</string>

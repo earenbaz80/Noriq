@@ -15,3 +15,6 @@ Noriq incluye los siguientes recursos y datos de terceros:
 - Rutas, horarios y paradas de transporte público: Transitous (https://transitous.org,
   API pública MOTIS) y datos GTFS de los operadores locales; enlaces a fuentes en
   https://transitous.org/sources/. Datos de OpenStreetMap (ODbL).
+- Obras y cortes en el mapa: datos de OpenStreetMap vía Overpass API
+  (https://overpass-api.de, ODbL). Son aproximados, pueden estar incompletos o
+  desactualizados y no reemplazan a los avisos oficiales de tráfico.

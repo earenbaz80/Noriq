@@ -120,6 +120,7 @@
     <string name="attribution_topographic">Topografische Karte: ©</string>
     <string name="attribution_mapterhorn">Mapterhorn</string>
     <string name="attribution_route">Route:</string>
+    <string name="attribution_road_events">Baustellen und Sperrungen:</string>
     <string name="attribution_valhalla">Valhalla</string>
     <string name="attribution_fossgis">FOSSGIS</string>
 
@@ -422,6 +423,11 @@
     <string name="settings_map_limits_body">Zeigt Schilder mit dem Tempolimit der Straßen in der Nähe.</string>
     <string name="settings_map_signals_title">Ampeln auf der Karte</string>
     <string name="settings_map_signals_body">Zeigt die Ampeln von OpenStreetMap in der Nähe des sichtbaren Bereichs.</string>
+    <string name="settings_map_events_title">Baustellen und Sperrungen auf der Karte</string>
+    <string name="settings_map_events_body">Zeigt Baustellen und Sperrungen von OpenStreetMap in der Nähe des sichtbaren Bereichs. Ungefähre Daten, nicht in Echtzeit.</string>
+    <string name="road_event_works">Baustelle</string>
+    <string name="road_event_closure">Sperrung</string>
+    <string name="road_event_opening">Wiedereröffnung: %1$s</string>
     <string name="settings_tachometer_title">Tacho auf der Karte</string>
     <string name="settings_tachometer_body">Zeigt die aktuelle Geschwindigkeit und das Tempolimit auf dem Kartenbildschirm.</string>
     <string name="settings_overspeed_title">Warnung bei zu hoher Geschwindigkeit</string>
