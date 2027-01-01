@@ -12,7 +12,11 @@ function setupDom() {
         lineTo() {},
         closePath() {},
         fill() {},
+        stroke() {},
         fillStyle: '',
+        strokeStyle: '',
+        lineWidth: 0,
+        lineJoin: '',
         getImageData() {
             return { width: 16, height: 16, data: new Uint8Array(16 * 16 * 4) };
         },
@@ -240,6 +244,11 @@ function applyMarkerStyle(style) {
 beforeAll(() => {
     setupDom();
     setupMaplibre();
+    const iconsScript = readFileSync(
+        new URL('../../main/assets/map/markers3d.js', import.meta.url),
+        'utf8'
+    );
+    new Function(iconsScript)();
     const mapScript = readFileSync(
         new URL('../../main/assets/map/map.js', import.meta.url),
         'utf8'
@@ -251,15 +260,9 @@ beforeAll(() => {
 });
 
 describe('Location marker style mapping', () => {
-    test('legacy car style maps to the 3D arrow and falls back to arrow for unknown styles', () => {
-        const legacyCar = applyMarkerStyle('car');
-        expect(legacyCar.element.className).toBe('nv-user-marker nv-user-marker--arrow');
-        expect(legacyCar.options.anchor).toBe('center');
-        expect(legacyCar.options.rotationAlignment).toBe('map');
-        expect(legacyCar.options.pitchAlignment).toBe('map');
-        const legacyIcon = legacyCar.element.children[0];
-        expect(legacyIcon.className).toBe('nv-user-marker__icon');
-        expect(legacyIcon.innerHTML).toContain('id="nva-left"');
+    test('car is a fixed style and unknown styles fall back to arrow', () => {
+        const car = applyMarkerStyle('car');
+        expect(car.element.className).toBe('nv-user-marker nv-user-marker--car');
 
         const unknown = applyMarkerStyle('unknown');
         expect(unknown.element.className).toBe('nv-user-marker nv-user-marker--arrow');
@@ -269,12 +272,13 @@ describe('Location marker style mapping', () => {
     test('each style uses its own icon and marker anchoring', () => {
         const expectations = [
             { style: 'arrow', icon: 'id="nva-left"', anchor: 'center', rotationAlignment: 'map' },
-            { style: 'motorcycle', icon: 'id="nvm-body"', anchor: 'bottom', rotationAlignment: 'viewport' },
-            { style: 'bicycle', icon: 'id="nvb-frame"', anchor: 'bottom', rotationAlignment: 'viewport' },
+            { style: 'car', icon: 'id="nv3c-body"', anchor: 'bottom', rotationAlignment: 'map', pitchAlignment: 'viewport' },
+            { style: 'motorcycle', icon: 'id="nv3m-body"', anchor: 'center', rotationAlignment: 'map' },
+            { style: 'bicycle', icon: 'id="nv3b-frame"', anchor: 'center', rotationAlignment: 'map' },
             { style: 'scooter', icon: 'id="nvs-deck"', anchor: 'bottom', rotationAlignment: 'viewport' },
-            { style: 'transit', icon: 'id="nvt-body"', anchor: 'bottom', rotationAlignment: 'viewport' },
+            { style: 'transit', icon: 'id="nv3t-body"', anchor: 'bottom', rotationAlignment: 'viewport' },
             { style: 'hiking', icon: 'id="nvh-jacket"', anchor: 'bottom', rotationAlignment: 'viewport' },
-            { style: 'person', icon: 'id="nvper-jacket"', anchor: 'bottom', rotationAlignment: 'viewport' },
+            { style: 'person', icon: 'id="nv3p-jacket"', anchor: 'bottom', rotationAlignment: 'viewport' },
         ];
 
         for (const expected of expectations) {
@@ -284,11 +288,28 @@ describe('Location marker style mapping', () => {
             );
             expect(marker.options.anchor).toBe(expected.anchor);
             expect(marker.options.rotationAlignment).toBe(expected.rotationAlignment);
-            expect(marker.options.pitchAlignment).toBe(expected.rotationAlignment);
+            expect(marker.options.pitchAlignment).toBe(expected.pitchAlignment || expected.rotationAlignment);
             const icon = marker.element.children[0];
             expect(icon.className).toBe('nv-user-marker__icon');
             expect(icon.innerHTML).toContain(expected.icon);
         }
+    });
+
+    test('transit stops create tappable markers and clear with the route', () => {
+        window.NvGps.showTransitStops([
+            { id: 'stop-1', name: 'Parada 1', lat: 47.07, lon: 15.44 },
+            { id: 'stop-2', name: 'Parada 2', lat: 47.071, lon: 15.441 },
+        ]);
+        const stopMarkers = markers.filter(
+            (marker) => marker.element && marker.element.className === 'nv-transit-stop-marker'
+        );
+        expect(stopMarkers.length).toBe(2);
+        expect(stopMarkers[0].options.anchor).toBe('center');
+        expect(stopMarkers[0].element.attributes['aria-label']).toBe('Parada 1');
+        expect(stopMarkers[0].element.attributes.role).toBe('button');
+
+        window.NvGps.clearRoute();
+        expect(stopMarkers.every((marker) => marker.removed)).toBe(true);
     });
 
     test('dot style builds the pulse dot without an icon', () => {

@@ -1,6 +1,7 @@
 package com.nvgps.app.navigation
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -117,6 +118,61 @@ class RadarNavigationTest {
         val message = update.announcements.singleOrNull { it.phase == VoicePhase.RADAR }
         assertNotNull(message)
         assertTrue(message!!.text.startsWith("Radar a 400 metros. Límite 80 km/h."))
+    }
+
+    @Test
+    fun zoneModeReplacesCamerasWithApproximateDangerZone() {
+        val camera = SpeedCamera(
+            id = 4L,
+            latitude = pointAt(1200.0).latitude,
+            longitude = -3.7,
+            speedLimitKmh = 80,
+            routeProgressMeters = 1200.0,
+            type = SpeedCameraType.FIXED,
+        )
+        val session = NavigationSession(routeWithCameras(listOf(camera)), templates = templates)
+        val begin = session.begin(start.latitude, start.longitude, 5f, RadarAlertMode.ZONE)
+        assertNull(begin.guidance.radarDistanceMeters)
+        assertNull(begin.guidance.radarType)
+        assertNull(begin.guidance.dangerZoneDistanceMeters)
+        assertTrue(begin.announcements.none { it.phase == VoicePhase.RADAR })
+
+        val nearing = pointAt(300.0)
+        val update = session.update(nearing.latitude, nearing.longitude, 5f, RadarAlertMode.ZONE)
+        assertNull(update.guidance.radarDistanceMeters)
+        assertEquals(400.0, update.guidance.dangerZoneDistanceMeters!!, 15.0)
+        assertEquals(
+            "Zona de peligro a 400 metros.",
+            update.announcements.single { it.phase == VoicePhase.DANGER_ZONE }.text,
+        )
+
+        val inside = pointAt(750.0)
+        val active = session.update(inside.latitude, inside.longitude, 5f, RadarAlertMode.ZONE)
+        assertTrue(active.guidance.dangerZoneActive)
+        assertNull(active.guidance.dangerZoneDistanceMeters)
+        assertNull(active.guidance.radarDistanceMeters)
+        assertEquals(
+            "Entras en una zona de peligro.",
+            active.announcements.single { it.phase == VoicePhase.DANGER_ZONE }.text,
+        )
+    }
+
+    @Test
+    fun offModeHidesAllCameraWarnings() {
+        val camera = SpeedCamera(
+            id = 5L,
+            latitude = pointAt(300.0).latitude,
+            longitude = -3.7,
+            speedLimitKmh = 50,
+            routeProgressMeters = 300.0,
+        )
+        val session = NavigationSession(routeWithCameras(listOf(camera)), templates = templates)
+        val begin = session.begin(start.latitude, start.longitude, 5f, RadarAlertMode.OFF)
+        assertNull(begin.guidance.radarDistanceMeters)
+        assertNull(begin.guidance.dangerZoneDistanceMeters)
+        assertFalse(begin.guidance.dangerZoneActive)
+        assertTrue(begin.announcements.none { it.phase == VoicePhase.RADAR })
+        assertTrue(begin.announcements.none { it.phase == VoicePhase.DANGER_ZONE })
     }
 
     @Test

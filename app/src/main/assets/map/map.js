@@ -6,6 +6,42 @@
     var OFFLINE_DEM_TILES = 'https://appassets.androidplatform.net/offline/tiles/dem/{z}/{x}/{y}.webp';
     var OFFLINE_DEM_MAX_ZOOM = 12;
     var offlineDemMaxZoom = OFFLINE_DEM_MAX_ZOOM;
+    var TOPO_SOURCE = 'nv-topo';
+    var TOPO_LAYER = 'nv-topo-layer';
+    var TOPO_STYLE = {
+        version: 8,
+        name: 'Noriq topográfico',
+        sources: {},
+        layers: [
+            {
+                id: TOPO_LAYER,
+                type: 'raster',
+                source: TOPO_SOURCE,
+                paint: {
+                    'raster-fade-duration': 150,
+                    'raster-brightness-max': 1,
+                    'raster-saturation': 0,
+                    'raster-contrast': 0
+                }
+            }
+        ]
+    };
+    TOPO_STYLE.sources[TOPO_SOURCE] = {
+        type: 'raster',
+        tiles: ['https://tile.opentopomap.org/{z}/{x}/{y}.png'],
+        tileSize: 256,
+        minzoom: 0,
+        maxzoom: 17,
+        attribution: '© OpenStreetMap contributors, SRTM | © OpenTopoMap (CC-BY-SA)'
+    };
+    // La base raster no trae senderos ni carriles bici: se dibujan encima con
+    // el mismo origen vectorial del estilo normal.
+    TOPO_STYLE.sources.openmaptiles = {
+        type: 'vector',
+        url: 'https://tiles.openfreemap.org/planet'
+    };
+    var topoMapEnabled = getQueryParam('topo') === '1';
+    var topoStyleActive = false;
     var WORLD_SOURCE = 'nv-world';
     var WORLD_FILL_LAYER = 'nv-world-fill';
     var WORLD_LINE_LAYER = 'nv-world-line';
@@ -24,8 +60,9 @@
     var TERRAIN_SOURCE = 'copernicus-terrain';
     var HILLSHADE_SOURCE = 'copernicus-hillshade';
     var HILLSHADE_LAYER = 'copernicus-hillshade-layer';
-    var DEFAULT_CENTER = [-3.7038, 40.4168];
-    var DEFAULT_ZOOM = 14.6;
+    // Sin ubicación todavía se muestra el mundo, no una ciudad fija.
+    var WORLD_CENTER = [0, 20];
+    var WORLD_ZOOM = 1.6;
     var DEFAULT_BEARING = -18;
     var PITCH_3D = 58;
     var PITCH_2D = 0;
@@ -40,14 +77,40 @@
     var ROUTE_ARROW_SOURCE = 'nv-route-arrows';
     var ROUTE_ARROW_LAYER = 'nv-route-arrows-layer';
     var ROUTE_CHEVRON_IMAGE = 'nv-route-chevron';
-    var ROUTE_ARROW_INTERVAL_MS = 120;
+    var ROUTE_ARROW_INTERVAL_MS = 160;
     var ROUTE_ARROW_SPACING_METERS = 65;
-    var ROUTE_ARROW_MAX_COUNT = 48;
+    var ROUTE_ARROW_NAV_SPACING_METERS = 85;
+    var ROUTE_ARROW_MAX_COUNT = 32;
     var ROUTE_ARROW_PERIOD_SECONDS = 2.2;
-    var ROUTE_NAV_LOOKAHEAD_METERS = 1400;
-    var NAV_ZOOM = 17.2;
+    var ROUTE_NAV_LOOKAHEAD_METERS = 950;
+    var NAV_ZOOM = 18;
+    var NAV_ZOOM_OTHER_PROFILES = 17.2;
     var NAV_PITCH = 57;
-    var NAV_PADDING_TOP = 156;
+    var NAV_ROAD_WIDTH_FACTOR = 1.8;
+    var NAV_ROAD_LAYER_RE = /^(road|bridge|tunnel)_(minor|secondary_tertiary|trunk_primary|motorway|link|motorway_link|service_track|street)(_casing)?$/;
+    var NAV_BUILDING_HEIGHT_CAP = 12;
+    var BUILDING_HEIGHT_SCALE = 1.12;
+    // Extras del mapa (semáforos y límites): solo los cercanos y sin amontonarse.
+    var EXTRAS_MIN_ZOOM = 14.6;
+    var EXTRAS_REFRESH_DISTANCE = 35;
+    var EXTRAS_SIGNAL_RADIUS_NAV = 320;
+    var EXTRAS_SIGNAL_RADIUS_BROWSE = 420;
+    var EXTRAS_SIGNAL_SPACING = 60;
+    var EXTRAS_SIGNAL_MAX_NAV = 12;
+    var EXTRAS_SIGNAL_MAX_BROWSE = 16;
+    var EXTRAS_LIMIT_RADIUS_NAV = 240;
+    var EXTRAS_LIMIT_RADIUS_BROWSE = 320;
+    var EXTRAS_LIMIT_SPACING_SAME = 110;
+    var EXTRAS_LIMIT_SPACING_OTHER = 60;
+    var EXTRAS_LIMIT_SIGNAL_GAP = 20;
+    var EXTRAS_LIMIT_MAX_NAV = 5;
+    var EXTRAS_LIMIT_MAX_BROWSE = 7;
+    var PROFILE_CYCLE_LAYER = 'nv-profile-cycleway';
+    var PROFILE_PATH_LAYER = 'nv-profile-path';
+    var PROFILE_CROSSING_RADIUS = 240;
+    var PROFILE_CROSSING_MAX = 14;
+    var PROFILE_CROSSING_SPACING = 40;
+    var NAV_PADDING_TOP = 220;
     var ROUTE_FIT_PADDING = { top: 64, bottom: 300, left: 36, right: 36 };
     var ZERO_PADDING = { top: 0, bottom: 0, left: 0, right: 0 };
 
@@ -60,21 +123,27 @@
     }
 
     var offlineMode = getQueryParam('offline') === '1';
+    topoStyleActive = topoMapEnabled && !offlineMode;
 
     var map = null;
     var userMarker = null;
     var lastLocation = null;
+    var hasUserFix = false;
     var follow = true;
     var is3D = true;
     var buildingsEnabled = true;
     var reliefEnabled = true;
-    var themeMode = 'auto';
+    var initialTheme = getQueryParam('theme');
+    var themeMode = initialTheme === 'night' || initialTheme === 'day' ? initialTheme : 'auto';
     var themeTimerId = null;
     var nightActive = false;
     var originalPaint = {};
     var showPoisEnabled = true;
     var poiCategories = null;
     var originalPoiFilters = {};
+    var originalRoadWidths = {};
+    // Paradas de transporte de OpenMapTiles (clases de la categoría «transit»).
+    var TRANSIT_STOP_CLASSES = ['bus', 'railway', 'tram_stop', 'ferry_terminal'];
     var poiCategoryClasses = {
         food: ['restaurant', 'fast_food', 'cafe', 'bar', 'beer', 'pub', 'bakery', 'ice_cream'],
         fuel: ['fuel', 'charging_station'],
@@ -137,17 +206,23 @@
     var showRadarsOnMapEnabled = true;
     var showSpeedLimitsOnMapEnabled = true;
     var showTrafficSignalsEnabled = true;
+    var showRoadEventsEnabled = true;
+    var roadEventsData = [];
     var routeExtras = { cameras: [], speedLimits: [], signals: [] };
-    var mapExtras = { cameras: [], speedLimits: [], signals: [] };
+    var mapExtras = { cameras: [], speedLimits: [], signals: [], crossings: [] };
     var radarMarkers = [];
     var speedLimitMarkers = [];
     var signalMarkers = [];
+    var crossingMarkers = [];
+    var roadEventMarkers = [];
+    var activeVehicleProfile = normalizeVehicleProfile(getQueryParam('profile'));
     var HOUSE_NUMBER_LAYER = 'nv-housenumber';
     var PEAK_LAYER = 'nv-peak-label';
     var PEAK_ICON = 'nv-peak-icon';
     var locationMarkerStyle = 'arrow';
     var LOCATION_MARKER_STYLES = [
         'arrow',
+        'car',
         'motorcycle',
         'bicycle',
         'scooter',
@@ -156,7 +231,11 @@
         'hiking',
         'dot'
     ];
-    var BOTTOM_MARKER_STYLES = ['motorcycle', 'bicycle', 'scooter', 'person', 'hiking', 'transit'];
+    var BOTTOM_MARKER_STYLES = ['car', 'scooter', 'person', 'hiking', 'transit'];
+    var GROUND_ALIGNED_MARKER_STYLES = ['arrow', 'car', 'motorcycle', 'bicycle'];
+    // Coche en perspectiva (vista trasera 3D): gira con el rumbo pero se mantiene
+    // erguido para que la inclinación del mapa no lo aplaste contra el suelo.
+    var UPRIGHT_MARKER_STYLES = ['car'];
     var ARROW_MARKER_SVG =
         '<svg viewBox="0 0 72 72" aria-hidden="true">' +
         '<defs>' +
@@ -185,89 +264,6 @@
         '<path d="M36 5 L61 52 L36 44 Z" fill="url(#nva-right)"/>' +
         '<path d="M36 6.5 L36 44" stroke="#ffffff" stroke-opacity="0.55" stroke-width="1.5" stroke-linecap="round"/>' +
         '<path d="M36 5 L61 52" stroke="#c9f2ff" stroke-opacity="0.85" stroke-width="1.5" stroke-linecap="round"/>' +
-        '</svg>';
-    var MOTORCYCLE_MARKER_SVG =
-        '<svg viewBox="0 0 68 56" aria-hidden="true">' +
-        '<defs>' +
-        '<linearGradient id="nvm-body" x1="0" y1="0" x2="1" y2="1">' +
-        '<stop offset="0" stop-color="#ffb199"/>' +
-        '<stop offset="0.45" stop-color="#f4664a"/>' +
-        '<stop offset="1" stop-color="#b62a1c"/>' +
-        '</linearGradient>' +
-        '<linearGradient id="nvm-engine" x1="0" y1="0" x2="0" y2="1">' +
-        '<stop offset="0" stop-color="#64748b"/>' +
-        '<stop offset="1" stop-color="#1f2937"/>' +
-        '</linearGradient>' +
-        '<linearGradient id="nvm-glass" x1="0" y1="0" x2="1" y2="1">' +
-        '<stop offset="0" stop-color="#8fb3d9"/>' +
-        '<stop offset="1" stop-color="#1c3350"/>' +
-        '</linearGradient>' +
-        '<radialGradient id="nvm-shadow" cx="0.5" cy="0.5" r="0.5">' +
-        '<stop offset="0" stop-color="#0f172a" stop-opacity="0.36"/>' +
-        '<stop offset="1" stop-color="#0f172a" stop-opacity="0"/>' +
-        '</radialGradient>' +
-        '</defs>' +
-        '<ellipse cx="34" cy="50.5" rx="29" ry="4.4" fill="url(#nvm-shadow)"/>' +
-        '<path d="M15 42 L33 40" fill="none" stroke="#374151" stroke-width="3.8" stroke-linecap="round"/>' +
-        '<path d="M17 46 Q25 48.5 36 46" fill="none" stroke="#cbd5e1" stroke-width="3" stroke-linecap="round"/>' +
-        '<path d="M48 22 L53 42" fill="none" stroke="#4b5563" stroke-width="3.2" stroke-linecap="round"/>' +
-        '<circle cx="15" cy="42" r="10.5" fill="none" stroke="#151a24" stroke-width="4.6"/>' +
-        '<circle cx="15" cy="42" r="6.6" fill="none" stroke="#c9d2de" stroke-width="1.2"/>' +
-        '<circle cx="15" cy="42" r="2.6" fill="#6b7280"/>' +
-        '<circle cx="53" cy="42" r="10.5" fill="none" stroke="#151a24" stroke-width="4.6"/>' +
-        '<circle cx="53" cy="42" r="6.6" fill="none" stroke="#c9d2de" stroke-width="1.2"/>' +
-        '<circle cx="53" cy="42" r="2.6" fill="#6b7280"/>' +
-        '<rect x="27" y="32.5" width="15" height="11" rx="4.2" fill="url(#nvm-engine)" stroke="#111827" stroke-width="0.7"/>' +
-        '<path d="M29 36 H40 M29 39.5 H40" stroke="#94a3b8" stroke-width="1" opacity="0.6"/>' +
-        '<path d="M14 25 Q17 21.5 22 23 L30 24 L32 30 L22 33 Q16 32 14 28 Z" fill="url(#nvm-body)" stroke="#9e2417" stroke-width="0.7"/>' +
-        '<rect x="18" y="24.3" width="18" height="5.6" rx="2.8" fill="#1f2937"/>' +
-        '<path d="M27 22 Q31 15 44 14.5 Q54 14.5 57 22 L54 31 Q43 35 32 31 Z" fill="url(#nvm-body)" stroke="#9e2417" stroke-width="0.8"/>' +
-        '<path d="M31 21.5 Q35 17.3 43 16.8" fill="none" stroke="#ffd9cc" stroke-opacity="0.6" stroke-width="1.6" stroke-linecap="round"/>' +
-        '<ellipse cx="37" cy="23.5" rx="5" ry="2.6" fill="#ffffff" opacity="0.32" transform="rotate(-14 37 23.5)"/>' +
-        '<path d="M48 15.5 Q57 15.5 59 21.5 L54.5 28 L47.5 24 Z" fill="url(#nvm-glass)" stroke="#0f1e31" stroke-width="0.7"/>' +
-        '<path d="M50 17.5 Q55 17.8 56.8 21.4" fill="none" stroke="#ffffff" stroke-opacity="0.4" stroke-width="1.1"/>' +
-        '<ellipse cx="56" cy="26" rx="2.8" ry="3.8" fill="#fff3c4" stroke="#d9a92b" stroke-width="0.7"/>' +
-        '<path d="M46 19 L42.5 12" fill="none" stroke="#1f2937" stroke-width="3.2" stroke-linecap="round"/>' +
-        '<path d="M36 11.8 Q41 10.3 46 12.4" fill="none" stroke="#1f2937" stroke-width="3.4" stroke-linecap="round"/>' +
-        '<ellipse cx="44.5" cy="7.5" rx="3.2" ry="2.1" fill="url(#nvm-body)" stroke="#8f1f14" stroke-width="0.6"/>' +
-        '<path d="M44 10.2 L44.5 8.4" stroke="#1f2937" stroke-width="1.6" stroke-linecap="round"/>' +
-        '</svg>';
-    var BICYCLE_MARKER_SVG =
-        '<svg viewBox="0 0 64 54" aria-hidden="true">' +
-        '<defs>' +
-        '<linearGradient id="nvb-frame" x1="0" y1="0" x2="1" y2="1">' +
-        '<stop offset="0" stop-color="#a4f7ec"/>' +
-        '<stop offset="0.5" stop-color="#12a0a0"/>' +
-        '<stop offset="1" stop-color="#07595c"/>' +
-        '</linearGradient>' +
-        '<linearGradient id="nvb-crank" x1="0" y1="0" x2="1" y2="1">' +
-        '<stop offset="0" stop-color="#ffb199"/>' +
-        '<stop offset="1" stop-color="#d83a28"/>' +
-        '</linearGradient>' +
-        '<radialGradient id="nvb-shadow" cx="0.5" cy="0.5" r="0.5">' +
-        '<stop offset="0" stop-color="#0f172a" stop-opacity="0.32"/>' +
-        '<stop offset="1" stop-color="#0f172a" stop-opacity="0"/>' +
-        '</radialGradient>' +
-        '</defs>' +
-        '<ellipse cx="32" cy="49" rx="27" ry="4.2" fill="url(#nvb-shadow)"/>' +
-        '<path d="M25 23 L31 34 M31 34 L44.5 27" fill="none" stroke="url(#nvb-frame)" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>' +
-        '<path d="M14.5 34 L25 23 L44 22.5 M14.5 34 L31 34 M44.5 22 L49.5 34" fill="none" stroke="url(#nvb-frame)" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>' +
-        '<path d="M25.5 22 L43 21.5" fill="none" stroke="#d7fffa" stroke-opacity="0.55" stroke-width="1.2" stroke-linecap="round"/>' +
-        '<circle cx="14.5" cy="34" r="10.6" fill="none" stroke="url(#nvb-frame)" stroke-width="4.4"/>' +
-        '<circle cx="49.5" cy="34" r="10.6" fill="none" stroke="url(#nvb-frame)" stroke-width="4.4"/>' +
-        '<circle cx="14.5" cy="34" r="8" fill="none" stroke="#d7fffa" stroke-opacity="0.45" stroke-width="1"/>' +
-        '<circle cx="49.5" cy="34" r="8" fill="none" stroke="#d7fffa" stroke-opacity="0.45" stroke-width="1"/>' +
-        '<path d="M14.5 26 V42 M6.5 34 H22.5 M8.8 28.3 L20.2 39.7 M20.2 28.3 L8.8 39.7" stroke="#9fb3b7" stroke-width="0.8" opacity="0.75"/>' +
-        '<path d="M49.5 26 V42 M41.5 34 H57.5 M43.8 28.3 L55.2 39.7 M55.2 28.3 L43.8 39.7" stroke="#9fb3b7" stroke-width="0.8" opacity="0.75"/>' +
-        '<circle cx="14.5" cy="34" r="2.3" fill="#d7fffa" stroke="#07595c" stroke-width="0.8"/>' +
-        '<circle cx="49.5" cy="34" r="2.3" fill="#d7fffa" stroke="#07595c" stroke-width="0.8"/>' +
-        '<circle cx="31" cy="34" r="4.4" fill="url(#nvb-crank)" stroke="#1f2937" stroke-width="1"/>' +
-        '<path d="M23 23 L22 18" stroke="#334155" stroke-width="2.4" stroke-linecap="round"/>' +
-        '<rect x="15.5" y="14.4" width="14.5" height="4.6" rx="2.3" fill="#1f2937"/>' +
-        '<path d="M16.5 15.8 Q22 14.8 28.5 15.6" fill="none" stroke="#64748b" stroke-width="0.9"/>' +
-        '<path d="M44 22.5 L42.5 15" stroke="#334155" stroke-width="2.4" stroke-linecap="round"/>' +
-        '<path d="M36 13.2 Q42 10.4 49.5 12.8" fill="none" stroke="#1f2937" stroke-width="3.4" stroke-linecap="round"/>' +
-        '<path d="M37 12.8 Q42 10.8 48 12.4" fill="none" stroke="#94a3b8" stroke-width="0.9" opacity="0.8"/>' +
         '</svg>';
     var SCOOTER_MARKER_SVG =
         '<svg viewBox="0 0 64 54" aria-hidden="true">' +
@@ -302,48 +298,6 @@
         '<circle cx="31" cy="13.4" r="2.2" fill="#0f131b"/>' +
         '<circle cx="47.5" cy="13.5" r="2.2" fill="#0f131b"/>' +
         '<circle cx="39.3" cy="16.2" r="1.9" fill="#fff3c4" stroke="#d9a92b" stroke-width="0.6"/>' +
-        '</svg>';
-    var TRANSIT_MARKER_SVG =
-        '<svg viewBox="0 0 60 68" aria-hidden="true">' +
-        '<defs>' +
-        '<linearGradient id="nvt-body" x1="0" y1="0" x2="1" y2="1">' +
-        '<stop offset="0" stop-color="#8be6ff"/>' +
-        '<stop offset="0.5" stop-color="#2f86d6"/>' +
-        '<stop offset="1" stop-color="#155fae"/>' +
-        '</linearGradient>' +
-        '<linearGradient id="nvt-glass" x1="0" y1="0" x2="1" y2="1">' +
-        '<stop offset="0" stop-color="#a7c9ee"/>' +
-        '<stop offset="0.5" stop-color="#34557b"/>' +
-        '<stop offset="1" stop-color="#12233a"/>' +
-        '</linearGradient>' +
-        '<linearGradient id="nvt-stripe" x1="0" y1="0" x2="1" y2="0">' +
-        '<stop offset="0" stop-color="#ff8a70"/>' +
-        '<stop offset="1" stop-color="#e8553e"/>' +
-        '</linearGradient>' +
-        '<radialGradient id="nvt-shadow" cx="0.5" cy="0.5" r="0.5">' +
-        '<stop offset="0" stop-color="#0f172a" stop-opacity="0.36"/>' +
-        '<stop offset="1" stop-color="#0f172a" stop-opacity="0"/>' +
-        '</radialGradient>' +
-        '</defs>' +
-        '<ellipse cx="30" cy="62" rx="22" ry="5.5" fill="url(#nvt-shadow)"/>' +
-        '<rect x="4.8" y="24" width="3.6" height="7" rx="1.8" fill="#1a2838"/>' +
-        '<rect x="51.6" y="24" width="3.6" height="7" rx="1.8" fill="#1a2838"/>' +
-        '<rect x="12.5" y="53" width="11" height="9.5" rx="4.6" fill="#121722"/>' +
-        '<rect x="36.5" y="53" width="11" height="9.5" rx="4.6" fill="#121722"/>' +
-        '<rect x="8" y="7.5" width="44" height="51" rx="10" fill="url(#nvt-body)" stroke="#0d4c8e" stroke-width="0.8"/>' +
-        '<path d="M14 11.5 Q30 8 46 11.5" fill="none" stroke="#d9f6ff" stroke-opacity="0.6" stroke-width="1.8" stroke-linecap="round"/>' +
-        '<rect x="16" y="10.5" width="28" height="6.8" rx="2.2" fill="#14202e"/>' +
-        '<rect x="19.5" y="12.8" width="21" height="2.2" rx="1.1" fill="#ffd166"/>' +
-        '<rect x="13" y="19" width="34" height="17" rx="5.5" fill="url(#nvt-glass)" stroke="#0f1e31" stroke-width="0.8"/>' +
-        '<path d="M17 21 L26 21 L20.5 34 L16.5 34 Z" fill="#ffffff" opacity="0.28"/>' +
-        '<path d="M28 21 L31.5 21 L26.5 34 L24 34 Z" fill="#ffffff" opacity="0.16"/>' +
-        '<rect x="9" y="38.5" width="42" height="4.2" rx="2.1" fill="url(#nvt-stripe)"/>' +
-        '<rect x="13.5" y="44.5" width="9.5" height="4.6" rx="2.3" fill="#fff3c4"/>' +
-        '<rect x="37" y="44.5" width="9.5" height="4.6" rx="2.3" fill="#fff3c4"/>' +
-        '<rect x="23.5" y="45.2" width="13" height="3.2" rx="1.6" fill="#0e1a28" opacity="0.55"/>' +
-        '<path d="M11 51 Q30 55 49 51" fill="none" stroke="#0d3f74" stroke-opacity="0.35" stroke-width="2"/>' +
-        '<circle cx="18" cy="58" r="2.2" fill="#4b586c"/>' +
-        '<circle cx="42" cy="58" r="2.2" fill="#4b586c"/>' +
         '</svg>';
     var HIKING_MARKER_SVG =
         '<svg viewBox="0 0 46 58" aria-hidden="true">' +
@@ -415,82 +369,85 @@
         '<path d="M16 5.6 Q16.5 1 23 1 Q29.5 1 30 5.6 Z" fill="url(#nvh-hat)" stroke="#5e3a1a" stroke-width="0.6"/>' +
         '<ellipse cx="20" cy="3.2" rx="2.4" ry="1" fill="#ffffff" opacity="0.3"/>' +
         '</svg>';
-    var PERSON_MARKER_SVG =
-        '<svg viewBox="0 0 40 54" aria-hidden="true">' +
-        '<defs>' +
-        '<linearGradient id="nvper-jacket" x1="0" y1="0" x2="0.9" y2="1">' +
-        '<stop offset="0" stop-color="#7bf0e2"/>' +
-        '<stop offset="0.5" stop-color="#12a0a0"/>' +
-        '<stop offset="1" stop-color="#07595c"/>' +
-        '</linearGradient>' +
-        '<linearGradient id="nvper-arm" x1="0" y1="0" x2="1" y2="1">' +
-        '<stop offset="0" stop-color="#5fe0d2"/>' +
-        '<stop offset="1" stop-color="#0b7f82"/>' +
-        '</linearGradient>' +
-        '<linearGradient id="nvper-arm-back" x1="0" y1="0" x2="1" y2="1">' +
-        '<stop offset="0" stop-color="#0e8f92"/>' +
-        '<stop offset="1" stop-color="#06494b"/>' +
-        '</linearGradient>' +
-        '<linearGradient id="nvper-pants" x1="0" y1="0" x2="1" y2="1">' +
-        '<stop offset="0" stop-color="#5b7599"/>' +
-        '<stop offset="1" stop-color="#243652"/>' +
-        '</linearGradient>' +
-        '<linearGradient id="nvper-pants-back" x1="0" y1="0" x2="1" y2="1">' +
-        '<stop offset="0" stop-color="#3d5273"/>' +
-        '<stop offset="1" stop-color="#162235"/>' +
-        '</linearGradient>' +
-        '<linearGradient id="nvper-shoe" x1="0" y1="0" x2="0" y2="1">' +
-        '<stop offset="0" stop-color="#4b586c"/>' +
-        '<stop offset="1" stop-color="#1a2433"/>' +
-        '</linearGradient>' +
-        '<radialGradient id="nvper-skin" cx="0.35" cy="0.3" r="0.85">' +
-        '<stop offset="0" stop-color="#ffe3c8"/>' +
-        '<stop offset="0.6" stop-color="#f2b48a"/>' +
-        '<stop offset="1" stop-color="#c97e55"/>' +
-        '</radialGradient>' +
-        '<linearGradient id="nvper-hair" x1="0" y1="0" x2="1" y2="1">' +
-        '<stop offset="0" stop-color="#5b3d2c"/>' +
-        '<stop offset="1" stop-color="#2a1a12"/>' +
-        '</linearGradient>' +
-        '</defs>' +
-        '<ellipse cx="20" cy="50.6" rx="12" ry="3.3" fill="#0f172a" opacity="0.32"/>' +
-        '<g class="nv-walker__arm nv-walker__arm--back">' +
-        '<rect x="24.6" y="19.5" width="5.6" height="13.5" rx="2.8" fill="url(#nvper-arm-back)"/>' +
-        '<circle cx="27.4" cy="33.2" r="2.7" fill="#e0a07a"/></g>' +
-        '<g class="nv-walker__leg nv-walker__leg--back">' +
-        '<rect x="21.6" y="30" width="7.2" height="16.5" rx="3.6" fill="url(#nvper-pants-back)"/>' +
-        '<ellipse cx="25.4" cy="47" rx="4.8" ry="2.5" fill="#1c2738"/></g>' +
-        '<g class="nv-walker__leg nv-walker__leg--front">' +
-        '<rect x="11.2" y="30" width="7.2" height="16.5" rx="3.6" fill="url(#nvper-pants)"/>' +
-        '<ellipse cx="14.6" cy="47" rx="4.8" ry="2.5" fill="url(#nvper-shoe)"/></g>' +
-        '<rect x="9.5" y="14" width="21" height="20" rx="9.5" fill="url(#nvper-jacket)" stroke="#064e50" stroke-width="0.7"/>' +
-        '<path d="M20 15.5 L20 32" stroke="#d7fffa" stroke-width="1" opacity="0.35"/>' +
-        '<path d="M13 16.5 Q20 20.5 27 16.5" fill="none" stroke="#e6fffb" stroke-width="1.4" opacity="0.35" stroke-linecap="round"/>' +
-        '<rect x="13.5" y="12.5" width="13" height="4.2" rx="2.1" fill="#f0684c" stroke="#c94a34" stroke-width="0.6"/>' +
-        '<g class="nv-walker__arm nv-walker__arm--front">' +
-        '<rect x="9.8" y="19.5" width="5.6" height="13.5" rx="2.8" fill="url(#nvper-arm)"/>' +
-        '<circle cx="12.6" cy="33.2" r="2.7" fill="url(#nvper-skin)"/></g>' +
-        '<circle cx="13.4" cy="9" r="1.5" fill="#e0a07a"/>' +
-        '<circle cx="26.6" cy="9" r="1.5" fill="#e0a07a"/>' +
-        '<circle cx="20" cy="8.2" r="6.8" fill="url(#nvper-skin)" stroke="#b87450" stroke-width="0.6"/>' +
-        '<path d="M13.2 7.2 C13.8 2.8 17 1.1 20.2 1.1 C23.6 1.1 26.5 3 26.8 7.2 C24.4 5.1 16 5.1 13.2 7.2 Z" fill="url(#nvper-hair)"/>' +
-        '<ellipse cx="17.4" cy="7.7" rx="2.4" ry="1.4" fill="#ffffff" opacity="0.35" transform="rotate(-20 17.4 7.7)"/>' +
+    // Respaldos planos si markers3d.js no está disponible. Usan el mismo
+    // viewBox que los iconos 3D para conservar los tamaños CSS.
+    var CAR_MARKER_FALLBACK_SVG =
+        '<svg viewBox="0 0 80 112" aria-hidden="true">' +
+        '<ellipse cx="40" cy="102" rx="28" ry="6" fill="#020617" opacity="0.35"/>' +
+        '<rect x="10" y="42" width="60" height="56" rx="14" fill="#1e5f9e" stroke="#0b2d4d" stroke-width="2"/>' +
+        '<rect x="18" y="14" width="44" height="34" rx="11" fill="#2f86d6" stroke="#0b2d4d" stroke-width="2"/>' +
+        '<rect x="23" y="21" width="34" height="18" rx="6" fill="#0b2036"/>' +
+        '<rect x="14" y="62" width="52" height="7" rx="3.5" fill="#e8553e"/>' +
+        '<rect x="16" y="75" width="14" height="9" rx="4" fill="#fff3c4"/>' +
+        '<rect x="50" y="75" width="14" height="9" rx="4" fill="#fff3c4"/>' +
+        '<rect x="19" y="88" width="14" height="16" rx="5.5" fill="#080d14"/>' +
+        '<rect x="47" y="88" width="14" height="16" rx="5.5" fill="#080d14"/>' +
         '</svg>';
+    var MOTORCYCLE_MARKER_FALLBACK_SVG =
+        '<svg viewBox="0 0 48 96" aria-hidden="true">' +
+        '<ellipse cx="24" cy="48" rx="16" ry="42" fill="#020617" opacity="0.28"/>' +
+        '<rect x="19" y="5" width="10" height="24" rx="5" fill="#0b111a"/>' +
+        '<rect x="19" y="67" width="10" height="24" rx="5" fill="#0b111a"/>' +
+        '<rect x="13" y="62" width="4.5" height="19" rx="2.2" fill="#94a3b8"/>' +
+        '<rect x="30.5" y="62" width="4.5" height="19" rx="2.2" fill="#94a3b8"/>' +
+        '<rect x="18" y="30" width="12" height="32" rx="6" fill="#32465e"/>' +
+        '<circle cx="24" cy="24" r="8" fill="#e2e8f0" stroke="#64748b" stroke-width="1"/>' +
+        '<path d="M6 28 Q16 32 24 31 Q32 32 42 28" fill="none" stroke="#0b111a" stroke-width="3.4" stroke-linecap="round"/>' +
+        '<path d="M19 64 H29" stroke="#ff4d4d" stroke-width="2.5" stroke-linecap="round"/>' +
+        '</svg>';
+    var BICYCLE_MARKER_FALLBACK_SVG =
+        '<svg viewBox="0 0 48 96" aria-hidden="true">' +
+        '<ellipse cx="24" cy="49" rx="15" ry="40" fill="#020617" opacity="0.26"/>' +
+        '<rect x="19.5" y="4" width="9" height="25" rx="4.5" fill="#0b1119"/>' +
+        '<rect x="19.5" y="67" width="9" height="25" rx="4.5" fill="#0b1119"/>' +
+        '<path d="M24 30 V60 M20.5 59 V82 M27.5 59 V82" fill="none" stroke="#14b8a6" stroke-width="2.8" stroke-linecap="round"/>' +
+        '<path d="M24 30 L16 25 M24 30 L32 25" fill="none" stroke="#14b8a6" stroke-width="2.6" stroke-linecap="round"/>' +
+        '<path d="M7 24 Q16 19 24 21 Q32 19 41 24" fill="none" stroke="#0b111a" stroke-width="3.4" stroke-linecap="round"/>' +
+        '<rect x="17" y="36" width="14" height="24" rx="7" fill="#0f766e"/>' +
+        '<circle cx="24" cy="28" r="7" fill="#e2e8f0" stroke="#64748b" stroke-width="1"/>' +
+        '<path d="M18 24 Q24 22 30 24" fill="none" stroke="#14b8a6" stroke-width="1.4"/>' +
+        '</svg>';
+    var TRANSIT_MARKER_FALLBACK_SVG =
+        '<svg viewBox="0 0 100 88" aria-hidden="true">' +
+        '<ellipse cx="50" cy="80" rx="38" ry="6" fill="#020617" opacity="0.32"/>' +
+        '<rect x="14" y="10" width="72" height="64" rx="12" fill="#2f7cc4" stroke="#0b2b4f" stroke-width="2"/>' +
+        '<rect x="22" y="18" width="56" height="26" rx="7" fill="#0b2036"/>' +
+        '<rect x="28" y="21" width="19" height="20" rx="3" fill="#8dc6f5" opacity="0.7"/>' +
+        '<rect x="53" y="21" width="19" height="20" rx="3" fill="#8dc6f5" opacity="0.7"/>' +
+        '<rect x="20" y="50" width="60" height="7" rx="3.5" fill="#e8553e"/>' +
+        '<rect x="22" y="61" width="12" height="7" rx="3.5" fill="#fff3c4"/>' +
+        '<rect x="66" y="61" width="12" height="7" rx="3.5" fill="#fff3c4"/>' +
+        '<rect x="26" y="72" width="14" height="12" rx="5" fill="#070d16"/>' +
+        '<rect x="60" y="72" width="14" height="12" rx="5" fill="#070d16"/>' +
+        '</svg>';
+    var PERSON_MARKER_FALLBACK_SVG =
+        '<svg viewBox="0 0 48 68" aria-hidden="true">' +
+        '<ellipse cx="24" cy="64" rx="13" ry="3.4" fill="#020617" opacity="0.32"/>' +
+        '<rect x="14" y="37" width="8" height="25" rx="4" fill="#26364c"/>' +
+        '<rect x="26" y="37" width="8" height="25" rx="4" fill="#3b4d66"/>' +
+        '<path d="M12 23 C12 18.5 16 16 24 16 C32 16 36 18.5 36 23 L35 43 C30 45 18 45 13 43 Z" fill="#0f766e" stroke="#052e2c" stroke-width="1"/>' +
+        '<rect x="7.5" y="24" width="6.5" height="17" rx="3.2" fill="#2bb8a8"/>' +
+        '<rect x="34" y="24" width="6.5" height="17" rx="3.2" fill="#0f6f6a"/>' +
+        '<circle cx="24" cy="10" r="7.5" fill="#efb88f" stroke="#b07a55" stroke-width="0.8"/>' +
+        '<path d="M16.5 9 C16.8 3.8 20 1.4 24 1.4 C28 1.4 31.2 3.8 31.5 9 C29.4 6.4 27 5.4 24 5.4 C21 5.4 18.6 6.4 16.5 9 Z" fill="#3f332e"/>' +
+        '</svg>';
+    var RENEWED_MARKER_ICONS = window.NvMarkerIcons || {};
     var MARKER_ICON_SVGS = {
         arrow: ARROW_MARKER_SVG,
-        motorcycle: MOTORCYCLE_MARKER_SVG,
-        bicycle: BICYCLE_MARKER_SVG,
+        car: RENEWED_MARKER_ICONS.car || CAR_MARKER_FALLBACK_SVG,
+        motorcycle: RENEWED_MARKER_ICONS.motorcycle || MOTORCYCLE_MARKER_FALLBACK_SVG,
+        bicycle: RENEWED_MARKER_ICONS.bicycle || BICYCLE_MARKER_FALLBACK_SVG,
         scooter: SCOOTER_MARKER_SVG,
-        transit: TRANSIT_MARKER_SVG,
+        transit: RENEWED_MARKER_ICONS.transit || TRANSIT_MARKER_FALLBACK_SVG,
         hiking: HIKING_MARKER_SVG,
-        person: PERSON_MARKER_SVG
+        person: RENEWED_MARKER_ICONS.person || PERSON_MARKER_FALLBACK_SVG
     };
     var isReady = false;
     var hasFailed = false;
     var loadTimeoutId = null;
     var elevationSyncTimerId = null;
-    var ELEVATION_SYNC_INTERVAL_MS = 500;
-    var ELEVATION_SYNC_ATTEMPTS = 16;
+    var ELEVATION_SYNC_INTERVAL_MS = 650;
+    var ELEVATION_SYNC_ATTEMPTS = 5;
     var destinationMarker = null;
     var routeVisible = false;
     var navigationMode = false;
@@ -501,7 +458,10 @@
     var routeTotalMeters = 0;
     var routeArrowTimerId = null;
     var routeArrowStartTime = 0;
+    var routeArrowNavProgress = 0;
     var routeTurnMarkers = [];
+    var routeTurnPulses = [];
+    var transitStopMarkers = [];
     var zoneSelection = null;
     var zoneCircleFrameId = null;
     var bearingFrameId = null;
@@ -519,10 +479,10 @@
 
     function scheduleBearingNotify() {
         if (bearingFrameId !== null) return;
-        bearingFrameId = window.requestAnimationFrame(function () {
+        bearingFrameId = window.setTimeout(function () {
             bearingFrameId = null;
             notifyBearing();
-        });
+        }, navigationMode ? 700 : 240);
     }
 
     function callHost(method) {
@@ -561,6 +521,7 @@
 
     function setFollow(enabled) {
         follow = !!enabled;
+        if (!follow) stopSmoothFollow();
     }
 
     function markerIconSvg(style) {
@@ -568,7 +529,6 @@
     }
 
     function normalizeLocationMarker(style) {
-        if (style === 'car') return 'arrow';
         return LOCATION_MARKER_STYLES.indexOf(style) === -1 ? 'arrow' : style;
     }
 
@@ -592,16 +552,24 @@
         return element;
     }
 
-    function applyUserMarkerStyle() {
+    function isWalker3DStyle() {
+        return locationMarkerStyle === 'person' || locationMarkerStyle === 'hiking';
+    }
+
+    function applyUserMarkerStyle(headingOverride) {
         if (!userMarker) return;
         var element = userMarker.getElement();
         if (!element) return;
         var moving = !!lastLocation && lastLocation.speed > 0.3;
+        element.style.display = lastLocation ? '' : 'none';
         element.classList.toggle('is-moving', moving);
-        if (locationMarkerStyle === 'arrow') {
-            var heading = lastLocation && isValidHeading(lastLocation.heading)
-                ? lastLocation.heading
-                : 0;
+        element.classList.toggle('is-navigating', navigationMode);
+        if (GROUND_ALIGNED_MARKER_STYLES.indexOf(locationMarkerStyle) !== -1) {
+            var heading = isValidHeading(headingOverride)
+                ? headingOverride
+                : lastLocation && isValidHeading(lastLocation.heading)
+                    ? lastLocation.heading
+                    : 0;
             try {
                 userMarker.setRotation(heading);
             } catch (error) {
@@ -619,21 +587,24 @@
     function ensureUserMarker() {
         if (userMarker || !map) return;
         var element = buildUserMarkerElement();
-        var groundAligned = locationMarkerStyle === 'arrow';
+        var groundAligned = GROUND_ALIGNED_MARKER_STYLES.indexOf(locationMarkerStyle) !== -1;
         var bottomAnchored = BOTTOM_MARKER_STYLES.indexOf(locationMarkerStyle) !== -1;
+        var upright = UPRIGHT_MARKER_STYLES.indexOf(locationMarkerStyle) !== -1;
         userMarker = new maplibregl.Marker({
             element: element,
             anchor: bottomAnchored ? 'bottom' : 'center',
             rotationAlignment: groundAligned ? 'map' : 'viewport',
-            pitchAlignment: groundAligned ? 'map' : 'viewport'
+            pitchAlignment: groundAligned && !upright ? 'map' : 'viewport'
         })
             .setLngLat(
                 lastLocation
                     ? [lastLocation.longitude, lastLocation.latitude]
-                    : DEFAULT_CENTER
+                    : WORLD_CENTER
             )
             .addTo(map);
+        if (lastLocation) syncSmoothFollow();
         applyUserMarkerStyle();
+        apply3DMarkerVisibility();
     }
 
     function updateUserMarker() {
@@ -659,7 +630,545 @@
             userMarker = null;
         }
         ensureUserMarker();
-        if (lastLocation) updateUserMarker();
+    }
+
+    // El zoom ampliado de navegación es solo para el coche; el resto de
+    // perfiles conserva el zoom de navegación anterior.
+    function navigationZoom() {
+        return activeVehicleProfile === 'car' ? NAV_ZOOM : NAV_ZOOM_OTHER_PROFILES;
+    }
+
+    function setNavigationModeState(enabled) {
+        navigationMode = !!enabled;
+        applyUserMarkerStyle();
+        apply3DMarkerVisibility();
+        applyNavigationRoadWidths();
+    }
+
+    var WALKER_LAYER_ID = 'nv-walker-3d';
+    var walker3d = {
+        ready: false,
+        failed: false,
+        program: null,
+        posBuffer: null,
+        normalBuffer: null,
+        colorBuffer: null,
+        propsBuffer: null,
+        attrPos: -1,
+        attrNormal: -1,
+        attrColor: -1,
+        attrProps: -1,
+        uniformMatrix: null,
+        uniformTranslate: null,
+        uniformScale: null,
+        uniformCos: null,
+        uniformSin: null,
+        uniformRot: null,
+        uniformOffset: null,
+        shadowCount: 0,
+        parts: null
+    };
+    var walkerAnim = {
+        frameId: null,
+        lastTime: 0,
+        phase: 0,
+        blend: 0
+    };
+
+    // Utilidades WebGL del peatón 3D.
+    function compileGLShader(gl, type, source, errorMessage) {
+        var shader = gl.createShader(type);
+        gl.shaderSource(shader, source);
+        gl.compileShader(shader);
+        if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+            throw new Error(gl.getShaderInfoLog(shader) || errorMessage);
+        }
+        return shader;
+    }
+
+    function linkGLProgram(gl, vertexSource, fragmentSource, errorMessage) {
+        var vertexShader = compileGLShader(gl, gl.VERTEX_SHADER, vertexSource, errorMessage);
+        var fragmentShader = compileGLShader(gl, gl.FRAGMENT_SHADER, fragmentSource, errorMessage);
+        var program = gl.createProgram();
+        gl.attachShader(program, vertexShader);
+        gl.attachShader(program, fragmentShader);
+        gl.linkProgram(program);
+        gl.deleteShader(vertexShader);
+        gl.deleteShader(fragmentShader);
+        if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+            throw new Error(gl.getProgramInfoLog(program) || errorMessage);
+        }
+        return program;
+    }
+
+    function makeGLBuffer(gl, data) {
+        var buffer = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+        gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+        return buffer;
+    }
+
+    function bindGLAttribute(gl, buffer, location, size) {
+        if (location < 0) return;
+        gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+        gl.enableVertexAttribArray(location);
+        gl.vertexAttribPointer(location, size, gl.FLOAT, false, 0, 0);
+    }
+
+    function apply3DMarkerVisibility() {
+        var walkerShow = walker3d.ready && !walker3d.failed && isWalker3DStyle();
+        try {
+            document.body.classList.toggle('nv-walker3d', walkerShow);
+        } catch (error) {
+            console.warn('No se pudo cambiar el marcador 3D', error);
+        }
+        syncWalker3DAnimation();
+        if (map && (walkerShow || walker3d.ready) && typeof map.triggerRepaint === 'function') {
+            try {
+                map.triggerRepaint();
+            } catch (error) {
+                console.warn('No se pudo redibujar el marcador 3D', error);
+            }
+        }
+    }
+
+    function walker3DVisible() {
+        return walker3d.ready && !walker3d.failed && isWalker3DStyle();
+    }
+
+    function walkerIsMoving() {
+        return !!lastLocation && lastLocation.speed > 0.2;
+    }
+
+    function syncWalker3DAnimation() {
+        var active = walker3DVisible() && walkerIsMoving();
+        if (active) {
+            if (walkerAnim.frameId === null) {
+                walkerAnim.lastTime = (typeof performance !== 'undefined' && performance.now)
+                    ? performance.now()
+                    : Date.now();
+                walkerAnim.frameId = window.requestAnimationFrame(walkerAnimStep);
+            }
+            return;
+        }
+        if (walkerAnim.frameId !== null) {
+            window.cancelAnimationFrame(walkerAnim.frameId);
+            walkerAnim.frameId = null;
+        }
+        walkerAnim.blend = 0;
+    }
+
+    function walkerAnimStep(now) {
+        walkerAnim.frameId = null;
+        if (!walker3DVisible() || !walkerIsMoving()) {
+            walkerAnim.blend = 0;
+            if (map && typeof map.triggerRepaint === 'function') map.triggerRepaint();
+            return;
+        }
+        var dt = Math.max(0, Math.min(0.05, (now - walkerAnim.lastTime) / 1000));
+        walkerAnim.lastTime = now;
+        var speed = lastLocation.speed || 0;
+        var cadence = 0.86 + Math.min(1.4, Math.max(0, speed)) * 0.04;
+        walkerAnim.phase += dt * Math.PI * 2 * cadence;
+        if (walkerAnim.phase > Math.PI * 2000) walkerAnim.phase -= Math.PI * 2000;
+        walkerAnim.blend += (1 - walkerAnim.blend) * Math.min(1, dt * 10);
+        if (map && typeof map.triggerRepaint === 'function') map.triggerRepaint();
+        walkerAnim.frameId = window.requestAnimationFrame(walkerAnimStep);
+    }
+
+    function createWalkerMeshData() {
+        var positions = [];
+        var normals = [];
+        var colors = [];
+        var props = [];
+        var shadowCount = 0;
+        var CHARCOAL = [0.12, 0.14, 0.18];
+        var CHARCOAL_DARK = [0.075, 0.09, 0.12];
+        var PACK = [0.86, 0.42, 0.15];
+        var PACK_DARK = [0.60, 0.27, 0.09];
+
+        function sub(a, b) {
+            return [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+        }
+        function add(a, b) {
+            return [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+        }
+        function scale(a, s) {
+            return [a[0] * s, a[1] * s, a[2] * s];
+        }
+        function cross(a, b) {
+            return [
+                a[1] * b[2] - a[2] * b[1],
+                a[2] * b[0] - a[0] * b[2],
+                a[0] * b[1] - a[1] * b[0]
+            ];
+        }
+        function normalize(a) {
+            var len = Math.sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]) || 1;
+            return [a[0] / len, a[1] / len, a[2] / len];
+        }
+        function pushVertex(p, n, color, spec, opacity) {
+            positions.push(p[0], p[1], p[2]);
+            normals.push(n[0], n[1], n[2]);
+            colors.push(color[0], color[1], color[2]);
+            props.push(spec, opacity);
+        }
+        function pushTri(p0, n0, p1, n1, p2, n2, color, spec, opacity) {
+            pushVertex(p0, n0, color, spec, opacity);
+            pushVertex(p1, n1, color, spec, opacity);
+            pushVertex(p2, n2, color, spec, opacity);
+        }
+
+        // Sombra de contacto.
+        var shadowSegments = 20;
+        for (var s = 0; s < shadowSegments; s++) {
+            var sa0 = (s / shadowSegments) * Math.PI * 2;
+            var sa1 = ((s + 1) / shadowSegments) * Math.PI * 2;
+            var sp0 = [Math.cos(sa0) * 0.42, Math.sin(sa0) * 0.52, 0.02];
+            var sp1 = [Math.cos(sa1) * 0.42, Math.sin(sa1) * 0.52, 0.02];
+            pushVertex([0, 0, 0.02], [0, 0, 1], [0, 0, 0], 0, 0.34);
+            pushVertex(sp0, [0, 0, 1], [0, 0, 0], 0, 0.34);
+            pushVertex(sp1, [0, 0, 1], [0, 0, 0], 0, 0.34);
+        }
+        shadowCount = positions.length / 3;
+
+        function addSphere(center, rx, ry, rz, color, spec) {
+            var latSeg = 7;
+            var lonSeg = 12;
+            function pt(lat, lon) {
+                var cl = Math.cos(lat);
+                var sl = Math.sin(lat);
+                var ux = cl * Math.cos(lon);
+                var uy = cl * Math.sin(lon);
+                var uz = sl;
+                return {
+                    p: [center[0] + ux * rx, center[1] + uy * ry, center[2] + uz * rz],
+                    n: normalize([ux / rx, uy / ry, uz / rz])
+                };
+            }
+            for (var i = 0; i < latSeg; i++) {
+                var lat0 = -Math.PI / 2 + Math.PI * i / latSeg;
+                var lat1 = -Math.PI / 2 + Math.PI * (i + 1) / latSeg;
+                for (var j = 0; j < lonSeg; j++) {
+                    var lon0 = Math.PI * 2 * j / lonSeg;
+                    var lon1 = Math.PI * 2 * (j + 1) / lonSeg;
+                    var A = pt(lat0, lon0);
+                    var B = pt(lat0, lon1);
+                    var C = pt(lat1, lon1);
+                    var D = pt(lat1, lon0);
+                    pushTri(A.p, A.n, C.p, C.n, B.p, B.n, color, spec, 1);
+                    pushTri(A.p, A.n, D.p, D.n, C.p, C.n, color, spec, 1);
+                }
+            }
+        }
+
+        function addCapsule(a, b, r, color, spec) {
+            var axis = normalize(sub(b, a));
+            var ref = Math.abs(axis[2]) < 0.85 ? [0, 0, 1] : [1, 0, 0];
+            var u = normalize(cross(axis, ref));
+            var v = cross(axis, u);
+            var radial = 10;
+            var capSeg = 3;
+            var rings = [];
+            for (var i = 0; i <= capSeg; i++) {
+                var phi = (i / capSeg) * Math.PI / 2;
+                rings.push({
+                    c: add(a, scale(axis, -r * Math.cos(phi))),
+                    rr: r * Math.sin(phi),
+                    nb: scale(axis, -Math.cos(phi)),
+                    nd: Math.sin(phi)
+                });
+            }
+            for (var i2 = 0; i2 <= capSeg; i2++) {
+                var phi2 = (i2 / capSeg) * Math.PI / 2;
+                rings.push({
+                    c: add(b, scale(axis, r * Math.sin(phi2))),
+                    rr: r * Math.cos(phi2),
+                    nb: scale(axis, Math.sin(phi2)),
+                    nd: Math.cos(phi2)
+                });
+            }
+            for (var k = 0; k < rings.length - 1; k++) {
+                var r0 = rings[k];
+                var r1 = rings[k + 1];
+                for (var j = 0; j < radial; j++) {
+                    var a0 = Math.PI * 2 * j / radial;
+                    var a1 = Math.PI * 2 * (j + 1) / radial;
+                    var d0 = add(scale(u, Math.cos(a0)), scale(v, Math.sin(a0)));
+                    var d1 = add(scale(u, Math.cos(a1)), scale(v, Math.sin(a1)));
+                    var p00 = add(r0.c, scale(d0, r0.rr));
+                    var p10 = add(r0.c, scale(d1, r0.rr));
+                    var p01 = add(r1.c, scale(d0, r1.rr));
+                    var p11 = add(r1.c, scale(d1, r1.rr));
+                    var n00 = normalize(add(r0.nb, scale(d0, r0.nd)));
+                    var n10 = normalize(add(r0.nb, scale(d1, r0.nd)));
+                    var n01 = normalize(add(r1.nb, scale(d0, r1.nd)));
+                    var n11 = normalize(add(r1.nb, scale(d1, r1.nd)));
+                    pushTri(p00, n00, p10, n10, p11, n11, color, spec, 1);
+                    pushTri(p00, n00, p11, n11, p01, n01, color, spec, 1);
+                }
+            }
+        }
+
+        var parts = {};
+        function partStart() {
+            return positions.length / 3;
+        }
+        function partEnd(name, start) {
+            parts[name] = { start: start, count: positions.length / 3 - start };
+        }
+
+        // Torso estilizado, cuello y cabeza redonda como el pictograma.
+        var start = partStart();
+        addCapsule([0, 0.02, 0.94], [0, 0.055, 1.43], 0.14, CHARCOAL, 0.2);
+        addCapsule([0, 0.05, 1.47], [0, 0.045, 1.59], 0.075, CHARCOAL, 0.16);
+        addSphere([0, 0.045, 1.70], 0.16, 0.16, 0.165, CHARCOAL, 0.2);
+        partEnd('torso', start);
+
+        // Brazo con codo ligeramente flexionado (origen en el hombro).
+        start = partStart();
+        addCapsule([0, 0, 0], [0, 0.02, -0.28], 0.05, CHARCOAL, 0.18);
+        addCapsule([0, 0.02, -0.28], [0, 0.115, -0.50], 0.044, CHARCOAL, 0.18);
+        addSphere([0, 0.125, -0.54], 0.054, 0.054, 0.054, CHARCOAL, 0.16);
+        partEnd('arm', start);
+
+        // Muslo (origen en la cadera).
+        start = partStart();
+        addCapsule([0, 0, 0], [0, 0, -0.43], 0.064, CHARCOAL, 0.18);
+        partEnd('thigh', start);
+
+        // Pierna (origen en la rodilla).
+        start = partStart();
+        addCapsule([0, 0, 0], [0, 0, -0.42], 0.052, CHARCOAL, 0.16);
+        partEnd('shin', start);
+
+        // Pie (origen en el tobillo).
+        start = partStart();
+        addCapsule([0, -0.04, -0.015], [0, 0.14, -0.02], 0.05, CHARCOAL_DARK, 0.12);
+        partEnd('foot', start);
+
+        // Mochila de senderismo (detrás del torso).
+        start = partStart();
+        addSphere([0, -0.21, 1.30], 0.145, 0.115, 0.22, PACK, 0.12);
+        addCapsule([-0.09, -0.21, 1.52], [0.09, -0.21, 1.52], 0.045, PACK_DARK, 0.1);
+        partEnd('pack', start);
+
+        // Gorra de senderismo.
+        start = partStart();
+        addSphere([0, 0.045, 1.815], 0.165, 0.165, 0.045, CHARCOAL_DARK, 0.16);
+        addSphere([0, 0.195, 1.815], 0.155, 0.13, 0.025, CHARCOAL, 0.14);
+        partEnd('cap', start);
+
+        return {
+            positions: positions,
+            normals: normals,
+            colors: colors,
+            props: props,
+            shadowCount: shadowCount,
+            parts: parts
+        };
+    }
+
+    function initWalker3DGL(gl) {
+        if (walker3d.ready || walker3d.failed) {
+            apply3DMarkerVisibility();
+            return;
+        }
+        try {
+            var vertexSource =
+                'attribute vec3 a_pos;' +
+                'attribute vec3 a_normal;' +
+                'attribute vec3 a_color;' +
+                'attribute vec2 a_props;' +
+                'uniform mat4 u_matrix;' +
+                'uniform vec3 u_translate;' +
+                'uniform float u_scale;' +
+                'uniform float u_cos;' +
+                'uniform float u_sin;' +
+                'uniform float u_rot;' +
+                'uniform vec3 u_offset;' +
+                'varying vec3 v_normal;' +
+                'varying vec3 v_color;' +
+                'varying vec2 v_props;' +
+                'void main() {' +
+                '  float cr = cos(u_rot);' +
+                '  float sr = sin(u_rot);' +
+                '  vec3 q = vec3(a_pos.x, a_pos.y * cr - a_pos.z * sr, a_pos.y * sr + a_pos.z * cr) + u_offset;' +
+                '  vec2 r = vec2(q.x * u_cos + q.y * u_sin, q.x * u_sin - q.y * u_cos);' +
+                '  vec3 world = vec3(r.x * u_scale + u_translate.x, r.y * u_scale + u_translate.y, u_translate.z + q.z * u_scale);' +
+                '  gl_Position = u_matrix * vec4(world, 1.0);' +
+                '  v_normal = vec3(a_normal.x, a_normal.y * cr - a_normal.z * sr, a_normal.y * sr + a_normal.z * cr);' +
+                '  v_color = a_color;' +
+                '  v_props = a_props;' +
+                '}';
+            var fragmentSource =
+                'precision mediump float;' +
+                'varying vec3 v_normal;' +
+                'varying vec3 v_color;' +
+                'varying vec2 v_props;' +
+                'void main() {' +
+                '  vec3 n = normalize(v_normal);' +
+                '  vec3 L = normalize(vec3(0.45, -0.30, 0.84));' +
+                '  vec3 V = normalize(vec3(0.78, 0.0, 0.62));' +
+                '  vec3 H = normalize(L + V);' +
+                '  float diff = max(dot(n, L), 0.0);' +
+                '  float spec = pow(max(dot(n, H), 0.0), 26.0) * v_props.x;' +
+                '  vec3 lit = v_color * (0.5 + 0.75 * diff) + vec3(1.0, 0.98, 0.94) * spec * 0.6;' +
+                '  gl_FragColor = vec4(lit, v_props.y);' +
+                '}';
+
+            var program = linkGLProgram(gl, vertexSource, fragmentSource, 'Programa del peatón 3D inválido');
+            walker3d.program = program;
+            walker3d.attrPos = gl.getAttribLocation(program, 'a_pos');
+            walker3d.attrNormal = gl.getAttribLocation(program, 'a_normal');
+            walker3d.attrColor = gl.getAttribLocation(program, 'a_color');
+            walker3d.attrProps = gl.getAttribLocation(program, 'a_props');
+            walker3d.uniformMatrix = gl.getUniformLocation(program, 'u_matrix');
+            walker3d.uniformTranslate = gl.getUniformLocation(program, 'u_translate');
+            walker3d.uniformScale = gl.getUniformLocation(program, 'u_scale');
+            walker3d.uniformCos = gl.getUniformLocation(program, 'u_cos');
+            walker3d.uniformSin = gl.getUniformLocation(program, 'u_sin');
+            walker3d.uniformRot = gl.getUniformLocation(program, 'u_rot');
+            walker3d.uniformOffset = gl.getUniformLocation(program, 'u_offset');
+
+            var mesh = createWalkerMeshData();
+            walker3d.posBuffer = makeGLBuffer(gl, new Float32Array(mesh.positions));
+            walker3d.normalBuffer = makeGLBuffer(gl, new Float32Array(mesh.normals));
+            walker3d.colorBuffer = makeGLBuffer(gl, new Float32Array(mesh.colors));
+            walker3d.propsBuffer = makeGLBuffer(gl, new Float32Array(mesh.props));
+            walker3d.shadowCount = mesh.shadowCount;
+            walker3d.parts = mesh.parts;
+            walker3d.ready = true;
+        } catch (error) {
+            walker3d.failed = true;
+            console.warn('No se pudo crear el peatón 3D', error);
+        }
+        apply3DMarkerVisibility();
+    }
+
+    var projectionMatrixScratch = new Float32Array(16);
+
+    function extractProjectionMatrix(frame) {
+        var rawMatrix = frame;
+        if (frame && frame.defaultProjectionData) {
+            rawMatrix = frame.defaultProjectionData.mainMatrix ||
+                frame.defaultProjectionData.fallbackMatrix ||
+                (frame.defaultProjectionData.defaultProjectionData &&
+                    frame.defaultProjectionData.defaultProjectionData.mainMatrix);
+        }
+        if (!rawMatrix || rawMatrix.length < 16) return null;
+        for (var mi = 0; mi < 16; mi++) projectionMatrixScratch[mi] = rawMatrix[mi];
+        return projectionMatrixScratch;
+    }
+
+    function renderWalker3D(gl, frame) {
+        if (!walker3d.ready || walker3d.failed || !walker3d.parts || !isWalker3DStyle() || !lastLocation) return;
+        try {
+            var mat = extractProjectionMatrix(frame);
+            if (!mat) return;
+            var bearing = map && map.getBearing ? map.getBearing() : 0;
+            var rad = ((90 + bearing) % 360) * Math.PI / 180;
+            var merc = maplibregl.MercatorCoordinate.fromLngLat(
+                [lastLocation.longitude, lastLocation.latitude],
+                0
+            );
+            var latRad = lastLocation.latitude * Math.PI / 180;
+            var metersPerPx = 40075016.686 * Math.cos(latRad) /
+                (512 * Math.pow(2, map.getZoom()));
+            var desiredHeightPx = navigationMode ? 64 : 46;
+            var visualFactor = (desiredHeightPx * metersPerPx) / 1.86;
+            var scale = merc.meterInMercatorCoordinateUnits() * visualFactor;
+
+            gl.useProgram(walker3d.program);
+            bindGLAttribute(gl, walker3d.posBuffer, walker3d.attrPos, 3);
+            bindGLAttribute(gl, walker3d.normalBuffer, walker3d.attrNormal, 3);
+            bindGLAttribute(gl, walker3d.colorBuffer, walker3d.attrColor, 3);
+            bindGLAttribute(gl, walker3d.propsBuffer, walker3d.attrProps, 2);
+            gl.uniformMatrix4fv(walker3d.uniformMatrix, false, mat);
+            gl.uniform3f(walker3d.uniformTranslate, merc.x, merc.y, merc.z);
+            gl.uniform1f(walker3d.uniformScale, scale);
+            gl.uniform1f(walker3d.uniformCos, Math.cos(rad));
+            gl.uniform1f(walker3d.uniformSin, Math.sin(rad));
+
+            gl.disable(gl.DEPTH_TEST);
+            gl.disable(gl.CULL_FACE);
+            gl.enable(gl.BLEND);
+            gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+            gl.depthMask(false);
+            gl.uniform1f(walker3d.uniformRot, 0);
+            gl.uniform3f(walker3d.uniformOffset, 0, 0, 0);
+            gl.drawArrays(gl.TRIANGLES, 0, walker3d.shadowCount);
+            gl.depthMask(true);
+            gl.disable(gl.BLEND);
+
+            function drawPart(name, rot, ox, oy, oz) {
+                var part = walker3d.parts[name];
+                if (!part) return;
+                gl.uniform1f(walker3d.uniformRot, rot);
+                gl.uniform3f(walker3d.uniformOffset, ox, oy, oz);
+                gl.drawArrays(gl.TRIANGLES, part.start, part.count);
+            }
+
+            var phase = walkerAnim.phase;
+            var blend = walkerAnim.blend;
+            var s = Math.sin(phase);
+            var bob = blend * 0.012 * Math.cos(phase * 2);
+            var nearHip = 0.42 * s * blend;
+            var farHip = -nearHip;
+            var nearKnee = blend * (0.10 + 0.55 * Math.max(0, Math.cos(phase)));
+            var farKnee = blend * (0.10 + 0.55 * Math.max(0, Math.cos(phase + Math.PI)));
+            var nearArm = -0.36 * s * blend;
+            var farArm = 0.36 * s * blend;
+
+            function rotatedDown(length, ang) {
+                return [length * Math.sin(ang), -length * Math.cos(ang)];
+            }
+            function drawLeg(sideX, hip, knee) {
+                var shin = hip - knee;
+                drawPart('thigh', hip, sideX, 0, 0.94 + bob);
+                var kd = rotatedDown(0.43, hip);
+                var ky = kd[0];
+                var kz = 0.94 + bob + kd[1];
+                drawPart('shin', shin, sideX, ky, kz);
+                var ad = rotatedDown(0.42, shin);
+                drawPart('foot', shin * 0.3, sideX, ky + ad[0], kz + ad[1]);
+            }
+
+            // Orden pintor: lado lejano, mochila, torso, lado cercano.
+            drawLeg(-0.075, farHip, farKnee);
+            drawPart('arm', farArm, -0.175, 0.05, 1.42 + bob);
+            var hiking = locationMarkerStyle === 'hiking';
+            if (hiking) drawPart('pack', 0, 0, 0, bob);
+            drawPart('torso', 0, 0, 0, bob);
+            if (hiking) drawPart('cap', 0, 0, 0, bob);
+            drawLeg(0.075, nearHip, nearKnee);
+            drawPart('arm', nearArm, 0.175, 0.05, 1.42 + bob);
+        } catch (error) {
+            walker3d.failed = true;
+            apply3DMarkerVisibility();
+            console.warn('No se pudo dibujar el peatón 3D', error);
+        }
+    }
+
+    function ensureWalker3DLayer() {
+        if (!map || walker3d.failed || map.getLayer(WALKER_LAYER_ID)) return;
+        try {
+            map.addLayer({
+                id: WALKER_LAYER_ID,
+                type: 'custom',
+                renderingMode: '3d',
+                onAdd: function (mapInstance, gl) {
+                    initWalker3DGL(gl);
+                },
+                render: function (gl, matrix) {
+                    renderWalker3D(gl, matrix);
+                }
+            });
+        } catch (error) {
+            walker3d.failed = true;
+            console.warn('No se pudo añadir el peatón 3D', error);
+            apply3DMarkerVisibility();
+        }
     }
 
     function currentBearing() {
@@ -671,12 +1180,168 @@
         return 0;
     }
 
+    var smoothFollow = {
+        frameId: null,
+        active: false,
+        start: 0,
+        duration: 650,
+        fromLng: 0,
+        fromLat: 0,
+        fromBearing: 0,
+        fromHeading: 0,
+        toLng: 0,
+        toLat: 0,
+        toBearing: 0,
+        toHeading: 0,
+        lng: null,
+        lat: null,
+        heading: 0,
+        lastFixAt: 0
+    };
+
+    function syncSmoothFollow() {
+        if (lastLocation) {
+            smoothFollow.lng = lastLocation.longitude;
+            smoothFollow.lat = lastLocation.latitude;
+            smoothFollow.heading = isValidHeading(lastLocation.heading) ? lastLocation.heading : 0;
+        } else {
+            smoothFollow.lng = null;
+            smoothFollow.lat = null;
+            smoothFollow.heading = 0;
+        }
+    }
+
+    function stopSmoothFollow() {
+        if (smoothFollow.frameId !== null) {
+            window.cancelAnimationFrame(smoothFollow.frameId);
+            smoothFollow.frameId = null;
+        }
+        smoothFollow.active = false;
+    }
+
+    function angleDelta(from, to) {
+        return ((to - from + 540) % 360) - 180;
+    }
+
+    function desiredFollowBearing() {
+        if (navigationMode) return currentBearing();
+        if (mapOrientation === 'north') return 0;
+        if (lastLocation && isMoving() && isValidHeading(lastLocation.heading)) {
+            return lastLocation.heading;
+        }
+        if (is3D) return 0;
+        return map ? map.getBearing() : 0;
+    }
+
+    function smoothFollowStep(now) {
+        smoothFollow.frameId = null;
+        if (!map || !isReady || !follow || !lastLocation || !smoothFollow.active) {
+            smoothFollow.active = false;
+            return;
+        }
+        var t = smoothFollow.duration > 0
+            ? Math.min(1, Math.max(0, (now - smoothFollow.start) / smoothFollow.duration))
+            : 1;
+        var lng = smoothFollow.fromLng + (smoothFollow.toLng - smoothFollow.fromLng) * t;
+        var lat = smoothFollow.fromLat + (smoothFollow.toLat - smoothFollow.fromLat) * t;
+        var bearing = ((smoothFollow.fromBearing + angleDelta(smoothFollow.fromBearing, smoothFollow.toBearing) * t) % 360 + 360) % 360;
+        var heading = ((smoothFollow.fromHeading + angleDelta(smoothFollow.fromHeading, smoothFollow.toHeading) * t) % 360 + 360) % 360;
+        smoothFollow.lng = lng;
+        smoothFollow.lat = lat;
+        smoothFollow.heading = heading;
+        if (userMarker) {
+            try {
+                userMarker.setLngLat([lng, lat]);
+                if (GROUND_ALIGNED_MARKER_STYLES.indexOf(locationMarkerStyle) !== -1) {
+                    userMarker.setRotation(heading);
+                }
+            } catch (error) {
+                console.warn('No se pudo mover el marcador', error);
+            }
+        }
+        try {
+            if (navigationMode) {
+                map.jumpTo({
+                    center: [lng, lat],
+                    bearing: bearing,
+                    zoom: Math.max(map.getZoom(), navigationZoom()),
+                    pitch: is3D ? NAV_PITCH : PITCH_2D,
+                    padding: {
+                        top: NAV_PADDING_TOP,
+                        bottom: 0,
+                        left: 0,
+                        right: 0
+                    }
+                });
+            } else {
+                map.jumpTo({
+                    center: [lng, lat],
+                    bearing: bearing,
+                    pitch: is3D ? PITCH_3D : PITCH_2D,
+                    padding: ZERO_PADDING
+                });
+            }
+        } catch (error) {
+            console.warn('No se pudo seguir la ubicación', error);
+        }
+        if (t < 1) {
+            smoothFollow.frameId = window.requestAnimationFrame(smoothFollowStep);
+            return;
+        }
+        smoothFollow.active = false;
+        updateGlobeCentering();
+        updateWorldLabelVisibility();
+        notifyMapCenter();
+        if (!navigationMode) scheduleElevationSync(ELEVATION_SYNC_ATTEMPTS);
+    }
+
+    function startSmoothFollow() {
+        if (!map || !isReady || !follow || !lastLocation) return;
+        var now = typeof performance !== 'undefined' && performance.now
+            ? performance.now()
+            : Date.now();
+        var toLng = lastLocation.longitude;
+        var toLat = lastLocation.latitude;
+        var fromLng = smoothFollow.lng === null ? toLng : smoothFollow.lng;
+        var fromLat = smoothFollow.lat === null ? toLat : smoothFollow.lat;
+        var dLng = (toLng - fromLng) * Math.cos(toLat * Math.PI / 180);
+        var dLat = toLat - fromLat;
+        var approxMeters = Math.sqrt(dLng * dLng + dLat * dLat) * 111320;
+        var elapsed = smoothFollow.lastFixAt > 0 ? now - smoothFollow.lastFixAt : 0;
+        var duration = elapsed > 150 ? Math.min(1100, Math.max(320, elapsed)) : 650;
+        smoothFollow.lastFixAt = now;
+        if (approxMeters > 500) {
+            fromLng = toLng;
+            fromLat = toLat;
+            duration = 260;
+        }
+        smoothFollow.active = true;
+        smoothFollow.start = now;
+        smoothFollow.duration = duration;
+        smoothFollow.fromLng = fromLng;
+        smoothFollow.fromLat = fromLat;
+        smoothFollow.toLng = toLng;
+        smoothFollow.toLat = toLat;
+        smoothFollow.fromBearing = map.getBearing ? map.getBearing() : 0;
+        smoothFollow.toBearing = desiredFollowBearing();
+        smoothFollow.fromHeading = smoothFollow.heading;
+        smoothFollow.toHeading = isValidHeading(lastLocation.heading)
+            ? lastLocation.heading
+            : smoothFollow.heading;
+        if (smoothFollow.frameId === null) {
+            smoothFollow.frameId = window.requestAnimationFrame(smoothFollowStep);
+        }
+    }
+
     function followCamera(animate) {
         if (!map || !isReady || !follow || !lastLocation) return;
+        stopSmoothFollow();
+        var options;
         if (navigationMode) {
-            var navOptions = {
+            options = {
                 center: [lastLocation.longitude, lastLocation.latitude],
-                zoom: Math.max(map.getZoom(), NAV_ZOOM),
+                zoom: Math.max(map.getZoom(), navigationZoom()),
+                bearing: currentBearing(),
                 pitch: is3D ? NAV_PITCH : PITCH_2D,
                 duration: animate ? 700 : 0,
                 essential: true,
@@ -687,26 +1352,25 @@
                     right: 0
                 }
             };
-            navOptions.bearing = currentBearing();
-            map.easeTo(navOptions);
-            return;
-        }
-        var options = {
-            center: [lastLocation.longitude, lastLocation.latitude],
-            zoom: Math.max(map.getZoom(), FOLLOW_ZOOM),
-            pitch: is3D ? PITCH_3D : PITCH_2D,
-            duration: animate ? 700 : 0,
-            essential: true,
-            padding: ZERO_PADDING
-        };
-        if (mapOrientation === 'north') {
-            options.bearing = 0;
-        } else if (isMoving() && isValidHeading(lastLocation.heading)) {
-            options.bearing = lastLocation.heading;
-        } else if (is3D) {
-            options.bearing = 0;
+        } else {
+            options = {
+                center: [lastLocation.longitude, lastLocation.latitude],
+                zoom: Math.max(map.getZoom(), FOLLOW_ZOOM),
+                pitch: is3D ? PITCH_3D : PITCH_2D,
+                duration: animate ? 700 : 0,
+                essential: true,
+                padding: ZERO_PADDING
+            };
+            if (mapOrientation === 'north') {
+                options.bearing = 0;
+            } else if (isMoving() && isValidHeading(lastLocation.heading)) {
+                options.bearing = lastLocation.heading;
+            } else if (is3D) {
+                options.bearing = 0;
+            }
         }
         map.easeTo(options);
+        syncSmoothFollow();
     }
 
     function setLocation(latitude, longitude, accuracy, speed, heading, navBearing) {
@@ -727,65 +1391,75 @@
             heading: isValidHeading(parsedHeading) ? parsedHeading : 0
         };
         navigationBearing = isValidHeading(parsedNavBearing) ? parsedNavBearing : null;
+        var firstFix = !hasUserFix;
+        hasUserFix = true;
 
         if (!map) return;
-        updateUserMarker();
-        followCamera(true);
+        ensureUserMarker();
+        syncWalker3DAnimation();
+        if (navigationMode && routeGeometry && routeGeometry.length > 1) {
+            // El avance se calcula una vez por fix, no en cada fotograma de las flechas.
+            routeArrowNavProgress = nearestRouteProgress(lastLocation.longitude, lastLocation.latitude);
+        }
+        updateTurnPulse();
+        scheduleExtrasRefresh();
+        if (follow && isReady) {
+            applyUserMarkerStyle(smoothFollow.heading);
+            if (firstFix) {
+                // Primer fix: mueve el marcador y centra al instante en la ubicación real.
+                if (userMarker) {
+                    userMarker.setLngLat([lastLocation.longitude, lastLocation.latitude]);
+                }
+                stopSmoothFollow();
+                syncSmoothFollow();
+                followCamera(false);
+                return;
+            }
+            startSmoothFollow();
+            return;
+        }
+        if (userMarker) userMarker.setLngLat([lastLocation.longitude, lastLocation.latitude]);
+        applyUserMarkerStyle();
+        syncSmoothFollow();
     }
 
     function followUser() {
         follow = true;
         callHost('onFollowChanged', true);
         if (!map || !isReady) return;
-
         if (!lastLocation) {
+            stopSmoothFollow();
+            syncSmoothFollow();
             map.easeTo({
-                center: DEFAULT_CENTER,
-                zoom: Math.max(map.getZoom(), DEFAULT_ZOOM),
-                pitch: is3D ? PITCH_3D : PITCH_2D,
-                bearing: mapOrientation === 'north' ? 0 : (is3D ? DEFAULT_BEARING : 0),
+                center: WORLD_CENTER,
+                zoom: WORLD_ZOOM,
+                pitch: PITCH_2D,
+                bearing: 0,
                 duration: 700,
                 essential: true,
                 padding: ZERO_PADDING
             });
             return;
         }
+        followCamera(true);
+    }
 
-        if (navigationMode) {
-            var navOptions = {
-                center: [lastLocation.longitude, lastLocation.latitude],
-                zoom: NAV_ZOOM,
-                pitch: is3D ? NAV_PITCH : PITCH_2D,
-                duration: 700,
-                essential: true,
-                padding: {
-                    top: NAV_PADDING_TOP,
-                    bottom: 0,
-                    left: 0,
-                    right: 0
-                }
-            };
-            navOptions.bearing = currentBearing();
-            map.easeTo(navOptions);
-            return;
+    function applyTerrainState() {
+        if (!map || !isReady) return;
+        try {
+            // El terreno se apaga en navegación para liberar GPU.
+            if (is3D && reliefEnabled && !navigationMode) {
+                map.setTerrain({
+                    source: TERRAIN_SOURCE,
+                    exaggeration: terrainExaggeration()
+                });
+                stabilizeTerrainElevationLookup();
+            } else {
+                map.setTerrain(null);
+            }
+        } catch (error) {
+            console.warn('No se pudo cambiar el relieve 3D', error);
         }
-
-        var options = {
-            center: [lastLocation.longitude, lastLocation.latitude],
-            zoom: Math.max(map.getZoom(), FOLLOW_ZOOM),
-            pitch: is3D ? PITCH_3D : PITCH_2D,
-            duration: 700,
-            essential: true,
-            padding: ZERO_PADDING
-        };
-        if (mapOrientation === 'north') {
-            options.bearing = 0;
-        } else if (isMoving() && isValidHeading(lastLocation.heading)) {
-            options.bearing = lastLocation.heading;
-        } else if (is3D) {
-            options.bearing = 0;
-        }
-        map.easeTo(options);
     }
 
     function set3D(enabled) {
@@ -798,19 +1472,7 @@
             globeTiltPending = false;
         }
 
-        try {
-            if (is3D && reliefEnabled) {
-                map.setTerrain({
-                    source: TERRAIN_SOURCE,
-                    exaggeration: TERRAIN_EXAGGERATION
-                });
-                stabilizeTerrainElevationLookup();
-            } else {
-                map.setTerrain(null);
-            }
-        } catch (error) {
-            console.warn('No se pudo cambiar el relieve 3D', error);
-        }
+        applyTerrainState();
 
         map.easeTo({
             pitch: is3D ? PITCH_3D : PITCH_2D,
@@ -827,22 +1489,10 @@
             map.setLayoutProperty(
                 HILLSHADE_LAYER,
                 'visibility',
-                reliefEnabled ? 'visible' : 'none'
+                reliefEnabled && !topoStyleActive && !navigationMode ? 'visible' : 'none'
             );
         }
-        try {
-            if (is3D && reliefEnabled) {
-                map.setTerrain({
-                    source: TERRAIN_SOURCE,
-                    exaggeration: TERRAIN_EXAGGERATION
-                });
-                stabilizeTerrainElevationLookup();
-            } else {
-                map.setTerrain(null);
-            }
-        } catch (error) {
-            console.warn('No se pudo cambiar el relieve 3D', error);
-        }
+        applyTerrainState();
     }
 
     function applyBuildingVisibility() {
@@ -1051,6 +1701,8 @@
     // cuando llega el dato, sin mover el centro ni el zoom.
     function syncTerrainElevation() {
         if (!map || !isReady || !is3D || !map.terrain || map.isMoving()) return;
+        // Durante la navegación la cámara la controla el seguimiento suave.
+        if (navigationMode && follow) return;
         var zoom = map.getZoom();
         var ground = map.terrain.getElevationForLngLatZoom(map.getCenter(), zoom);
         if (!isValidCoordinate(ground)) return;
@@ -1080,10 +1732,8 @@
     }
 
     function scheduleElevationSync(attempts) {
-        if (elevationSyncTimerId !== null) {
-            window.clearTimeout(elevationSyncTimerId);
-            elevationSyncTimerId = null;
-        }
+        if (elevationSyncTimerId !== null) return;
+        if (navigationMode && follow) return;
         var remaining =
             typeof attempts === 'number' ? attempts : ELEVATION_SYNC_ATTEMPTS;
         if (remaining <= 0) return;
@@ -1094,6 +1744,10 @@
                 scheduleElevationSync(remaining - 1);
             }
         }, ELEVATION_SYNC_INTERVAL_MS);
+    }
+
+    function terrainExaggeration() {
+        return topoStyleActive ? 1.25 : TERRAIN_EXAGGERATION;
     }
 
     function addTerrain() {
@@ -1141,21 +1795,13 @@
             map.setLayoutProperty(
                 HILLSHADE_LAYER,
                 'visibility',
-                reliefEnabled ? 'visible' : 'none'
+                reliefEnabled && !topoStyleActive && !navigationMode ? 'visible' : 'none'
             );
         }
 
-        if (is3D && reliefEnabled) {
-            map.setTerrain({
-                source: TERRAIN_SOURCE,
-                exaggeration: TERRAIN_EXAGGERATION
-            });
-            stabilizeTerrainElevationLookup();
-        } else {
-            map.setTerrain(null);
-        }
-
+        applyTerrainState();
         applySkyAndLight();
+        applyTopoNightPaint();
     }
 
     function onMapLoad() {
@@ -1174,6 +1820,8 @@
         ensureGlobeProjection();
         ensureWorldOverlay();
         refreshStyleState();
+        ensureWalker3DLayer();
+        apply3DMarkerVisibility();
         applyScaleControl();
         updateGlobeCentering();
         if (loadTimeoutId !== null) {
@@ -1181,8 +1829,14 @@
             loadTimeoutId = null;
         }
         if (lastLocation) {
+            hasUserFix = true;
             updateUserMarker();
             followCamera(false);
+        }
+        try {
+            document.body.classList.add('nv-map-ready');
+        } catch (error) {
+            console.warn('No se pudo mostrar el mapa', error);
         }
         callHost('onMapReady');
         notifyMapCenter();
@@ -1454,9 +2108,9 @@
         var windowStart = 0;
         var windowEnd = routeTotalMeters;
         if (navigationMode && lastLocation) {
-            var progress = nearestRouteProgress(lastLocation.longitude, lastLocation.latitude);
-            windowStart = Math.max(0, progress - 40);
-            windowEnd = Math.min(routeTotalMeters, progress + ROUTE_NAV_LOOKAHEAD_METERS);
+            spacing = ROUTE_ARROW_NAV_SPACING_METERS;
+            windowStart = Math.max(0, routeArrowNavProgress - 40);
+            windowEnd = Math.min(routeTotalMeters, routeArrowNavProgress + ROUTE_NAV_LOOKAHEAD_METERS);
         } else if (routeTotalMeters > spacing * ROUTE_ARROW_MAX_COUNT) {
             spacing = routeTotalMeters / ROUTE_ARROW_MAX_COUNT;
         }
@@ -1497,6 +2151,89 @@
 
     function clearRouteTurns() {
         clearDomMarkers(routeTurnMarkers);
+        routeTurnPulses = [];
+    }
+
+    // Solo se muestra la tarjeta del próximo giro. El pulso se enciende
+    // cuando esa maniobra está a menos de TURN_PULSE_METERS por delante.
+    var TURN_PULSE_METERS = 60;
+
+    function updateTurnPulse() {
+        if (!routeTurnPulses.length) return;
+        var nextIndex = 0;
+        var nextAhead = null;
+        if (lastLocation && routeGeometry && routeGeometry.length > 1) {
+            var userProgress = nearestRouteProgress(lastLocation.longitude, lastLocation.latitude);
+            var bestAhead = Infinity;
+            nextIndex = -1;
+            for (var i = 0; i < routeTurnPulses.length; i++) {
+                var ahead = routeTurnPulses[i].progress - userProgress;
+                if (ahead < -2) continue;
+                if (ahead < bestAhead) {
+                    bestAhead = ahead;
+                    nextIndex = i;
+                    nextAhead = ahead;
+                }
+            }
+        }
+        for (var j = 0; j < routeTurnPulses.length; j++) {
+            var item = routeTurnPulses[j];
+            var isNext = j === nextIndex;
+            item.element.style.display = isNext ? '' : 'none';
+            if (isNext && nextAhead !== null && nextAhead <= TURN_PULSE_METERS) {
+                item.element.classList.add('nv-turn-marker--imminent');
+            } else {
+                item.element.classList.remove('nv-turn-marker--imminent');
+            }
+        }
+    }
+
+    // Flechas de maniobra de la burbuja de giro, con la misma geometría que
+    // ManeuverIcon de la tarjeta de navegación.
+    var TURN_ARROW_PATHS = {
+        straight: '<path d="M12 20 V6"/><path d="M7.5 10.5 L12 6 L16.5 10.5"/>',
+        right: '<path d="M8 20 V13 Q8 10 11 10 H18"/><path d="M14 6 L18 10 L14 14"/>',
+        left: '<path d="M16 20 V13 Q16 10 13 10 H6"/><path d="M10 6 L6 10 L10 14"/>',
+        'slight-right': '<path d="M8 20 V15 Q8 13 10 11.4 L15.5 8"/><path d="M10.5 8 H15.5 V13"/>',
+        'slight-left': '<path d="M16 20 V15 Q16 13 14 11.4 L8.5 8"/><path d="M13.5 8 H8.5 V13"/>',
+        'sharp-right': '<path d="M7 20 V11 Q7 7 11 7 H14 Q17 7 17 10 V17"/><path d="M13 13 L17 17 L21 13"/>',
+        'sharp-left': '<path d="M17 20 V11 Q17 7 13 7 H10 Q7 7 7 10 V17"/><path d="M3 13 L7 17 L11 13"/>',
+        uturn: '<path d="M16 20 V12 C16 5.5 8 5.5 8 12 V17"/><path d="M4.2 13.2 L8 17 L11.8 13.2"/>',
+        roundabout: '<path d="M17.63 8.75 A6.5 6.5 0 1 1 12 5.5"/><path d="M16 5.5 L11.7 2.6 L11.7 8.4 Z" fill="#ffffff" stroke="none"/>',
+        destination: '<path d="M7 20.5 V3.5"/><path d="M7 5 H17 L14.4 8.5 L17 12 H7"/>'
+    };
+
+    function turnKindFromType(type) {
+        switch (type) {
+            case 4: case 5: case 6: case 39: return 'destination';
+            case 10: return 'right';
+            case 11: return 'sharp-right';
+            case 15: return 'left';
+            case 14: return 'sharp-left';
+            case 9: case 18: case 20: case 23: case 42: return 'slight-right';
+            case 16: case 19: case 21: case 24: case 43: return 'slight-left';
+            case 12: case 13: return 'uturn';
+            case 26: case 27: return 'roundabout';
+            default: return null;
+        }
+    }
+
+    function turnKindFromDelta(signedDelta) {
+        var magnitude = Math.abs(signedDelta);
+        if (magnitude < 20) return 'straight';
+        if (magnitude < 60) return signedDelta > 0 ? 'slight-right' : 'slight-left';
+        if (magnitude < 150) return signedDelta > 0 ? 'right' : 'left';
+        return 'uturn';
+    }
+
+    function turnArrowSvg(kind) {
+        var paths = TURN_ARROW_PATHS[kind] || TURN_ARROW_PATHS.straight;
+        return (
+            '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="#ffffff" ' +
+            'stroke-width="3" stroke-linecap="round" stroke-linejoin="round">' +
+            paths +
+            '</svg>'
+        );
     }
 
     function routeTurnList(providedTurns) {
@@ -1508,7 +2245,9 @@
                 turns.push({
                     lon: item.lon,
                     lat: item.lat,
-                    bearing: isValidCoordinate(item.bearing) ? item.bearing : 0
+                    bearing: isValidCoordinate(item.bearing) ? item.bearing : 0,
+                    type: typeof item.type === 'number' && isFinite(item.type) ? item.type : null,
+                    kind: typeof item.kind === 'string' ? item.kind : null
                 });
             }
         }
@@ -1521,7 +2260,8 @@
             if (incomingLength < 3 || outgoingLength < 3) continue;
             var incoming = routeBearingDegrees(routeGeometry[index - 1], routeGeometry[index]);
             var outgoing = routeBearingDegrees(routeGeometry[index], routeGeometry[index + 1]);
-            var delta = Math.abs(((outgoing - incoming + 540) % 360) - 180);
+            var signedDelta = ((outgoing - incoming + 540) % 360) - 180;
+            var delta = Math.abs(signedDelta);
             var progress = routeCumulative[index];
             if (
                 delta < 28 ||
@@ -1534,7 +2274,9 @@
             turns.push({
                 lon: routeGeometry[index][0],
                 lat: routeGeometry[index][1],
-                bearing: outgoing
+                bearing: outgoing,
+                type: null,
+                kind: turnKindFromDelta(signedDelta)
             });
             lastTurnDistance = progress;
             if (turns.length >= 40) break;
@@ -1550,27 +2292,83 @@
             var turn = turns[i];
             var element = document.createElement('div');
             element.className = 'nv-turn-marker';
+            element.style.display = 'none';
             element.setAttribute('aria-label', 'Giro');
             var pulse = document.createElement('span');
             pulse.className = 'nv-turn-marker__pulse';
             var badge = document.createElement('span');
             badge.className = 'nv-turn-marker__badge';
-            badge.innerHTML =
-                '<svg viewBox="0 0 24 24" aria-hidden="true">' +
-                '<path d="M12 4 L19 19 L12 15.5 L5 19 Z" fill="#FFFFFF"/>' +
-                '</svg>';
+            var arrowKind = turnKindFromType(turn.type) || turn.kind || turnKindFromDelta(0);
+            badge.innerHTML = turnArrowSvg(arrowKind);
             element.appendChild(pulse);
             element.appendChild(badge);
             var marker = new maplibregl.Marker({
                 element: element,
-                anchor: 'center',
-                rotationAlignment: 'map',
-                pitchAlignment: 'map'
+                anchor: 'bottom-left',
+                rotationAlignment: 'viewport',
+                pitchAlignment: 'viewport'
             })
                 .setLngLat([turn.lon, turn.lat])
-                .setRotation(turn.bearing)
                 .addTo(map);
             routeTurnMarkers.push(marker);
+            routeTurnPulses.push({
+                element: element,
+                progress: nearestRouteProgress(turn.lon, turn.lat)
+            });
+        }
+        updateTurnPulse();
+    }
+
+    function clearTransitStops() {
+        for (var i = 0; i < transitStopMarkers.length; i++) {
+            try {
+                transitStopMarkers[i].remove();
+            } catch (error) {
+                console.warn('No se pudo quitar una parada del mapa', error);
+            }
+        }
+        transitStopMarkers = [];
+    }
+
+    function showTransitStops(stopsArg) {
+        clearTransitStops();
+        if (!map || !isReady || stopsArg === null || stopsArg === undefined) return;
+        var stops = stopsArg;
+        if (typeof stops === 'string') {
+            try {
+                stops = JSON.parse(stops);
+            } catch (error) {
+                console.warn('Paradas no válidas', error);
+                return;
+            }
+        }
+        if (!Array.isArray(stops)) return;
+        for (var i = 0; i < stops.length; i++) {
+            var stop = stops[i];
+            if (!stop || !isValidCoordinate(stop.lat) || !isValidCoordinate(stop.lon)) continue;
+            var element = document.createElement('div');
+            element.className = 'nv-transit-stop-marker';
+            element.setAttribute('role', 'button');
+            element.setAttribute('aria-label', stop.name ? String(stop.name) : 'Parada');
+            (function (item) {
+                element.addEventListener('click', function (event) {
+                    if (event && event.stopPropagation) event.stopPropagation();
+                    callHost(
+                        'onTransitStopSelected',
+                        String(item.id || ''),
+                        String(item.name || ''),
+                        item.lat,
+                        item.lon
+                    );
+                });
+            })(stop);
+            var marker = new maplibregl.Marker({
+                element: element,
+                anchor: 'center'
+            })
+                .setLngLat([stop.lon, stop.lat])
+                .addTo(map);
+            transitStopMarkers.push(marker);
         }
     }
 
@@ -1617,6 +2415,7 @@
         });
         if (follow) {
             follow = false;
+            stopSmoothFollow();
             callHost('onFollowChanged', false);
         }
     }
@@ -1635,6 +2434,7 @@
         routeCumulative = [];
         routeTotalMeters = 0;
         clearRouteTurns();
+        clearTransitStops();
         if (!map) return;
         var source = map.getSource(ROUTE_SOURCE);
         if (source) {
@@ -1652,6 +2452,7 @@
             clearRoute();
             return;
         }
+        clearTransitStops();
         var parsed = routeArg;
         if (typeof parsed === 'string') {
             try {
@@ -1690,11 +2491,27 @@
     }
 
     function startNavigation() {
-        navigationMode = true;
+        setNavigationModeState(true);
         follow = true;
+        stopSmoothFollow();
+        smoothFollow.lastFixAt = 0;
+        syncSmoothFollow();
         callHost('onFollowChanged', true);
         updateWorldLabelVisibility();
         if (!map || !isReady) return;
+        if (map.getLayer(HILLSHADE_LAYER)) {
+            try {
+                // El sombreado del relieve se oculta al navegar para liberar GPU.
+                map.setLayoutProperty(HILLSHADE_LAYER, 'visibility', 'none');
+            } catch (error) {
+                console.warn('No se pudo ocultar el sombreado al navegar', error);
+            }
+        }
+        applyTerrainState();
+        if (lastLocation && routeGeometry && routeGeometry.length > 1) {
+            routeArrowNavProgress = nearestRouteProgress(lastLocation.longitude, lastLocation.latitude);
+        }
+        updateTurnPulse();
         ensureRouteLayers();
         updateRouteArrows();
         var center = lastLocation
@@ -1702,7 +2519,7 @@
             : map.getCenter();
         var options = {
             center: center,
-            zoom: NAV_ZOOM,
+            zoom: navigationZoom(),
             pitch: is3D ? NAV_PITCH : PITCH_2D,
             duration: 800,
             essential: true,
@@ -1713,17 +2530,37 @@
                 right: 0
             }
         };
+        applyBuildingHeightMode();
         options.bearing = currentBearing();
         map.easeTo(options);
+        scheduleExtrasRefresh();
     }
 
     function stopNavigation() {
-        navigationMode = false;
+        setNavigationModeState(false);
         navigationBearing = null;
         follow = true;
+        stopSmoothFollow();
+        smoothFollow.lastFixAt = 0;
+        syncSmoothFollow();
         callHost('onFollowChanged', true);
         updateWorldLabelVisibility();
         if (!map || !isReady) return;
+        if (map.getLayer(HILLSHADE_LAYER)) {
+            try {
+                map.setLayoutProperty(
+                    HILLSHADE_LAYER,
+                    'visibility',
+                    reliefEnabled && !topoStyleActive && !navigationMode ? 'visible' : 'none'
+                );
+            } catch (error) {
+                console.warn('No se pudo restaurar el sombreado', error);
+            }
+        }
+        applyTerrainState();
+        routeArrowNavProgress = 0;
+        updateTurnPulse();
+        applyBuildingHeightMode();
         var options = {
             center: lastLocation
                 ? [lastLocation.longitude, lastLocation.latitude]
@@ -1736,6 +2573,7 @@
             padding: ZERO_PADDING
         };
         map.easeTo(options);
+        scheduleExtrasRefresh();
     }
 
     function restoreAfterStyleLoad() {
@@ -1755,16 +2593,35 @@
         refreshStyleState();
     }
 
+    function setTopoMap(enabled) {
+        enabled = !!enabled;
+        topoMapEnabled = enabled;
+        if (!map || !isReady || offlineMode || offlineFallback) return;
+        if (topoStyleActive === enabled) return;
+        switchBaseStyle();
+    }
+
+    function switchBaseStyle() {
+        if (!map || !isReady) return;
+        var useTopo = topoMapEnabled && !offlineMode && !offlineFallback;
+        topoStyleActive = useTopo;
+        try {
+            map.setStyle(
+                offlineMode ? OFFLINE_STYLE_URL : useTopo ? TOPO_STYLE : STYLE_URL,
+                { diff: false }
+            );
+        } catch (error) {
+            console.warn('No se pudo cambiar el estilo del mapa', error);
+        }
+    }
+
     function setOfflineMode(enabled) {
         enabled = !!enabled;
         if (enabled === offlineMode) return;
         offlineMode = enabled;
+        offlineFallback = false;
         if (!map || !isReady) return;
-        try {
-            map.setStyle(offlineMode ? OFFLINE_STYLE_URL : STYLE_URL, { diff: false });
-        } catch (error) {
-            console.warn('No se pudo cambiar el estilo del mapa', error);
-        }
+        switchBaseStyle();
     }
 
     function destinationPoint(latitude, longitude, bearingDeg, distanceKm) {
@@ -1892,6 +2749,7 @@
         };
         if (follow) {
             follow = false;
+            stopSmoothFollow();
             callHost('onFollowChanged', false);
         }
         ensureZoneLayers();
@@ -1925,7 +2783,7 @@
 
     function getCenter() {
         if (!map) {
-            return { latitude: DEFAULT_CENTER[1], longitude: DEFAULT_CENTER[0] };
+            return { latitude: WORLD_CENTER[1], longitude: WORLD_CENTER[0] };
         }
         var center = getZonePickCenter();
         return { latitude: center.lat, longitude: center.lng };
@@ -1944,6 +2802,7 @@
         if (!isValidCoordinate(radius) || radius <= 0) radius = 5;
         if (follow) {
             follow = false;
+            stopSmoothFollow();
             callHost('onFollowChanged', false);
         }
         var bounds = new maplibregl.LngLatBounds();
@@ -2154,6 +3013,7 @@
         }
         if (follow) {
             follow = false;
+            stopSmoothFollow();
             callHost('onFollowChanged', false);
         }
         var bounds = [
@@ -2362,7 +3222,8 @@
             id === ROUTE_CASING_LAYER ||
             id === ROUTE_LINE_LAYER ||
             id === ZONE_FILL_LAYER ||
-            id === ZONE_LINE_LAYER
+            id === ZONE_LINE_LAYER ||
+            id === TOPO_LAYER
         );
     }
 
@@ -2437,6 +3298,8 @@
             if (casing) return '#1c222b';
             return id.indexOf('hatching') !== -1 ? '#39424e' : '#434e5c';
         }
+        if (id === PROFILE_CYCLE_LAYER) return casing ? '#1c2b24' : '#58b98a';
+        if (id === PROFILE_PATH_LAYER) return casing ? '#2c2319' : '#c58f5a';
         if (id.indexOf('path') !== -1 || id.indexOf('pedestrian') !== -1) {
             return casing ? '#1b2129' : '#6d7a88';
         }
@@ -2549,6 +3412,19 @@
         return original;
     }
 
+    function applyTopoNightPaint() {
+        if (!map || !topoStyleActive) return;
+        try {
+            if (map.getLayer(TOPO_LAYER)) {
+                map.setPaintProperty(TOPO_LAYER, 'raster-brightness-max', nightActive ? 0.68 : 1);
+                map.setPaintProperty(TOPO_LAYER, 'raster-saturation', nightActive ? -0.35 : 0);
+                map.setPaintProperty(TOPO_LAYER, 'raster-contrast', nightActive ? 0.08 : 0);
+            }
+        } catch (error) {
+            console.warn('No se pudo ajustar el mapa topográfico', error);
+        }
+    }
+
     function applyTheme(night, force) {
         night = !!night;
         if (!map || !isReady) {
@@ -2587,6 +3463,7 @@
             }
         }
         applySkyAndLight();
+        applyTopoNightPaint();
     }
 
     function setTheme(mode) {
@@ -2603,14 +3480,19 @@
         applyTheme(computeNight(), true);
     }
 
+    function isTransitPoiLayer(layer) {
+        return String(layer.id || '').indexOf('poi_transit') === 0;
+    }
+
     function applyPoiVisibility() {
         if (!map || !isReady) return;
         var layers = (map.getStyle() && map.getStyle().layers) || [];
         for (var i = 0; i < layers.length; i++) {
             var layer = layers[i];
             if (layer['source-layer'] !== 'poi') continue;
+            var visible = showPoisEnabled && (!isTransitPoiLayer(layer) || profileShowsTransitStops());
             try {
-                map.setLayoutProperty(layer.id, 'visibility', showPoisEnabled ? 'visible' : 'none');
+                map.setLayoutProperty(layer.id, 'visibility', visible ? 'visible' : 'none');
             } catch (error) {
                 console.warn('No se pudo cambiar la visibilidad de POI', error);
             }
@@ -2628,18 +3510,28 @@
     }
 
     function buildPoiCategoryExpression() {
-        if (poiCategories === null) return null;
-        var activeKeys = Object.keys(poiCategories);
-        if (activeKeys.length === 0) return ['==', ['get', 'class'], '__nv_no_poi__'];
-        var activeClasses = [];
-        for (var i = 0; i < activeKeys.length; i++) {
-            activeClasses = activeClasses.concat(poiCategoryClasses[activeKeys[i]] || []);
+        var categoryFilter = null;
+        if (poiCategories !== null) {
+            var activeKeys = Object.keys(poiCategories);
+            if (activeKeys.length === 0) {
+                categoryFilter = ['==', ['get', 'class'], '__nv_no_poi__'];
+            } else {
+                var activeClasses = [];
+                for (var i = 0; i < activeKeys.length; i++) {
+                    activeClasses = activeClasses.concat(poiCategoryClasses[activeKeys[i]] || []);
+                }
+                categoryFilter = [
+                    'any',
+                    ['in', ['get', 'class'], ['literal', activeClasses]],
+                    ['!', ['in', ['get', 'class'], ['literal', allPoiClasses]]]
+                ];
+            }
         }
-        return [
-            'any',
-            ['in', ['get', 'class'], ['literal', activeClasses]],
-            ['!', ['in', ['get', 'class'], ['literal', allPoiClasses]]]
-        ];
+        // Fuera del perfil transporte se ocultan las paradas; dentro, las
+        // controla la categoría «transit» como al resto de POI.
+        if (profileShowsTransitStops()) return categoryFilter;
+        var noStopsFilter = ['!', ['in', ['get', 'class'], ['literal', TRANSIT_STOP_CLASSES]]];
+        return categoryFilter === null ? noStopsFilter : ['all', categoryFilter, noStopsFilter];
     }
 
     function applyPoiCategoryFilter() {
@@ -2840,6 +3732,137 @@
         renderRouteExtras();
     }
 
+    function normalizeVehicleProfile(profile) {
+        var key = String(profile || '').toLowerCase();
+        if (
+            key === 'motorcycle' ||
+            key === 'bicycle' ||
+            key === 'pedestrian' ||
+            key === 'hiking' ||
+            key === 'transit'
+        ) {
+            return key;
+        }
+        return 'car';
+    }
+
+    function profileShowsTransitStops() {
+        return activeVehicleProfile === 'transit';
+    }
+
+    function profileShowsFootPaths() {
+        return activeVehicleProfile === 'pedestrian' || activeVehicleProfile === 'hiking';
+    }
+
+    function profileShowsCycleways() {
+        return activeVehicleProfile === 'bicycle';
+    }
+
+    function profileShowsCrossings() {
+        return activeVehicleProfile === 'pedestrian' || activeVehicleProfile === 'hiking';
+    }
+
+    function ensureProfileLayers() {
+        if (!map || !isReady || !map.getSource('openmaptiles')) return;
+        var beforeId = findFirstSymbolLayerId();
+        if (!map.getLayer(PROFILE_CYCLE_LAYER)) {
+            try {
+                map.addLayer(
+                    {
+                        id: PROFILE_CYCLE_LAYER,
+                        type: 'line',
+                        source: 'openmaptiles',
+                        'source-layer': 'transportation',
+                        minzoom: 12,
+                        filter: [
+                            'all',
+                            ['match', ['geometry-type'], ['LineString', 'MultiLineString'], true, false],
+                            ['match', ['get', 'class'], ['path'], true, false],
+                            [
+                                'any',
+                                ['==', ['get', 'subclass'], 'cycleway'],
+                                ['==', ['get', 'bicycle'], 'designated']
+                            ]
+                        ],
+                        layout: { 'line-cap': 'round', 'line-join': 'round' },
+                        paint: {
+                            'line-color': '#1F9D6B',
+                            'line-width': ['interpolate', ['exponential', 1.4], ['zoom'], 12, 1.4, 15, 2.6, 18, 5],
+                            'line-opacity': 0.95
+                        }
+                    },
+                    beforeId || undefined
+                );
+            } catch (error) {
+                console.warn('No se pudo añadir la capa de carriles bici', error);
+            }
+        }
+        if (!map.getLayer(PROFILE_PATH_LAYER)) {
+            try {
+                map.addLayer(
+                    {
+                        id: PROFILE_PATH_LAYER,
+                        type: 'line',
+                        source: 'openmaptiles',
+                        'source-layer': 'transportation',
+                        minzoom: 12,
+                        filter: [
+                            'all',
+                            ['match', ['geometry-type'], ['LineString', 'MultiLineString'], true, false],
+                            ['match', ['get', 'class'], ['path', 'pedestrian'], true, false],
+                            ['match', ['get', 'subclass'], ['cycleway'], false, true]
+                        ],
+                        layout: { 'line-cap': 'round', 'line-join': 'round' },
+                        paint: {
+                            'line-color': '#B45309',
+                            'line-width': ['interpolate', ['exponential', 1.4], ['zoom'], 12, 1.2, 15, 2.2, 18, 4.2],
+                            'line-opacity': 0.95,
+                            'line-dasharray': [1.6, 1.1]
+                        }
+                    },
+                    beforeId || undefined
+                );
+            } catch (error) {
+                console.warn('No se pudo añadir la capa de senderos', error);
+            }
+        }
+    }
+
+    function applyProfileLayerVisibility() {
+        if (!map || !isReady) return;
+        var layers = [
+            [PROFILE_CYCLE_LAYER, profileShowsCycleways()],
+            [PROFILE_PATH_LAYER, profileShowsFootPaths()]
+        ];
+        for (var i = 0; i < layers.length; i++) {
+            var id = layers[i][0];
+            if (!map.getLayer(id)) continue;
+            try {
+                map.setLayoutProperty(id, 'visibility', layers[i][1] ? 'visible' : 'none');
+            } catch (error) {
+                console.warn('No se pudo ajustar la capa ' + id, error);
+            }
+        }
+    }
+
+    function applyProfileMode() {
+        if (!map || !isReady) return;
+        ensureProfileLayers();
+        applyProfileLayerVisibility();
+        applyPoiVisibility();
+        applyPoiCategoryFilter();
+        applyNavigationRoadWidths();
+        if (activeVehicleProfile === 'hiking' && is3D && reliefEnabled && !navigationMode) {
+            applyTerrainState();
+        }
+        renderRouteExtras();
+    }
+
+    function setVehicleProfile(profile) {
+        activeVehicleProfile = normalizeVehicleProfile(profile);
+        applyProfileMode();
+    }
+
     function clearDomMarkers(list) {
         for (var i = 0; i < list.length; i++) {
             try {
@@ -2854,11 +3877,12 @@
     function mergedExtras(key, max) {
         var seen = {};
         var out = [];
+        var limit = max || Infinity;
         var lists = [routeExtras[key], mapExtras[key]];
-        for (var li = 0; li < lists.length && out.length < max; li++) {
+        for (var li = 0; li < lists.length && out.length < limit; li++) {
             var list = lists[li];
             if (!Array.isArray(list)) continue;
-            for (var i = 0; i < list.length && out.length < max; i++) {
+            for (var i = 0; i < list.length && out.length < limit; i++) {
                 var item = list[i];
                 if (!item || !isValidCoordinate(item.lat) || !isValidCoordinate(item.lon)) {
                     continue;
@@ -2872,18 +3896,145 @@
         return out;
     }
 
+    var RADAR_MARKER_COLORS = {
+        fixed: '#e8553e',
+        mobile: '#f59e0b',
+        'red-light': '#334155',
+        'fixed-red-light': '#dc2626',
+        'average-speed': '#2563eb',
+        restricted: '#475569'
+    };
+
+    function radarMarkerClass(type) {
+        switch (type) {
+            case 'mobile': return 'mobile';
+            case 'red_light': return 'red-light';
+            case 'fixed_red_light': return 'fixed-red-light';
+            case 'average_speed': return 'average-speed';
+            case 'restricted': return 'restricted';
+            default: return 'fixed';
+        }
+    }
+
+    function radarMarkerSvg(type) {
+        var styleClass = radarMarkerClass(type);
+        var bg = RADAR_MARKER_COLORS[styleClass];
+        var cameraGlyph =
+            '<rect x="4" y="8" width="12" height="8" rx="2" fill="#ffffff"/>' +
+            '<rect x="15.5" y="9.5" width="4" height="5" rx="1.2" fill="#ffffff"/>' +
+            '<circle cx="9.5" cy="12" r="3" fill="' + bg + '"/>' +
+            '<circle cx="9.5" cy="12" r="1.2" fill="#ffffff"/>';
+        var glyph;
+        if (type === 'mobile') {
+            glyph =
+                '<rect x="7" y="8" width="11" height="8" rx="2" fill="#ffffff"/>' +
+                '<rect x="17.2" y="9.5" width="3.6" height="4.5" rx="1" fill="#ffffff"/>' +
+                '<circle cx="12.4" cy="12" r="2.7" fill="' + bg + '"/>' +
+                '<circle cx="12.4" cy="12" r="1.1" fill="#ffffff"/>' +
+                '<path d="M1.5 9.5h4M1.5 14.5h4" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round"/>';
+        } else if (type === 'red_light') {
+            glyph =
+                '<rect x="8.5" y="2.5" width="7" height="19" rx="2.2" fill="#ffffff"/>' +
+                '<circle cx="12" cy="7" r="1.9" fill="' + bg + '"/>' +
+                '<circle cx="12" cy="12" r="1.9" fill="' + bg + '"/>' +
+                '<circle cx="12" cy="17" r="1.9" fill="' + bg + '"/>';
+        } else if (type === 'fixed_red_light') {
+            glyph = cameraGlyph +
+                '<circle cx="19" cy="5" r="4" fill="#ffffff"/>' +
+                '<circle cx="19" cy="5" r="2.2" fill="' + bg + '"/>';
+        } else if (type === 'average_speed') {
+            glyph =
+                '<circle cx="12" cy="12" r="6.6" fill="none" stroke="#ffffff" stroke-width="2.6"/>' +
+                '<line x1="7.4" y1="16.6" x2="16.6" y2="7.4" stroke="#ffffff" stroke-width="2.6"/>';
+        } else if (type === 'restricted') {
+            glyph =
+                '<circle cx="12" cy="12" r="8" fill="#ffffff"/>' +
+                '<rect x="5" y="10.4" width="14" height="3.2" rx="1.6" fill="' + bg + '"/>';
+        } else {
+            glyph = cameraGlyph;
+        }
+        return '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">' + glyph + '</svg>';
+    }
+
+    var extrasFilterAnchor = null;
+    var extrasRefreshTimerId = null;
+
+    function extrasDistanceMeters(aLat, aLon, bLat, bLon) {
+        var dLat = (bLat - aLat) * 111320;
+        var dLon = (bLon - aLon) * 111320 * Math.cos((aLat + bLat) * Math.PI / 360);
+        return Math.sqrt(dLat * dLat + dLon * dLon);
+    }
+
+    function filterExtrasNearby(items, lat, lon, radius, maxCount, spacingFor, avoid) {
+        var candidates = [];
+        for (var i = 0; i < items.length; i++) {
+            var item = items[i];
+            var dist = extrasDistanceMeters(lat, lon, item.lat, item.lon);
+            if (dist <= radius) candidates.push({ item: item, dist: dist });
+        }
+        candidates.sort(function (a, b) { return a.dist - b.dist; });
+        var accepted = [];
+        for (var j = 0; j < candidates.length && accepted.length < maxCount; j++) {
+            var candidate = candidates[j];
+            var blocked = false;
+            if (avoid) {
+                for (var a = 0; a < avoid.length; a++) {
+                    if (extrasDistanceMeters(candidate.item.lat, candidate.item.lon, avoid[a].lat, avoid[a].lon) < EXTRAS_LIMIT_SIGNAL_GAP) {
+                        blocked = true;
+                        break;
+                    }
+                }
+            }
+            if (!blocked) {
+                for (var k = 0; k < accepted.length; k++) {
+                    if (extrasDistanceMeters(candidate.item.lat, candidate.item.lon, accepted[k].item.lat, accepted[k].item.lon) < spacingFor(candidate.item, accepted[k].item)) {
+                        blocked = true;
+                        break;
+                    }
+                }
+            }
+            if (!blocked) accepted.push(candidate);
+        }
+        var out = [];
+        for (var m = 0; m < accepted.length; m++) out.push(accepted[m].item);
+        return out;
+    }
+
+    function scheduleExtrasRefresh() {
+        if (extrasRefreshTimerId !== null) return;
+        extrasRefreshTimerId = window.setTimeout(function () {
+            extrasRefreshTimerId = null;
+            if (!map || !isReady) return;
+            var center = map.getCenter();
+            var zoomed = map.getZoom() >= EXTRAS_MIN_ZOOM;
+            if (
+                extrasFilterAnchor &&
+                extrasFilterAnchor.zoomed === zoomed &&
+                extrasDistanceMeters(extrasFilterAnchor.lat, extrasFilterAnchor.lng, center.lat, center.lng) < EXTRAS_REFRESH_DISTANCE
+            ) {
+                return;
+            }
+            renderRouteExtras();
+        }, 350);
+    }
+
     function renderRouteExtras() {
         if (!map || !isReady) return;
         clearDomMarkers(radarMarkers);
         clearDomMarkers(speedLimitMarkers);
         clearDomMarkers(signalMarkers);
+        clearDomMarkers(crossingMarkers);
+        var center = map.getCenter();
+        var zoomedIn = map.getZoom() >= EXTRAS_MIN_ZOOM;
+        extrasFilterAnchor = { lat: center.lat, lng: center.lng, zoomed: zoomedIn };
         if (showRadarsOnMapEnabled) {
             var cameras = mergedExtras('cameras', 200);
             for (var i = 0; i < cameras.length; i++) {
                 var camera = cameras[i];
                 var radarElement = document.createElement('div');
-                radarElement.className = 'nv-radar-marker';
-                radarElement.textContent = 'RADAR';
+                var radarType = typeof camera.type === 'string' ? camera.type : '';
+                radarElement.className = 'nv-radar-marker nv-radar-marker--' + radarMarkerClass(radarType);
+                radarElement.innerHTML = radarMarkerSvg(radarType);
                 if (camera.limit) radarElement.setAttribute('title', String(camera.limit));
                 var radarMarker = new maplibregl.Marker({
                     element: radarElement,
@@ -2894,25 +4045,18 @@
                 radarMarkers.push(radarMarker);
             }
         }
-        if (showSpeedLimitsOnMapEnabled) {
-            var speedLimits = mergedExtras('speedLimits', 120);
-            for (var j = 0; j < speedLimits.length; j++) {
-                var item = speedLimits[j];
-                if (!isValidCoordinate(item.limit)) continue;
-                var limitElement = document.createElement('div');
-                limitElement.className = 'nv-speed-marker';
-                limitElement.textContent = String(Math.round(item.limit));
-                var limitMarker = new maplibregl.Marker({
-                    element: limitElement,
-                    anchor: 'center'
-                })
-                    .setLngLat([item.lon, item.lat])
-                    .addTo(map);
-                speedLimitMarkers.push(limitMarker);
-            }
-        }
-        if (showTrafficSignalsEnabled) {
-            var signals = mergedExtras('signals', 250);
+        var visibleSignals = [];
+        if (showTrafficSignalsEnabled && zoomedIn) {
+            var signals = filterExtrasNearby(
+                mergedExtras('signals'),
+                center.lat,
+                center.lng,
+                navigationMode ? EXTRAS_SIGNAL_RADIUS_NAV : EXTRAS_SIGNAL_RADIUS_BROWSE,
+                navigationMode ? EXTRAS_SIGNAL_MAX_NAV : EXTRAS_SIGNAL_MAX_BROWSE,
+                function () { return EXTRAS_SIGNAL_SPACING; },
+                null
+            );
+            visibleSignals = signals;
             for (var k = 0; k < signals.length; k++) {
                 var signal = signals[k];
                 var signalElement = document.createElement('div');
@@ -2929,6 +4073,66 @@
                     .setLngLat([signal.lon, signal.lat])
                     .addTo(map);
                 signalMarkers.push(signalMarker);
+            }
+        }
+        if (showSpeedLimitsOnMapEnabled && zoomedIn) {
+            var speedLimits = filterExtrasNearby(
+                mergedExtras('speedLimits'),
+                center.lat,
+                center.lng,
+                navigationMode ? EXTRAS_LIMIT_RADIUS_NAV : EXTRAS_LIMIT_RADIUS_BROWSE,
+                navigationMode ? EXTRAS_LIMIT_MAX_NAV : EXTRAS_LIMIT_MAX_BROWSE,
+                function (item, other) {
+                    return Math.round(item.limit) === Math.round(other.limit)
+                        ? EXTRAS_LIMIT_SPACING_SAME
+                        : EXTRAS_LIMIT_SPACING_OTHER;
+                },
+                visibleSignals
+            );
+            for (var j = 0; j < speedLimits.length; j++) {
+                var item = speedLimits[j];
+                if (!isValidCoordinate(item.limit)) continue;
+                var limitElement = document.createElement('div');
+                limitElement.className = 'nv-speed-marker';
+                limitElement.textContent = String(Math.round(item.limit));
+                var limitMarker = new maplibregl.Marker({
+                    element: limitElement,
+                    anchor: 'center'
+                })
+                    .setLngLat([item.lon, item.lat])
+                    .addTo(map);
+                speedLimitMarkers.push(limitMarker);
+            }
+        }
+        if (profileShowsCrossings() && zoomedIn) {
+            var crossings = filterExtrasNearby(
+                mergedExtras('crossings'),
+                center.lat,
+                center.lng,
+                PROFILE_CROSSING_RADIUS,
+                PROFILE_CROSSING_MAX,
+                function () { return PROFILE_CROSSING_SPACING; },
+                null
+            );
+            for (var c = 0; c < crossings.length; c++) {
+                var crossing = crossings[c];
+                var crossingElement = document.createElement('div');
+                crossingElement.className = 'nv-crossing-marker';
+                crossingElement.setAttribute('aria-label', 'Paso de cebra');
+                crossingElement.innerHTML =
+                    '<svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">' +
+                    '<rect x="1" y="4" width="18" height="12" rx="2.5" fill="#2b2f36"/>' +
+                    '<rect x="4" y="5.5" width="2.4" height="9" fill="#ffffff"/>' +
+                    '<rect x="8.8" y="5.5" width="2.4" height="9" fill="#ffffff"/>' +
+                    '<rect x="13.6" y="5.5" width="2.4" height="9" fill="#ffffff"/>' +
+                    '</svg>';
+                var crossingMarker = new maplibregl.Marker({
+                    element: crossingElement,
+                    anchor: 'center'
+                })
+                    .setLngLat([crossing.lon, crossing.lat])
+                    .addTo(map);
+                crossingMarkers.push(crossingMarker);
             }
         }
     }
@@ -2956,9 +4160,119 @@
         mapExtras = {
             cameras: Array.isArray(extras.cameras) ? extras.cameras.slice(0, 200) : [],
             speedLimits: Array.isArray(extras.speedLimits) ? extras.speedLimits.slice(0, 120) : [],
-            signals: Array.isArray(extras.signals) ? extras.signals.slice(0, 250) : []
+            signals: Array.isArray(extras.signals) ? extras.signals.slice(0, 400) : [],
+            crossings: Array.isArray(extras.crossings) ? extras.crossings.slice(0, 200) : []
         };
         renderRouteExtras();
+    }
+
+    var ROAD_EVENT_ICONS = {
+        works:
+            '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">' +
+            '<path d="M12 3.2 21.2 19.2H2.8L12 3.2Z" fill="#ffffff"/>' +
+            '<path d="M12 8.4v4.6" stroke="#b45309" stroke-width="2" stroke-linecap="round"/>' +
+            '<circle cx="12" cy="15.8" r="1.2" fill="#b45309"/>' +
+            '</svg>',
+        closure:
+            '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">' +
+            '<circle cx="12" cy="12" r="8.5" fill="none" stroke="#ffffff" stroke-width="2.4"/>' +
+            '<rect x="6.4" y="10.4" width="11.2" height="3.2" rx="1.6" fill="#ffffff"/>' +
+            '</svg>'
+    };
+
+    var roadEventPopup = null;
+
+    function closeRoadEventPopup() {
+        if (!roadEventPopup) return;
+        try {
+            roadEventPopup.remove();
+        } catch (error) {
+            console.warn('No se pudo cerrar el detalle de la obra', error);
+        }
+        roadEventPopup = null;
+    }
+
+    function showRoadEventPopup(item, label, name, detail) {
+        if (!map) return;
+        closeRoadEventPopup();
+        var content = document.createElement('div');
+        content.className = 'nv-road-event-popup';
+        var title = document.createElement('div');
+        title.className = 'nv-road-event-popup__title';
+        title.textContent = label + (name ? ' · ' + name : '');
+        content.appendChild(title);
+        if (detail) {
+            var note = document.createElement('div');
+            note.className = 'nv-road-event-popup__note';
+            note.textContent = detail;
+            content.appendChild(note);
+        }
+        roadEventPopup = new maplibregl.Popup({
+            closeButton: true,
+            closeOnClick: true,
+            offset: 16,
+            maxWidth: '240px',
+            className: 'nv-road-event-popup-wrap'
+        })
+            .setLngLat([item.lon, item.lat])
+            .setDOMContent(content)
+            .addTo(map);
+    }
+
+    function renderRoadEvents() {
+        if (!map || !isReady) return;
+        closeRoadEventPopup();
+        clearDomMarkers(roadEventMarkers);
+        if (!showRoadEventsEnabled || !Array.isArray(roadEventsData)) return;
+        var limit = Math.min(roadEventsData.length, 150);
+        for (var i = 0; i < limit; i++) {
+            var item = roadEventsData[i];
+            if (!item || !isValidCoordinate(item.lat) || !isValidCoordinate(item.lon)) continue;
+            var kind = item.kind === 'closure' ? 'closure' : 'works';
+            var element = document.createElement('div');
+            element.className = 'nv-road-event-marker nv-road-event-marker--' + kind;
+            element.innerHTML = ROAD_EVENT_ICONS[kind] || ROAD_EVENT_ICONS.works;
+            var label = typeof item.label === 'string' && item.label
+                ? item.label
+                : kind === 'closure' ? 'Corte' : 'Obra';
+            var name = typeof item.name === 'string' ? item.name : '';
+            var detail = typeof item.detail === 'string' ? item.detail : '';
+            var text = label + (name ? ' · ' + name : '') + (detail ? ' · ' + detail : '');
+            element.setAttribute('role', 'button');
+            element.setAttribute('aria-label', text);
+            element.setAttribute('title', text);
+            (function (event, kindLabel, eventName, eventDetail) {
+                element.addEventListener('click', function (clickEvent) {
+                    if (clickEvent && clickEvent.stopPropagation) clickEvent.stopPropagation();
+                    showRoadEventPopup(event, kindLabel, eventName, eventDetail);
+                });
+            })(item, label, name, detail);
+            var marker = new maplibregl.Marker({
+                element: element,
+                anchor: 'center'
+            })
+                .setLngLat([item.lon, item.lat])
+                .addTo(map);
+            roadEventMarkers.push(marker);
+        }
+    }
+
+    function setRoadEvents(eventsArg) {
+        var list = eventsArg;
+        if (typeof list === 'string') {
+            try {
+                list = JSON.parse(list);
+            } catch (error) {
+                list = [];
+            }
+        }
+        roadEventsData = Array.isArray(list) ? list.slice(0, 150) : [];
+        renderRoadEvents();
+    }
+
+    function setRoadEventsVisible(enabled) {
+        showRoadEventsEnabled = !!enabled;
+        renderRoadEvents();
     }
 
     function setCruiseMarkers(camerasArg) {
@@ -2985,6 +4299,78 @@
         }
     }
 
+    // Multiplica los valores de ancho sin envolver una expresión con zoom:
+    // MapLibre solo acepta ['zoom'] como entrada de un 'interpolate' o 'step' de nivel superior.
+    function scaleLineWidth(value, factor) {
+        if (typeof value === 'number') return value * factor;
+        if (!Array.isArray(value) || value.length === 0) return value;
+        var operator = value[0];
+        var scaled = value.slice();
+        if (operator === 'interpolate' || operator === 'interpolate-hcl' || operator === 'interpolate-lab') {
+            for (var i = 4; i < scaled.length; i += 2) {
+                scaled[i] = scaleLineWidth(scaled[i], factor);
+            }
+            return scaled;
+        }
+        if (operator === 'step') {
+            scaled[2] = scaleLineWidth(scaled[2], factor);
+            for (var j = 4; j < scaled.length; j += 2) {
+                scaled[j] = scaleLineWidth(scaled[j], factor);
+            }
+            return scaled;
+        }
+        return value;
+    }
+
+    function applyNavigationRoadWidths() {
+        if (!map || !isReady) return;
+        var widen = navigationMode && activeVehicleProfile === 'car';
+        var layers = (map.getStyle() && map.getStyle().layers) || [];
+        for (var i = 0; i < layers.length; i++) {
+            var layer = layers[i];
+            if (layer.type !== 'line' || !layer.paint) continue;
+            if (!NAV_ROAD_LAYER_RE.test(layer.id)) continue;
+            if (!Object.prototype.hasOwnProperty.call(layer.paint, 'line-width')) continue;
+            if (!Object.prototype.hasOwnProperty.call(originalRoadWidths, layer.id)) {
+                originalRoadWidths[layer.id] = JSON.parse(JSON.stringify(layer.paint['line-width']));
+            }
+            var original = originalRoadWidths[layer.id];
+            var nextWidth = widen ? scaleLineWidth(original, NAV_ROAD_WIDTH_FACTOR) : original;
+            try {
+                map.setPaintProperty(layer.id, 'line-width', nextWidth);
+            } catch (error) {
+                console.warn('No se pudo ajustar el ancho de ' + layer.id, error);
+            }
+        }
+    }
+
+    function applyBuildingHeightMode() {
+        if (!map || !isReady) return;
+        var layers = (map.getStyle() && map.getStyle().layers) || [];
+        for (var i = 0; i < layers.length; i++) {
+            var layer = layers[i];
+            if (layer.type !== 'fill-extrusion') continue;
+            var buildingHeight = [
+                '*',
+                ['coalesce', ['get', 'render_height'], 0],
+                BUILDING_HEIGHT_SCALE
+            ];
+            var buildingBase = [
+                '*',
+                ['coalesce', ['get', 'render_min_height'], 0],
+                BUILDING_HEIGHT_SCALE
+            ];
+            // En navegación se limita la altura para que los edificios cercanos
+            // no tapen el coche ni la ruta.
+            if (navigationMode) {
+                buildingHeight = ['min', buildingHeight, NAV_BUILDING_HEIGHT_CAP];
+                buildingBase = ['min', buildingBase, NAV_BUILDING_HEIGHT_CAP];
+            }
+            setStylePaint(layer.id, 'fill-extrusion-height', buildingHeight);
+            setStylePaint(layer.id, 'fill-extrusion-base', buildingBase);
+        }
+    }
+
     function applyRealisticMapStyle() {
         if (!map || !isReady) return;
         var layers = (map.getStyle() && map.getStyle().layers) || [];
@@ -3007,17 +4393,8 @@
             setStylePaint(layer.id, 'fill-extrusion-color', buildingColor);
             setStylePaint(layer.id, 'fill-extrusion-opacity', 0.95);
             setStylePaint(layer.id, 'fill-extrusion-vertical-gradient', true);
-            setStylePaint(layer.id, 'fill-extrusion-height', [
-                '*',
-                ['coalesce', ['get', 'render_height'], 0],
-                1.12
-            ]);
-            setStylePaint(layer.id, 'fill-extrusion-base', [
-                '*',
-                ['coalesce', ['get', 'render_min_height'], 0],
-                1.12
-            ]);
         }
+        applyBuildingHeightMode();
         setStylePaint('background', 'background-color', '#E8E3DA');
         setStylePaint('building', 'fill-color', '#E1D4C2');
         setStylePaint('building', 'fill-outline-color', 'rgba(118, 105, 91, 0.55)');
@@ -3064,14 +4441,18 @@
         if (!map || !isReady) return;
         originalPaint = {};
         originalPoiFilters = {};
+        originalRoadWidths = {};
         ensureHouseNumberLayer();
         ensurePeakLayer();
+        ensureProfileLayers();
+        applyProfileLayerVisibility();
         applyPoiVisibility();
         applyPoiCategoryFilter();
         applyHouseNumberVisibility();
         applyLabelVisibility();
         applyBuildingVisibility();
         renderRouteExtras();
+        renderRoadEvents();
         var styleLayers = (map.getStyle() && map.getStyle().layers) || [];
         for (var si = 0; si < styleLayers.length; si++) {
             var styleLayer = styleLayers[si];
@@ -3084,6 +4465,7 @@
             }
         }
         applyRealisticMapStyle();
+        applyNavigationRoadWidths();
         applyTheme(computeNight(), true);
     }
 
@@ -3092,6 +4474,8 @@
         set3D: set3D,
         setBuildings: setBuildings,
         setRelief: setRelief,
+        setTopoMap: setTopoMap,
+        setVehicleProfile: setVehicleProfile,
         setTheme: setTheme,
         setLocationMarker: setLocationMarker,
         setPois: setPois,
@@ -3107,11 +4491,15 @@
         setSpeedLimitMarkersVisible: setSpeedLimitMarkersVisible,
         setTrafficSignalsVisible: setTrafficSignalsVisible,
         setMapExtras: setMapExtras,
+        setRoadEvents: setRoadEvents,
+        setRoadEventsVisible: setRoadEventsVisible,
         setCruiseMarkers: setCruiseMarkers,
         followUser: followUser,
         resetNorth: resetNorth,
         setFollow: setFollow,
         showRoute: showRoute,
+        showTransitStops: showTransitStops,
+        clearTransitStops: clearTransitStops,
         showDestination: showDestination,
         clearRoute: clearRoute,
         fitRoute: fitRoute,
@@ -3138,18 +4526,30 @@
         }
     }, 30000);
 
+    // Si la app guardó la última ubicación, abre allí; si no, muestra el mundo
+    // hasta recibir el primer fix real.
+    var startLat = parseFloat(getQueryParam('lat'));
+    var startLon = parseFloat(getQueryParam('lon'));
+    var hasStartCenter = isValidCoordinate(startLat) && isValidCoordinate(startLon) &&
+        Math.abs(startLat) <= 90 && Math.abs(startLon) <= 180;
+    var startCenter = hasStartCenter ? [startLon, startLat] : WORLD_CENTER;
+    var startZoom = hasStartCenter ? FOLLOW_ZOOM : WORLD_ZOOM;
+    var startPitch = hasStartCenter && is3D ? PITCH_3D : PITCH_2D;
+    var startBearing = hasStartCenter && is3D && mapOrientation !== 'north' ? DEFAULT_BEARING : 0;
+
     try {
         map = new maplibregl.Map({
             container: 'map',
-            style: offlineMode ? OFFLINE_STYLE_URL : STYLE_URL,
-            center: DEFAULT_CENTER,
-            zoom: DEFAULT_ZOOM,
-            pitch: PITCH_3D,
-            bearing: DEFAULT_BEARING,
+            style: offlineMode ? OFFLINE_STYLE_URL : topoStyleActive ? TOPO_STYLE : STYLE_URL,
+            center: startCenter,
+            zoom: startZoom,
+            pitch: startPitch,
+            bearing: startBearing,
             minZoom: 0,
             maxZoom: 19,
             maxPitch: 60,
             attributionControl: false,
+            pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
             antialias: true,
             fadeDuration: 150,
             dragRotate: true,
@@ -3178,8 +4578,19 @@
                 ensureGlobeProjection();
                 ensureWorldOverlay();
                 refreshStyleState();
+                ensureWalker3DLayer();
+                apply3DMarkerVisibility();
                 updateGlobeCentering();
-                if (lastLocation) updateUserMarker();
+                if (lastLocation) {
+                    hasUserFix = true;
+                    updateUserMarker();
+                    followCamera(false);
+                }
+                try {
+                    document.body.classList.add('nv-map-ready');
+                } catch (error) {
+                    console.warn('No se pudo mostrar el mapa', error);
+                }
                 callHost('onMapReady');
                 notifyMapCenter();
                 notifyBearing();
@@ -3194,6 +4605,8 @@
             console.warn('No se pudo reactivar el relieve Copernicus', error);
         }
         restoreAfterStyleLoad();
+        ensureWalker3DLayer();
+        apply3DMarkerVisibility();
         updateGlobeCentering();
         scheduleElevationSync(ELEVATION_SYNC_ATTEMPTS);
     });
@@ -3204,11 +4617,12 @@
                 ? event.error.message
                 : 'Error desconocido del mapa';
         console.error('NvGps MapLibre: ' + message);
+        var styleError = !event || (!event.sourceId && !event.tile);
+        if (offlineMode && !offlineFallback && styleError && isStyleLoadError(event, message)) {
+            useOfflineFallback();
+            return;
+        }
         if (!isReady) {
-            if (offlineMode && !offlineFallback && isStyleLoadError(event, message)) {
-                useOfflineFallback();
-                return;
-            }
             fail('No se pudo cargar el mapa: ' + message);
         }
     });
@@ -3229,34 +4643,40 @@
     });
 
     map.on('moveend', function () {
+        if (smoothFollow.active) return;
         if (zoneSelection) {
             updateZoneCircleGeometry();
         }
         updateGlobeCentering();
         updateWorldLabelVisibility();
         notifyMapCenter();
-        scheduleElevationSync(ELEVATION_SYNC_ATTEMPTS);
+        scheduleExtrasRefresh();
+        if (!navigationMode) {
+            scheduleElevationSync(ELEVATION_SYNC_ATTEMPTS);
+        }
     });
 
     map.on('idle', function () {
-        if (elevationSyncTimerId === null) {
-            scheduleElevationSync(6);
+        if (!navigationMode && elevationSyncTimerId === null) {
+            scheduleElevationSync(3);
         }
     });
 
     map.on('data', function (event) {
         if (
+            !navigationMode &&
             event &&
             event.sourceId === TERRAIN_SOURCE &&
             elevationSyncTimerId === null
         ) {
-            scheduleElevationSync(8);
+            scheduleElevationSync(4);
         }
     });
 
     map.on('dragstart', function () {
         if (follow) {
             follow = false;
+            stopSmoothFollow();
             callHost('onFollowChanged', false);
         }
     });
@@ -3275,6 +4695,7 @@
                     !navigationMode
                 ) {
                     follow = false;
+                    stopSmoothFollow();
                     callHost('onFollowChanged', false);
                 }
             },
@@ -3285,6 +4706,7 @@
             function (event) {
                 if (event.deltaY > 0 && follow && !navigationMode) {
                     follow = false;
+                    stopSmoothFollow();
                     callHost('onFollowChanged', false);
                 }
             },

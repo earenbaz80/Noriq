@@ -23,12 +23,20 @@ data class OsmJunction(
     val name: String?,
 )
 
+/** Paso de peatones de OpenStreetMap (`highway=crossing` o `footway=crossing`). */
+data class OsmCrossing(
+    val id: Long,
+    val latitude: Double,
+    val longitude: Double,
+)
+
 data class OsmRoadResponse(
     val ways: List<OsmWay> = emptyList(),
     val cameras: List<SpeedCamera> = emptyList(),
     val junctions: List<OsmJunction> = emptyList(),
     val signals: List<TrafficSignal> = emptyList(),
     val averageSpeedZones: List<AverageSpeedZone> = emptyList(),
+    val crossings: List<OsmCrossing> = emptyList(),
 )
 
 /** Devuelve los datos OSM guardados para una ruta en zonas descargadas, sin usar Internet. */
@@ -39,6 +47,9 @@ fun interface OfflineOsmProvider {
 internal fun OsmRoadResponse.hasData(): Boolean =
     ways.isNotEmpty() || cameras.isNotEmpty() || junctions.isNotEmpty() ||
         signals.isNotEmpty() || averageSpeedZones.isNotEmpty()
+
+/** Para el mapa los pasos de peatones ya son un dato útil por sí solos. */
+internal fun OsmRoadResponse.hasMapData(): Boolean = hasData() || crossings.isNotEmpty()
 
 /**
  * Enriquece una ruta con datos abiertos de OpenStreetMap obtenidos por Overpass:
@@ -135,6 +146,9 @@ object OsmRoadData {
         val signals = LinkedHashMap<Long, TrafficSignal>()
         fallback.signals.forEach { signal -> signals[signal.id] = signal }
         primary.signals.forEach { signal -> signals[signal.id] = signal }
+        val crossings = LinkedHashMap<Long, OsmCrossing>()
+        fallback.crossings.forEach { crossing -> crossings[crossing.id] = crossing }
+        primary.crossings.forEach { crossing -> crossings[crossing.id] = crossing }
         val zones = LinkedHashMap<String, AverageSpeedZone>()
         fallback.averageSpeedZones.forEach { zone -> zones[zone.id] = zone }
         primary.averageSpeedZones.forEach { zone -> zones[zone.id] = zone }
@@ -144,6 +158,7 @@ object OsmRoadData {
             junctions = junctions.values.toList(),
             signals = signals.values.toList(),
             averageSpeedZones = zones.values.toList(),
+            crossings = crossings.values.toList(),
         )
     }
 
@@ -161,16 +176,27 @@ object OsmRoadData {
             "  node[\"highway\"=\"speed_camera\"]($bbox);\n" +
             "  node[\"highway\"=\"traffic_signals\"][\"enforcement\"]($bbox);\n" +
             "  node[\"highway\"=\"traffic_signals\"][\"speed_camera\"]($bbox);\n" +
-            "  node[\"enforcement\"~\"mobile_speed_camera|mobile speed camera|red_light|redlight|red light\",i]($bbox);\n" +
+            "  node[\"enforcement\"~\"$NODE_ENFORCEMENT_REGEX\",i]($bbox);\n" +
             "  node[\"speed_camera\"]($bbox);\n" +
             "  way[\"enforcement\"=\"average_speed\"]($bbox);\n" +
-            "  rel[\"type\"=\"enforcement\"][\"enforcement\"~\"average_speed|average speed|maxspeed|traffic_signals|traffic signals|red_light|redlight|red light|mobile_speed_camera|mobile speed camera\",i]($bbox);\n" +
+            "  rel[\"type\"=\"enforcement\"][\"enforcement\"~\"$RELATION_ENFORCEMENT_REGEX\",i]($bbox);\n" +
             ");\nout body geom;"
     }
 
     private val LIMIT_FILTERS = listOf(
         "way[\"highway\"][\"maxspeed\"]",
     )
+
+    private val CROSSING_FILTERS = listOf(
+        "node[\"highway\"=\"crossing\"]",
+        "node[\"footway\"=\"crossing\"]",
+    )
+
+    private const val NODE_ENFORCEMENT_REGEX =
+        "mobile_speed_camera|mobile speed camera|red_light|redlight|red light|maxspeed|access|bus_lane|restricted_area|lane_violation"
+
+    private const val RELATION_ENFORCEMENT_REGEX =
+        "average_speed|average speed|maxspeed|traffic_signals|traffic signals|red_light|redlight|red light|mobile_speed_camera|mobile speed camera|access|bus_lane|restricted_area|lane_violation"
 
     private val DETAIL_FILTERS = listOf(
         "way[\"highway\"][\"turn:lanes\"]",
@@ -181,10 +207,10 @@ object OsmRoadData {
         "node[\"highway\"=\"motorway_junction\"]",
         "node[\"highway\"=\"speed_camera\"]",
         "node[\"highway\"=\"traffic_signals\"]",
-        "node[\"enforcement\"~\"mobile_speed_camera|mobile speed camera|red_light|redlight|red light\",i]",
+        "node[\"enforcement\"~\"$NODE_ENFORCEMENT_REGEX\",i]",
         "node[\"speed_camera\"]",
         "way[\"enforcement\"=\"average_speed\"]",
-        "rel[\"type\"=\"enforcement\"][\"enforcement\"~\"average_speed|average speed|maxspeed|traffic_signals|traffic signals|red_light|redlight|red light|mobile_speed_camera|mobile speed camera\",i]",
+        "rel[\"type\"=\"enforcement\"][\"enforcement\"~\"$RELATION_ENFORCEMENT_REGEX\",i]",
     )
 
     internal fun buildLimitsQuery(route: RouteResult): String? =
@@ -205,7 +231,7 @@ object OsmRoadData {
     /** Genera la consulta liviana (límites) o la pesada (carriles y radares) para varias cajas. */
     internal fun buildLayerQuery(boxes: List<BBox>, layer: OsmDataLayer): String {
         val filters = when (layer) {
-            OsmDataLayer.LIMITS -> LIMIT_FILTERS
+            OsmDataLayer.LIMITS -> LIMIT_FILTERS + CROSSING_FILTERS
             OsmDataLayer.DETAILS -> DETAIL_FILTERS
         }
         val timeout = if (layer == OsmDataLayer.LIMITS) 5 else 8
@@ -303,6 +329,7 @@ object OsmRoadData {
         val relationCameras = LinkedHashMap<Long, SpeedCamera>()
         val junctions = ArrayList<OsmJunction>()
         val signals = ArrayList<TrafficSignal>()
+        val crossings = ArrayList<OsmCrossing>()
         val zones = ArrayList<AverageSpeedZone>()
         for (index in 0 until elements.length()) {
             val element = elements.optJSONObject(index) ?: continue
@@ -340,6 +367,17 @@ object OsmRoadData {
                     if (!latitude.isFinite() || !longitude.isFinite()) continue
                     speedCameraFromNode(id, latitude, longitude, tags)
                         ?.let { camera -> nodeCameras.add(camera) }
+                    val isCrossing = tags["highway"] == "crossing" ||
+                        tags["footway"] == "crossing"
+                    if (isCrossing) {
+                        crossings.add(
+                            OsmCrossing(
+                                id = id,
+                                latitude = latitude,
+                                longitude = longitude,
+                            ),
+                        )
+                    }
                     when (tags["highway"]) {
                         "motorway_junction" -> junctions.add(
                             OsmJunction(
@@ -367,7 +405,14 @@ object OsmRoadData {
             val existing = cameras[cameraId]
             if (existing == null || existing.type == null) cameras[cameraId] = camera
         }
-        return OsmRoadResponse(ways, cameras.values.toList(), junctions, signals, zones.distinctBy { it.id })
+        return OsmRoadResponse(
+            ways = ways,
+            cameras = cameras.values.toList(),
+            junctions = junctions,
+            signals = signals,
+            averageSpeedZones = zones.distinctBy { it.id },
+            crossings = crossings.distinctBy { it.id },
+        )
     }
 
     private fun readTags(tagsObject: JSONObject?): Map<String, String> {
@@ -400,6 +445,9 @@ object OsmRoadData {
      * adicional es una cámara fija. Se reconocen valores de `enforcement`
      * como `maxspeed`, `mobile_speed_camera`, `traffic_signals` y
      * `red_light_camera`, además de `speed_camera` y `speed_camera:type`.
+     * Si la cámara controla velocidad y semáforo se marca `FIXED_RED_LIGHT`.
+     * `enforcement=access` (carril bus, zona restringida o invasión de carril) se
+     * marca `RESTRICTED`. `enforcement=toll` o `check` no son cámaras de tráfico.
      */
     fun parseCameraType(tags: Map<String, String>): SpeedCameraType? {
         val raw = listOf("speed_camera", "speed_camera:type", "speed_camera_type", "enforcement", "camera:type")
@@ -410,13 +458,27 @@ object OsmRoadData {
             .replace('-', '_')
             .replace(' ', '_')
         val highway = tags["highway"]?.trim()?.lowercase(Locale.ROOT)
+        val speedValue = tags["speed_camera"]?.trim()?.lowercase(Locale.ROOT)
         val mobile = (raw.contains("mobile") && !raw.contains("mobile_phone")) ||
             raw.contains("móvil") || raw.contains("movil")
+        val redLight = raw.contains("red_light") || raw.contains("redlight") ||
+            raw.contains("traffic_signals") || raw.contains("stop_lights")
+        val speedEvidence = raw.contains("fixed") || raw.contains("fijo") ||
+            raw.contains("stationary") || raw.contains("gatso") ||
+            raw.contains("truvelo") || raw.contains("poliscan") ||
+            raw.contains("hadecs") || raw.contains("maxspeed") ||
+            raw.contains("speed_limit") || raw.contains("radar") ||
+            speedValue == "yes" || speedValue == "true" || speedValue == "fixed" ||
+            highway == "speed_camera"
+        val restricted = raw.contains("access") || raw.contains("bus_lane") ||
+            raw.contains("restricted_area") || raw.contains("lane_violation") ||
+            raw.contains("turn_restriction")
         return when {
             raw.contains("average_speed") || raw.contains("specs") ||
                 raw.contains("section") -> SpeedCameraType.AVERAGE_SPEED
-            raw.contains("red_light") || raw.contains("redlight") ||
-                raw.contains("traffic_signals") || raw.contains("stop_lights") -> SpeedCameraType.RED_LIGHT
+            redLight && speedEvidence -> SpeedCameraType.FIXED_RED_LIGHT
+            redLight -> SpeedCameraType.RED_LIGHT
+            restricted -> SpeedCameraType.RESTRICTED
             mobile -> SpeedCameraType.MOBILE
             raw.contains("fixed") || raw.contains("fijo") || raw.contains("stationary") ||
                 raw.contains("gatso") || raw.contains("truvelo") || raw.contains("poliscan") ||

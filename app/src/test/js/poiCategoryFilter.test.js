@@ -18,7 +18,16 @@ const ORIGINAL_LAYERS = [
         id: 'road_minor',
         type: 'line',
         'source-layer': 'transportation',
-        paint: { 'line-color': '#fff' },
+        paint: { 'line-color': '#fff', 'line-width': 2 },
+    },
+    {
+        id: 'road_secondary_tertiary',
+        type: 'line',
+        'source-layer': 'transportation',
+        paint: {
+            'line-color': '#fff',
+            'line-width': ['interpolate', ['linear'], ['zoom'], 12, 1, 18, 4],
+        },
     },
     {
         id: 'building',
@@ -36,6 +45,13 @@ const ORIGINAL_LAYERS = [
     },
     {
         id: 'poi_r1',
+        type: 'symbol',
+        'source-layer': 'poi',
+        layout: { visibility: 'visible' },
+        paint: { 'text-color': '#666' },
+    },
+    {
+        id: 'poi_transit',
         type: 'symbol',
         'source-layer': 'poi',
         layout: { visibility: 'visible' },
@@ -76,7 +92,11 @@ function setupDom() {
         lineTo() {},
         closePath() {},
         fill() {},
+        stroke() {},
         fillStyle: '',
+        strokeStyle: '',
+        lineWidth: 0,
+        lineJoin: '',
         getImageData() {
             return { width: 16, height: 16, data: new Uint8Array(16 * 16 * 4) };
         },
@@ -120,6 +140,8 @@ function setupMaplibre() {
             this.terrain = null;
             this.images = {};
             this.controls = [];
+            this.easeCalls = [];
+            this.jumpCalls = [];
             MockMap.instance = this;
         }
         on(event, handler) {
@@ -231,8 +253,12 @@ function setupMaplibre() {
         setProjection() {}
         setSky() {}
         setLight() {}
-        easeTo() {}
-        jumpTo() {}
+        easeTo(options) {
+            this.easeCalls.push(options);
+        }
+        jumpTo(options) {
+            this.jumpCalls.push(options);
+        }
         fitBounds() {}
         setStyle() {}
         resize() {}
@@ -334,10 +360,13 @@ describe('POI category filter with day and night themes', () => {
         expect(poiMatches(map, 'poi_r1', 'fuel')).toBe(false);
 
         window.NvGps.setPoiCategories(ALL_CATEGORIES);
-        expect(map.getLayer('poi_r20').filter).toEqual(['!=', ['get', 'class'], 'railway']);
-        expect(map.getLayer('poi_r1').filter).toBeUndefined();
+        expect(poiMatches(map, 'poi_r20', 'restaurant')).toBe(true);
+        expect(poiMatches(map, 'poi_r20', 'railway')).toBe(false);
+        expect(poiMatches(map, 'poi_r20', 'bus')).toBe(false);
+        expect(poiMatches(map, 'poi_r1', 'restaurant')).toBe(true);
+        expect(poiMatches(map, 'poi_r1', 'bus')).toBe(false);
         expect(map.getPaintProperty('poi_r1', 'text-color')).toBe('#666');
-        expect(map.getPaintProperty('park', 'fill-color')).toBe('#d8e8c8');
+        expect(map.getPaintProperty('park', 'fill-color')).toBe('#CFE2B4');
     });
 
     test('night mode keeps the category filter and changes colors; day mode restores both', () => {
@@ -377,11 +406,14 @@ describe('POI category filter with day and night themes', () => {
         expect(poiMatches(map, 'poi_r20', 'park')).toBe(true);
         expect(poiMatches(map, 'poi_r20', 'restaurant')).toBe(false);
         expect(map.getPaintProperty('poi_r1', 'text-color')).toBe('#666');
-        expect(map.getPaintProperty('park', 'fill-color')).toBe('#d8e8c8');
+        expect(map.getPaintProperty('park', 'fill-color')).toBe('#CFE2B4');
 
         window.NvGps.setPoiCategories(ALL_CATEGORIES);
-        expect(map.getLayer('poi_r20').filter).toEqual(['!=', ['get', 'class'], 'railway']);
-        expect(map.getLayer('poi_r1').filter).toBeUndefined();
+        expect(poiMatches(map, 'poi_r20', 'restaurant')).toBe(true);
+        expect(poiMatches(map, 'poi_r20', 'railway')).toBe(false);
+        expect(poiMatches(map, 'poi_r20', 'bus')).toBe(false);
+        expect(poiMatches(map, 'poi_r1', 'restaurant')).toBe(true);
+        expect(poiMatches(map, 'poi_r1', 'bus')).toBe(false);
     });
 
     test('street and place names can be hidden without affecting POIs', () => {
@@ -408,6 +440,102 @@ describe('POI category filter with day and night themes', () => {
         window.NvGps.setPlaceNames(true);
         expect(map.getLayoutProperty('label_city', 'visibility')).toBe('visible');
         expect(map.getLayoutProperty('water_label', 'visibility')).toBe('visible');
+    });
+
+    test('transit stops show only in the transit profile', () => {
+        const map = MockMap.instance;
+        window.NvGps.setPois(true);
+        window.NvGps.setPoiCategories(ALL_CATEGORIES);
+
+        window.NvGps.setVehicleProfile('car');
+        expect(map.getLayoutProperty('poi_transit', 'visibility')).toBe('none');
+        expect(poiMatches(map, 'poi_r20', 'bus')).toBe(false);
+
+        window.NvGps.setVehicleProfile('transit');
+        expect(map.getLayoutProperty('poi_transit', 'visibility')).toBe('visible');
+        expect(poiMatches(map, 'poi_r20', 'bus')).toBe(true);
+        expect(poiMatches(map, 'poi_r20', 'restaurant')).toBe(true);
+
+        // En el perfil transporte las paradas siguen la categoría «transit».
+        window.NvGps.setPoiCategories('food');
+        expect(poiMatches(map, 'poi_r20', 'bus')).toBe(false);
+        expect(poiMatches(map, 'poi_r20', 'restaurant')).toBe(true);
+        window.NvGps.setPoiCategories(ALL_CATEGORIES);
+        expect(poiMatches(map, 'poi_r20', 'bus')).toBe(true);
+
+        window.NvGps.setVehicleProfile('car');
+        expect(map.getLayoutProperty('poi_transit', 'visibility')).toBe('none');
+        expect(poiMatches(map, 'poi_r20', 'bus')).toBe(false);
+    });
+
+    test('car navigation widens roads and restores them on stop', () => {
+        const map = MockMap.instance;
+        window.NvGps.setVehicleProfile('car');
+        expect(map.getPaintProperty('road_minor', 'line-width')).toBe(2);
+        const zoomWidth = ['interpolate', ['linear'], ['zoom'], 12, 1, 18, 4];
+        expect(map.getPaintProperty('road_secondary_tertiary', 'line-width')).toEqual(zoomWidth);
+
+        window.NvGps.startNavigation();
+        expect(map.getPaintProperty('road_minor', 'line-width')).toBe(3.6);
+        // Una expresión con zoom sigue siendo un 'interpolate' de nivel superior.
+        expect(map.getPaintProperty('road_secondary_tertiary', 'line-width')).toEqual([
+            'interpolate', ['linear'], ['zoom'], 12, 1.8, 18, 7.2,
+        ]);
+
+        window.NvGps.stopNavigation();
+        expect(map.getPaintProperty('road_minor', 'line-width')).toBe(2);
+        expect(map.getPaintProperty('road_secondary_tertiary', 'line-width')).toEqual(zoomWidth);
+    });
+
+    test('road widening stays off for other profiles even while navigating', () => {
+        const map = MockMap.instance;
+
+        for (const profile of ['motorcycle', 'bicycle', 'pedestrian', 'hiking', 'transit']) {
+            window.NvGps.setVehicleProfile(profile);
+            expect(map.getPaintProperty('road_minor', 'line-width')).toBe(2);
+            expect(map.getPaintProperty('road_secondary_tertiary', 'line-width')[4]).toBe(1);
+            window.NvGps.startNavigation();
+            expect(map.getPaintProperty('road_minor', 'line-width')).toBe(2);
+            expect(map.getPaintProperty('road_secondary_tertiary', 'line-width')[4]).toBe(1);
+            window.NvGps.stopNavigation();
+            expect(map.getPaintProperty('road_minor', 'line-width')).toBe(2);
+        }
+    });
+
+    test('road widening follows the profile when it changes during navigation', () => {
+        const map = MockMap.instance;
+        window.NvGps.setVehicleProfile('car');
+        window.NvGps.startNavigation();
+        expect(map.getPaintProperty('road_minor', 'line-width')).toBe(3.6);
+
+        window.NvGps.setVehicleProfile('bicycle');
+        expect(map.getPaintProperty('road_minor', 'line-width')).toBe(2);
+
+        window.NvGps.setVehicleProfile('car');
+        expect(map.getPaintProperty('road_minor', 'line-width')).toBe(3.6);
+
+        window.NvGps.stopNavigation();
+        expect(map.getPaintProperty('road_minor', 'line-width')).toBe(2);
+    });
+
+    test('navigation zoom boost applies only to the car profile', () => {
+        const map = MockMap.instance;
+
+        for (const profile of ['motorcycle', 'bicycle', 'pedestrian', 'hiking', 'transit']) {
+            map.easeCalls.length = 0;
+            window.NvGps.setVehicleProfile(profile);
+            window.NvGps.startNavigation();
+            expect(map.easeCalls[map.easeCalls.length - 1].zoom).toBe(17.2);
+            window.NvGps.stopNavigation();
+            expect(map.easeCalls[map.easeCalls.length - 1].zoom).toBe(16.5);
+        }
+
+        map.easeCalls.length = 0;
+        window.NvGps.setVehicleProfile('car');
+        window.NvGps.startNavigation();
+        expect(map.easeCalls[map.easeCalls.length - 1].zoom).toBe(18);
+        window.NvGps.stopNavigation();
+        expect(map.easeCalls[map.easeCalls.length - 1].zoom).toBe(16.5);
     });
 
     test('scale control can be shown, hidden and changes units', () => {

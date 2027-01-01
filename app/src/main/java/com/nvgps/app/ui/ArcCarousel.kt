@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -54,6 +55,7 @@ import com.nvgps.app.ui.theme.RetroCoral
 import com.nvgps.app.ui.theme.RetroCream
 import com.nvgps.app.ui.theme.RetroInk
 import com.nvgps.app.ui.theme.RetroMint
+import com.nvgps.app.ui.theme.RetroMustard
 import com.nvgps.app.ui.theme.RetroPlum
 import com.nvgps.app.ui.theme.RetroRose
 import com.nvgps.app.ui.theme.RetroSky
@@ -97,20 +99,10 @@ fun BottomArcCarousel(
     onFavorites: () -> Unit,
     onSettings: () -> Unit,
     onCruise: () -> Unit,
+    onWeather: () -> Unit,
     onProfileSelected: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val profileOrder = remember {
-        listOf(
-            AppSettings.PROFILE_CAR,
-            AppSettings.PROFILE_MOTORCYCLE,
-            AppSettings.PROFILE_BICYCLE,
-            AppSettings.PROFILE_PEDESTRIAN,
-        )
-    }
-    val normalizedProfile = AppSettings.normalizeProfile(activeProfile)
-    val initialCenter = 4 + profileOrder.indexOf(normalizedProfile).coerceAtLeast(0)
-
     val items = listOf(
         ArcCarouselItem(
             key = "favorites",
@@ -139,6 +131,13 @@ fun BottomArcCarousel(
             description = stringResource(R.string.cruise_title),
             icon = painterResource(R.drawable.ic_cruise),
             tint = RetroCoral,
+        ),
+        ArcCarouselItem(
+            key = "weather",
+            label = stringResource(R.string.cd_weather),
+            description = stringResource(R.string.cd_weather),
+            icon = painterResource(R.drawable.ic_weather),
+            tint = RetroMustard,
         ),
         ArcCarouselItem(
             key = "car",
@@ -172,7 +171,28 @@ fun BottomArcCarousel(
             tint = RetroPlum,
             profileKey = AppSettings.PROFILE_PEDESTRIAN,
         ),
+        ArcCarouselItem(
+            key = "hiking",
+            label = stringResource(R.string.profile_hiking),
+            description = stringResource(R.string.profile_hiking),
+            icon = painterResource(R.drawable.ic_profile_hiking),
+            tint = RetroMint,
+            profileKey = AppSettings.PROFILE_HIKING,
+        ),
+        ArcCarouselItem(
+            key = "transit",
+            label = stringResource(R.string.profile_transit),
+            description = stringResource(R.string.profile_transit),
+            icon = painterResource(R.drawable.ic_profile_transit),
+            tint = RetroSky,
+            profileKey = AppSettings.PROFILE_TRANSIT,
+        ),
     )
+
+    val normalizedProfile = AppSettings.normalizeProfile(activeProfile)
+    val profileKeys = items.mapNotNull { it.profileKey }
+    val profileStart = items.indexOfFirst { it.profileKey != null }
+    val initialCenter = profileStart + profileKeys.indexOf(normalizedProfile).coerceAtLeast(0)
 
     val screenWidth = LocalConfiguration.current.screenWidthDp.dp
     val width = (screenWidth - 158.dp).coerceIn(228.dp, 320.dp)
@@ -212,6 +232,20 @@ fun BottomArcCarousel(
                 position = value
             }
         }
+    }
+
+    // Posición equivalente más cercana a la actual para un índice del arco.
+    fun wrappedTarget(index: Int): Float =
+        (index + ((position - index) / itemCount).roundToInt() * itemCount).toFloat()
+
+    // Si el modo cambia fuera del arco (ajustes, plan de ruta u otro sitio),
+    // el arco gira hasta dejar centrado el icono del modo activo.
+    LaunchedEffect(normalizedProfile) {
+        val targetIndex = items.indexOfFirst { it.profileKey == normalizedProfile }
+        if (targetIndex < 0) return@LaunchedEffect
+        val nearest = ((position.roundToInt() % itemCount) + itemCount) % itemCount
+        if (nearest == targetIndex) return@LaunchedEffect
+        animateToPosition(wrappedTarget(targetIndex))
     }
 
     Box(
@@ -312,13 +346,14 @@ fun BottomArcCarousel(
                         val profileKey = item.profileKey
                         if (profileKey != null) {
                             onProfileSelected(profileKey)
-                            animateToPosition(index.toFloat())
+                            animateToPosition(wrappedTarget(index))
                         } else {
                             when (item.key) {
                                 "search" -> onSearch()
                                 "favorites" -> onFavorites()
                                 "settings" -> onSettings()
                                 "cruise" -> onCruise()
+                                "weather" -> onWeather()
                             }
                         }
                     }

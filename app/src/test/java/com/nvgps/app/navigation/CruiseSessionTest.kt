@@ -398,6 +398,63 @@ class CruiseSessionTest {
     }
 
     @Test
+    fun zoneModeWarnsAboutApproximateDangerZoneOnly() {
+        val session = CruiseSession(templates)
+        session.updateData(
+            OsmRoadResponse(
+                cameras = listOf(
+                    SpeedCamera(
+                        id = 91L,
+                        latitude = north(700.0).latitude,
+                        longitude = origin.longitude,
+                        speedLimitKmh = 50,
+                        type = SpeedCameraType.FIXED,
+                    ),
+                ),
+            ),
+        )
+
+        fun fix(meters: Double) = session.update(
+            latitude = north(meters).latitude,
+            longitude = origin.longitude,
+            speedMetersPerSecond = 12f,
+            bearingDegrees = 0f,
+            radarAlertsAllowed = false,
+            announceSpeedLimit = false,
+            dangerZoneAlerts = true,
+        )
+
+        // El borde de la zona (radio 500 m) está a 200 m: sin punto, tipo ni límite.
+        val approaching = fix(0.0)
+        assertNull(approaching.guidance.radarDistanceMeters)
+        assertNull(approaching.guidance.radarType)
+        assertNull(approaching.guidance.radarSpeedLimitKmh)
+        assertTrue(approaching.guidance.nearbyCameras.isEmpty())
+        assertFalse(approaching.guidance.dangerZoneActive)
+        assertEquals(200.0, approaching.guidance.dangerZoneDistanceMeters!!, 5.0)
+        assertEquals(
+            "Zona de peligro a 200 metros.",
+            approaching.announcements.single { it.phase == VoicePhase.DANGER_ZONE }.text,
+        )
+
+        val inside = fix(250.0)
+        assertTrue(inside.guidance.dangerZoneActive)
+        assertNull(inside.guidance.dangerZoneDistanceMeters)
+        assertNull(inside.guidance.radarDistanceMeters)
+        assertEquals(
+            "Entras en una zona de peligro.",
+            inside.announcements.single { it.phase == VoicePhase.DANGER_ZONE }.text,
+        )
+
+        val outside = fix(1300.0)
+        assertFalse(outside.guidance.dangerZoneActive)
+        assertEquals(
+            "Sales de la zona de peligro.",
+            outside.announcements.single { it.phase == VoicePhase.DANGER_ZONE }.text,
+        )
+    }
+
+    @Test
     fun resetClearsLoadedData() {
         val session = CruiseSession(templates)
         session.updateData(

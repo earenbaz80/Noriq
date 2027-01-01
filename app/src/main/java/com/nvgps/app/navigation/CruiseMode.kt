@@ -22,6 +22,9 @@ data class CruiseGuidance(
     val radarDistanceMeters: Double? = null,
     val radarSpeedLimitKmh: Int? = null,
     val radarType: SpeedCameraType? = null,
+    /** Solo en modo zona: distancia al borde de la zona de peligro (sin punto exacto). */
+    val dangerZoneDistanceMeters: Double? = null,
+    val dangerZoneActive: Boolean = false,
     val averageZoneDistanceMeters: Double? = null,
     val averageZoneSpeedLimitKmh: Int? = null,
     val averageZoneActive: Boolean = false,
@@ -76,6 +79,8 @@ class CruiseSession(
     private var cameras: List<SpeedCamera> = emptyList()
     private var zones: List<CruiseZone> = emptyList()
     private val alertedCameras = HashSet<Long>()
+    private val alertedDangerZones = HashSet<Long>()
+    private var insideDangerZoneId: Long? = null
     private var previousLimitKmh: Int? = null
     private var lastHeading: Float? = null
     private var insideAverageZoneId: String? = null
@@ -88,6 +93,8 @@ class CruiseSession(
         cameras = emptyList()
         zones = emptyList()
         alertedCameras.clear()
+        alertedDangerZones.clear()
+        insideDangerZoneId = null
         previousLimitKmh = null
         lastHeading = null
         insideAverageZoneId = null
@@ -180,6 +187,9 @@ class CruiseSession(
             }
             .distinctBy { it.id }
             .toList()
+        if (insideDangerZoneId != null && cameras.none { it.id == insideDangerZoneId }) {
+            insideDangerZoneId = null
+        }
     }
 
     fun update(
@@ -189,6 +199,7 @@ class CruiseSession(
         bearingDegrees: Float?,
         radarAlertsAllowed: Boolean,
         announceSpeedLimit: Boolean,
+        dangerZoneAlerts: Boolean = false,
     ): CruiseUpdate {
         if (!latitude.isFinite() || !longitude.isFinite()) {
             return CruiseUpdate(CruiseGuidance(hasData = hasData))
@@ -243,6 +254,8 @@ class CruiseSession(
         var radarLimit: Int? = null
         var radarType: SpeedCameraType? = null
         var nearbyCameras: List<SpeedCamera> = emptyList()
+        var dangerZoneDistance: Double? = null
+        var dangerZoneActive = false
         if (radarAlertsAllowed && cameras.isNotEmpty()) {
             val matches = findCamerasAhead(latitude, longitude, heading)
             nearbyCameras = matches.map { it.camera }
@@ -270,6 +283,55 @@ class CruiseSession(
                     )
                 }
             }
+        } else if (dangerZoneAlerts && cameras.isNotEmpty()) {
+            // Modo zona: aviso aproximado, sin punto exacto, tipo ni límite de la cámara.
+            val matches = findCamerasAhead(
+                latitude,
+                longitude,
+                heading,
+                CRUISE_RADAR_VISIBLE_METERS + DANGER_ZONE_RADIUS_METERS,
+            )
+            val inside = matches.firstOrNull { it.distanceMeters <= DANGER_ZONE_RADIUS_METERS }
+            val previous = insideDangerZoneId
+            if (inside != null) {
+                dangerZoneActive = true
+                if (previous == null) {
+                    announcements.add(
+                        NavigationAnnouncement(
+                            text = templates.dangerZoneEntry(),
+                            phase = VoicePhase.DANGER_ZONE,
+                        ),
+                    )
+                }
+                insideDangerZoneId = inside.camera.id
+            } else {
+                if (previous != null) {
+                    insideDangerZoneId = null
+                    announcements.add(
+                        NavigationAnnouncement(
+                            text = templates.dangerZoneExit(),
+                            phase = VoicePhase.DANGER_ZONE,
+                        ),
+                    )
+                }
+                val upcoming = matches.firstOrNull()
+                if (upcoming != null) {
+                    val distance = (upcoming.distanceMeters - DANGER_ZONE_RADIUS_METERS)
+                        .coerceAtLeast(0.0)
+                    dangerZoneDistance = distance
+                    if (
+                        distance <= CRUISE_RADAR_ALERT_METERS &&
+                        alertedDangerZones.add(upcoming.camera.id)
+                    ) {
+                        announcements.add(
+                            NavigationAnnouncement(
+                                text = templates.dangerZone(distance),
+                                phase = VoicePhase.DANGER_ZONE,
+                            ),
+                        )
+                    }
+                }
+            }
         }
 
         val zoneApproach = if (radarAlertsAllowed && activeZone == null) {
@@ -284,6 +346,8 @@ class CruiseSession(
                 radarDistanceMeters = radarDistance,
                 radarSpeedLimitKmh = radarLimit,
                 radarType = radarType,
+                dangerZoneDistanceMeters = dangerZoneDistance,
+                dangerZoneActive = dangerZoneActive,
                 averageZoneDistanceMeters = if (radarAlertsAllowed) zoneApproach?.distanceMeters else null,
                 averageZoneSpeedLimitKmh = if (radarAlertsAllowed) {
                     activeZone?.speedLimitKmh ?: zoneApproach?.speedLimitKmh
@@ -422,17 +486,18 @@ class CruiseSession(
         latitude: Double,
         longitude: Double,
         heading: Float?,
+        maxDistance: Double = CRUISE_RADAR_VISIBLE_METERS,
     ): List<CameraDistance> {
         val origin = LatLng(latitude, longitude)
         val cosLat = cos(Math.toRadians(latitude)).coerceAtLeast(0.1)
-        val latTol = CRUISE_RADAR_VISIBLE_METERS / 111_320.0 + 0.0005
+        val latTol = maxDistance / 111_320.0 + 0.0005
         val lonTol = latTol / cosLat
         val matches = ArrayList<CameraDistance>()
         for (camera in cameras) {
             if (abs(camera.latitude - latitude) > latTol) continue
             if (abs(camera.longitude - longitude) > lonTol) continue
             val distance = haversineMeters(origin, LatLng(camera.latitude, camera.longitude))
-            if (distance > CRUISE_RADAR_VISIBLE_METERS) continue
+            if (distance > maxDistance) continue
             val lateral: Double
             if (heading != null) {
                 val toCamera = bearingDegrees(origin, LatLng(camera.latitude, camera.longitude))
@@ -440,7 +505,13 @@ class CruiseSession(
                 val forward = distance * cos(delta)
                 if (forward < -10.0) continue
                 lateral = abs(distance * sin(delta))
-                if (lateral > CRUISE_RADAR_CORRIDOR_METERS) continue
+                // La zona de peligro se anuncia más lejos: se admite más margen lateral.
+                val corridor = if (maxDistance > CRUISE_RADAR_VISIBLE_METERS) {
+                    CRUISE_RADAR_CORRIDOR_METERS * 2.0
+                } else {
+                    CRUISE_RADAR_CORRIDOR_METERS
+                }
+                if (lateral > corridor) continue
             } else {
                 lateral = Double.MAX_VALUE
             }

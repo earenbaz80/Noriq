@@ -17,6 +17,11 @@ body {
     inset: 0;
     width: 100%;
     height: 100%;
+    opacity: 0;
+}
+
+body.nv-map-ready #map {
+    opacity: 1;
 }
 
 .maplibregl-canvas {
@@ -47,6 +52,7 @@ body.nv-night .maplibregl-ctrl-scale {
 
 .nv-user-marker {
     position: relative;
+    z-index: 5;
     width: 28px;
     height: 28px;
     pointer-events: none;
@@ -75,56 +81,74 @@ body.nv-night .maplibregl-ctrl-scale {
 }
 
 .nv-user-marker--arrow {
-    width: 60px;
-    height: 60px;
+    width: 38px;
+    height: 38px;
 }
 
-.nv-user-marker--motorcycle,
-.nv-user-marker--bicycle,
-.nv-user-marker--scooter,
-.nv-user-marker--person,
-.nv-user-marker--hiking,
-.nv-user-marker--transit {
-    display: flex;
-    align-items: flex-end;
-    justify-content: center;
+body.nv-walker3d .nv-user-marker--person,
+body.nv-walker3d .nv-user-marker--hiking {
+    opacity: 0;
+}
+
+.nv-user-marker--car {
+    width: 32px;
+    height: 44.8px;
+    transition: width 0.25s ease, height 0.25s ease;
+}
+
+.nv-user-marker--car.is-navigating {
+    width: 38px;
+    height: 53.2px;
+}
+
+.nv-user-marker--car .nv-user-marker__icon {
+    filter: drop-shadow(0 5px 5px rgba(3, 8, 18, 0.5)) drop-shadow(0 1px 0.8px rgba(210, 235, 255, 0.4));
+}
+
+.nv-user-marker--car.is-moving .nv-user-marker__icon {
+    animation: nv-car-bob 0.9s ease-in-out infinite alternate;
+}
+
+@keyframes nv-car-bob {
+    from { transform: translateY(0); }
+    to { transform: translateY(-2px); }
 }
 
 .nv-user-marker--motorcycle {
-    width: 58px;
-    height: 48px;
+    width: 28px;
+    height: 56px;
 }
 
 .nv-user-marker--bicycle {
-    width: 52px;
-    height: 44px;
+    width: 28px;
+    height: 56px;
 }
 
 .nv-user-marker--scooter {
-    width: 48px;
-    height: 40.5px;
+    width: 36px;
+    height: 30.38px;
 }
 
 .nv-user-marker--person {
-    width: 40px;
-    height: 54px;
+    width: 30px;
+    height: 42.5px;
 }
 
 .nv-user-marker--hiking {
-    width: 44px;
-    height: 55.5px;
+    width: 32px;
+    height: 40.35px;
 }
 
 .nv-user-marker--transit {
-    width: 50px;
-    height: 56.7px;
+    width: 44px;
+    height: 38.72px;
 }
 
 .nv-user-marker__icon {
     display: block;
     width: 100%;
     height: 100%;
-    filter: drop-shadow(0 0 1.2px rgba(255, 255, 255, 0.85)) drop-shadow(0 3px 3px rgba(0, 0, 0, 0.35));
+    filter: drop-shadow(0 4px 4px rgba(4, 10, 20, 0.38)) drop-shadow(0 0 0.8px rgba(255, 255, 255, 0.28));
 }
 
 .nv-user-marker__icon svg {
@@ -133,16 +157,21 @@ body.nv-night .maplibregl-ctrl-scale {
     height: 100%;
 }
 
-.nv-user-marker--arrow .nv-user-marker__icon {
-    filter: drop-shadow(0 0 1px rgba(255, 255, 255, 0.75)) drop-shadow(0 2px 2px rgba(0, 0, 0, 0.28));
-}
-
 .nv-user-marker--person .nv-walker__leg,
 .nv-user-marker--person .nv-walker__arm,
+.nv-user-marker--person .nv-walker__shin,
 .nv-user-marker--hiking .nv-walker__leg,
 .nv-user-marker--hiking .nv-walker__arm {
     transform-box: fill-box;
     transform-origin: 50% 0%;
+}
+
+.nv-user-marker--person.is-moving .nv-walker__shin--front {
+    animation: nv-shin-b 0.7s ease-in-out infinite alternate;
+}
+
+.nv-user-marker--person.is-moving .nv-walker__shin--back {
+    animation: nv-shin-a 0.7s ease-in-out infinite alternate;
 }
 
 .nv-user-marker--person.is-moving .nv-walker__leg--front,
@@ -194,6 +223,24 @@ body.nv-night .maplibregl-ctrl-scale {
     }
     to {
         transform: translateY(-1.5px);
+    }
+}
+
+@keyframes nv-shin-a {
+    from {
+        transform: rotate(4deg);
+    }
+    to {
+        transform: rotate(-28deg);
+    }
+}
+
+@keyframes nv-shin-b {
+    from {
+        transform: rotate(-28deg);
+    }
+    to {
+        transform: rotate(4deg);
     }
 }
 
@@ -253,35 +300,59 @@ body.nv-night .nv-world-label {
 
 .nv-turn-marker {
     position: relative;
-    width: 36px;
-    height: 36px;
+    width: 58px;
+    height: 63px;
     pointer-events: none;
 }
 
 .nv-turn-marker__pulse {
     position: absolute;
-    inset: 0;
-    border-radius: 50%;
-    border: 2.5px solid rgba(232, 85, 62, 0.85);
+    left: 4px;
+    top: -4px;
+    width: 60px;
+    height: 56px;
+    border-radius: 17px;
+    border: 2.5px solid rgba(18, 140, 240, 0.72);
+    opacity: 0;
+}
+
+/* El pulso solo se muestra cuando el giro está a pocos metros. */
+.nv-turn-marker--imminent .nv-turn-marker__pulse {
     animation: nv-turn-pulse 1.6s ease-out infinite;
 }
 
 .nv-turn-marker__badge {
     position: absolute;
-    inset: 4px;
+    left: 10px;
+    top: 0;
+    width: 48px;
+    height: 48px;
     display: flex;
     align-items: center;
     justify-content: center;
-    border-radius: 50%;
-    border: 2px solid #ffffff;
-    background: #e8553e;
-    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+    border-radius: 13px 13px 13px 6px;
+    background: #128cf0;
+    filter: drop-shadow(0 3px 5px rgba(0, 0, 0, 0.32));
+}
+
+/* Cola de la burbuja hacia el punto exacto del giro. */
+.nv-turn-marker__badge::after {
+    content: '';
+    position: absolute;
+    left: -10px;
+    bottom: -15px;
+    width: 36px;
+    height: 15px;
+    background: #128cf0;
+    clip-path: polygon(28% 0, 100% 0, 0 100%);
 }
 
 .nv-turn-marker__badge svg {
+    position: relative;
     display: block;
-    width: 18px;
-    height: 18px;
+    width: 46px;
+    height: 46px;
+    overflow: visible;
 }
 
 @keyframes nv-turn-pulse {
@@ -301,19 +372,45 @@ body.nv-night .nv-world-label {
 
 .nv-radar-marker {
     box-sizing: border-box;
-    padding: 2px 6px;
-    border-radius: 999px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border-radius: 50%;
     border: 1.5px solid #ffffff;
     background: #e8553e;
-    color: #ffffff;
-    font-family: sans-serif;
-    font-size: 9px;
-    font-weight: 700;
-    letter-spacing: 0.04em;
-    line-height: 1.2;
-    white-space: nowrap;
     box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
     pointer-events: none;
+}
+
+.nv-radar-marker svg {
+    display: block;
+    width: 15px;
+    height: 15px;
+}
+
+.nv-radar-marker--mobile {
+    border-radius: 7px;
+    background: #f59e0b;
+}
+
+.nv-radar-marker--red-light {
+    background: #334155;
+}
+
+.nv-radar-marker--fixed-red-light {
+    background: #dc2626;
+}
+
+.nv-radar-marker--average-speed {
+    background: #2563eb;
+}
+
+.nv-radar-marker--restricted {
+    border-radius: 7px;
+    background: #475569;
 }
 
 .nv-speed-marker {
@@ -358,6 +455,22 @@ body.nv-night .nv-world-label {
     border-radius: 50%;
 }
 
+.nv-crossing-marker {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    pointer-events: none;
+    filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.4));
+}
+
+.nv-crossing-marker svg {
+    display: block;
+    width: 18px;
+    height: 18px;
+}
+
 .nv-signal-dot--red {
     background: #ef4444;
 }
@@ -383,4 +496,74 @@ body.nv-night .nv-world-label {
         transform: scale(1.9);
         opacity: 0;
     }
+}
+
+.nv-transit-stop-marker {
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    border: 2.5px solid #ffffff;
+    background: #0f7c86;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+    cursor: pointer;
+    pointer-events: auto;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.nv-transit-stop-marker::after {
+    content: '';
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #ffffff;
+}
+
+.nv-road-event-marker {
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 25px;
+    height: 25px;
+    border-radius: 50%;
+    border: 1.5px solid #ffffff;
+    background: #f59e0b;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+    cursor: pointer;
+    pointer-events: auto;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.nv-road-event-marker svg {
+    display: block;
+    width: 16px;
+    height: 16px;
+}
+
+.nv-road-event-marker--closure {
+    background: #dc2626;
+}
+
+.nv-road-event-popup {
+    font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+    color: #0f172a;
+    text-align: left;
+}
+
+.nv-road-event-popup__title {
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.3;
+    color: #0f172a;
+}
+
+.nv-road-event-popup__note {
+    margin-top: 2px;
+    font-size: 12px;
+    line-height: 1.3;
+    color: #475569;
 }

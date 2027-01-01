@@ -184,6 +184,22 @@ class OfflineDownloader(context: Context, private val store: OfflineStore) {
                 .replace("{y}", tile.y.toString())
             enqueue(url, tile.relativePath, required = true)
         }
+        // Segmentos BRouter para calcular rutas sin conexión dentro de la zona.
+        val routingSegments = OfflineRouting.segmentNames(area)
+        routingSegments.forEach { name ->
+            val relativePath = "${OfflineStore.ROUTING_DIR}/$name"
+            val target = store.fileFor(relativePath)
+            if (updating || !target.isFile || target.length() <= 0L) {
+                items.add(
+                    DownloadItem(
+                        url = OfflineRouting.segmentUrl(name),
+                        relativePath = relativePath,
+                        required = false,
+                        shared = true,
+                    ),
+                )
+            }
+        }
 
         val localStyle = buildLocalStyle(style)
         val createdFiles = Collections.synchronizedList(ArrayList<File>())
@@ -206,6 +222,17 @@ class OfflineDownloader(context: Context, private val store: OfflineStore) {
                 throw DownloadException("No se pudieron actualizar los límites y radares OSM. Inténtalo de nuevo.")
             }
 
+            val savedRoutingSegments = ArrayList<String>()
+            var routingBytes = 0L
+            routingSegments.forEach { name ->
+                val file = runCatching {
+                    store.fileFor("${OfflineStore.ROUTING_DIR}/$name")
+                }.getOrNull() ?: return@forEach
+                if (file.isFile && file.length() > 0L) {
+                    savedRoutingSegments.add(name)
+                    routingBytes += file.length()
+                }
+            }
             val existingZones = if (updating) emptyList() else store.loadZones()
             val now = System.currentTimeMillis()
             val zoneId = updatingZone?.id ?: "zone-$now"
@@ -233,13 +260,14 @@ class OfflineDownloader(context: Context, private val store: OfflineStore) {
                 val newTiles = plan.tiles.map { it.relativePath }
                 val sizeBytes = plan.tiles.sumOf { tile ->
                     runCatching { store.fileFor(tile.relativePath).length() }.getOrDefault(0L)
-                }
+                } + routingBytes
                 val zone = updatingZone.copy(
                     updatedAt = now,
                     sizeBytes = sizeBytes,
                     tileCount = plan.tileCount,
                     tiles = newTiles,
                     placeCount = indexedPlaces.size,
+                    routingSegments = savedRoutingSegments,
                 )
                 store.updateZone(zone)
                 store.cleanupFailedDownload(updatingZone.tiles.filter { it !in newTiles })
@@ -247,7 +275,7 @@ class OfflineDownloader(context: Context, private val store: OfflineStore) {
             }
             val sizeBytes = plan.tiles.sumOf { tile ->
                 runCatching { store.fileFor(tile.relativePath).length() }.getOrDefault(0L)
-            }
+            } + routingBytes
             if (indexedPlaces.isEmpty()) {
                 store.markPlaceChecked(zoneId)
             } else {
@@ -277,6 +305,7 @@ class OfflineDownloader(context: Context, private val store: OfflineStore) {
                 kind = area.kind,
                 bounds = area.bounds,
                 rings = area.rings,
+                routingSegments = savedRoutingSegments,
             )
             store.addZone(zone)
             savedPlaceIndexId = null
@@ -336,7 +365,8 @@ class OfflineDownloader(context: Context, private val store: OfflineStore) {
                     throwIfCancelled()
                     val written = downloadItem(item, stagingPrefix)
                     if (written != null) {
-                        createdFiles.add(written.first)
+                        // Los segmentos compartidos no se borran si falla la zona nueva.
+                        if (!item.shared) createdFiles.add(written.first)
                         bytes.addAndGet(written.second)
                     }
                     val doneNow = done.incrementAndGet()
@@ -379,7 +409,9 @@ class OfflineDownloader(context: Context, private val store: OfflineStore) {
     ): Pair<File, Long>? {
         throwIfCancelled()
         throwIfPaused()
-        val target = store.fileFor((stagingPrefix ?: "") + item.relativePath)
+        // Los segmentos de ruteo se comparten entre zonas: se guardan directamente en su ruta final.
+        val stagePrefix = if (item.shared) null else stagingPrefix
+        val target = store.fileFor((stagePrefix ?: "") + item.relativePath)
         target.parentFile?.mkdirs()
         val temp = File(target.parentFile, target.name + ".part")
         var connection: HttpURLConnection? = null
@@ -571,6 +603,7 @@ class OfflineDownloader(context: Context, private val store: OfflineStore) {
         val url: String,
         val relativePath: String,
         val required: Boolean,
+        val shared: Boolean = false,
     )
 
     /** Fallo con un mensaje ya redactado para el usuario. */

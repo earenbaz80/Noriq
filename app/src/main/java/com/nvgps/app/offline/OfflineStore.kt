@@ -161,6 +161,18 @@ class OfflineStore(context: Context) {
         val remainingZones = loadZones()
         val usedByOthers = HashSet<String>()
         remainingZones.forEach { usedByOthers.addAll(it.tiles) }
+        val usedSegments = HashSet<String>()
+        remainingZones.forEach { usedSegments.addAll(it.routingSegments) }
+        removed?.routingSegments?.forEach { name ->
+            if (name !in usedSegments) {
+                val file = runCatching { fileFor("$ROUTING_DIR/$name") }.getOrNull()
+                    ?: return@forEach
+                if (file.exists()) {
+                    file.delete()
+                    deleteEmptyParents(file.parentFile)
+                }
+            }
+        }
         removed?.tiles?.forEach { relativePath ->
             if (relativePath !in usedByOthers) {
                 val file = runCatching { fileFor(relativePath) }.getOrNull() ?: return@forEach
@@ -292,6 +304,68 @@ class OfflineStore(context: Context) {
             }
             if (parts.isEmpty()) return null
             return OfflineOsmData.merge(parts)
+        }
+    }
+
+    /** Indica si la zona tiene todos sus segmentos de ruteo BRouter descargados. */
+    private fun hasRoutingSegments(zone: OfflineZone): Boolean {
+        if (zone.routingSegments.isEmpty()) return false
+        return zone.routingSegments.all { name ->
+            val file = runCatching { fileFor("$ROUTING_DIR/$name") }.getOrNull()
+                ?: return@all false
+            file.isFile && file.length() > 0L
+        }
+    }
+
+    /**
+     * Indica si alguna zona con datos de ruteo descargados cubre el inicio y el
+     * destino. En otro caso no se intenta calcular la ruta sin conexión.
+     */
+    fun hasRoutingDataForPoints(
+        zones: List<OfflineZone>,
+        startLatitude: Double,
+        startLongitude: Double,
+        endLatitude: Double,
+        endLongitude: Double,
+    ): Boolean = synchronized(lock) {
+        OfflineRouting.routingAvailableFor(
+            zones = zones,
+            hasData = ::hasRoutingSegments,
+            startLatitude = startLatitude,
+            startLongitude = startLongitude,
+            endLatitude = endLatitude,
+            endLongitude = endLongitude,
+        )
+    }
+
+    /** Carpeta de segmentos BRouter que lee el motor de rutas. */
+    fun routingSegmentsDir(): File = fileFor(ROUTING_DIR).apply { mkdirs() }
+
+    /**
+     * Copia los perfiles BRouter incluidos en la app a la carpeta de perfiles
+     * y devuelve el archivo del perfil pedido, o null si no existe.
+     */
+    fun prepareRoutingProfile(name: String): File? {
+        synchronized(lock) {
+            val dir = runCatching { fileFor(ROUTING_PROFILES_DIR) }.getOrNull() ?: return null
+            if (!dir.isDirectory && !dir.mkdirs()) return null
+            val names = runCatching { appContext.assets.list(ROUTING_ASSET_DIR) }
+                .getOrNull()
+                ?.filter { it.endsWith(".brf") || it.endsWith(".dat") }
+                .orEmpty()
+            for (assetName in names) {
+                val target = File(dir, assetName)
+                runCatching {
+                    val bytes = appContext.assets
+                        .open("$ROUTING_ASSET_DIR/$assetName")
+                        .use { it.readBytes() }
+                    if (!target.isFile || target.length() != bytes.size.toLong()) {
+                        target.writeBytes(bytes)
+                    }
+                }
+            }
+            val profile = File(dir, name)
+            return profile.takeIf { it.isFile && it.length() > 0L }
         }
     }
 
@@ -483,10 +557,21 @@ class OfflineStore(context: Context) {
             tileCount = item.optInt(KEY_TILE_COUNT, tiles.size),
             tiles = tiles,
             placeCount = item.optInt(KEY_PLACE_COUNT, 0),
+            routingSegments = parseStringList(item.optJSONArray(KEY_ROUTING_SEGMENTS)),
             kind = kind,
             bounds = parseBounds(item.optJSONObject(KEY_BOUNDS)),
             rings = parseRings(item.optJSONArray(KEY_RINGS)),
         )
+    }
+
+    private fun parseStringList(array: JSONArray?): List<String> {
+        if (array == null) return emptyList()
+        val result = ArrayList<String>(array.length())
+        for (index in 0 until array.length()) {
+            val value = array.optString(index)
+            if (value.isNotBlank()) result.add(value)
+        }
+        return result
     }
 
     private fun computedCenterLat(item: JSONObject): Double =
@@ -508,6 +593,9 @@ class OfflineStore(context: Context) {
         put(KEY_TILES, JSONArray(zone.tiles))
         put(KEY_PLACE_COUNT, zone.placeCount)
         put(KEY_KIND, zone.kind.name)
+        if (zone.routingSegments.isNotEmpty()) {
+            put(KEY_ROUTING_SEGMENTS, JSONArray(zone.routingSegments))
+        }
         zone.bounds?.let { box -> put(KEY_BOUNDS, boundsToJson(box)) }
         if (zone.rings.isNotEmpty()) put(KEY_RINGS, ringsToJson(zone.rings))
     }
@@ -582,6 +670,7 @@ class OfflineStore(context: Context) {
         private const val KEY_TILES = "tiles"
         private const val KEY_PLACE_COUNT = "placeCount"
         private const val KEY_KIND = "kind"
+        private const val KEY_ROUTING_SEGMENTS = "routingSegments"
         private const val KEY_BOUNDS = "bounds"
         private const val KEY_RINGS = "rings"
         private const val KEY_SOUTH = "south"
@@ -593,5 +682,8 @@ class OfflineStore(context: Context) {
         private const val KEY_PENDING_RADIUS_KM = "radiusKm"
         private const val KEY_PENDING_UPDATE_ZONE_ID = "updateZoneId"
         const val UPDATE_TEMP_DIR = "update-tmp"
+        const val ROUTING_DIR = "brouter/segments4"
+        const val ROUTING_PROFILES_DIR = "brouter/profiles2"
+        private const val ROUTING_ASSET_DIR = "brouter"
     }
 }

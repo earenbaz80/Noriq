@@ -2,12 +2,15 @@ Avisos de terceros de Noriq
 ===========================
 
 OpenStreetMap y datos derivados (mapas, radares, límites de velocidad,
-carriles, señales e índice de lugares sin conexión)
+carriles, señales, índice de lugares sin conexión y segmentos de ruteo
+sin conexión)
 - Datos: © colaboradores de OpenStreetMap.
 - Licencia: Open Database License (ODbL) 1.0.
   https://www.openstreetmap.org/copyright
   https://opendatacommons.org/licenses/odbl/1-0/
-- Las consultas de datos de vía y radares usan Overpass API
+- Los segmentos .rd5 de ruteo sin conexión se derivan de OpenStreetMap
+  y se descargan desde https://brouter.de/brouter/segments4/.
+- Las consultas de datos de vía, radares, obras y cortes usan Overpass API
   (instancias públicas de uso razonable; sin garantía de disponibilidad).
   https://overpass-api.de/
 - El índice de búsqueda sin conexión se crea a partir de las teselas
@@ -18,6 +21,9 @@ carriles, señales e índice de lugares sin conexión)
 Rutas
 - Valhalla, instancia pública de FOSSGIS.
   https://valhalla1.openstreetmap.de/
+- BRouter (motor de rutas sin conexión y perfiles .brf incluidos en la app).
+  Licencia MIT.
+  https://github.com/abrensch/brouter
 
 Teselas y relieve
 - OpenFreeMap y OpenMapTiles (estilo Liberty).

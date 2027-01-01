@@ -79,6 +79,8 @@ data class OfflineZone(
     val kind: OfflineAreaKind = OfflineAreaKind.CIRCLE,
     val bounds: OfflineBounds? = null,
     val rings: List<List<OfflineCoord>> = emptyList(),
+    /** Segmentos de ruteo BRouter guardados para esta zona. */
+    val routingSegments: List<String> = emptyList(),
 ) {
     val hasPolygon: Boolean
         get() = bounds != null && rings.any { it.size >= 3 }
@@ -188,6 +190,7 @@ object OfflinePlanner {
     )
 
     private const val ESTIMATE_COMMON_BYTES = 2_400_000L
+    private const val ROUTING_SEGMENT_AVG_BYTES = 140_000_000L
     private const val VECTOR_DEFAULT_AVG_BYTES = 150_000L
     private const val DEM_AVG_BYTES = 135_000L
     private const val NE2_AVG_BYTES = 180_000L
@@ -281,6 +284,7 @@ object OfflinePlanner {
                 OfflineTileLayer.NE2 -> NE2_AVG_BYTES
             }
         }
+        estimatedBytes += OfflineRouting.segmentNames(area).size * ROUTING_SEGMENT_AVG_BYTES
         return OfflinePlan(
             centerLat = area.centerLat,
             centerLon = area.centerLon,

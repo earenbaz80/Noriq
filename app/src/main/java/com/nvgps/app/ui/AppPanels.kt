@@ -1,5 +1,9 @@
 package com.nvgps.app.ui
 
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.util.Log
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -28,10 +32,17 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -43,6 +54,8 @@ import androidx.compose.ui.unit.sp
 import com.nvgps.app.AppSettings
 import com.nvgps.app.R
 import com.nvgps.app.navigation.PlaceResult
+import com.nvgps.app.update.UpdateCheckResult
+import com.nvgps.app.update.UpdateChecker
 import com.nvgps.app.ui.theme.RetroBorder
 import com.nvgps.app.ui.theme.RetroCoral
 import com.nvgps.app.ui.theme.RetroCream
@@ -63,6 +76,9 @@ import com.nvgps.app.ui.theme.RetroTeal
 import com.nvgps.app.ui.theme.RetroTealSoft
 import com.nvgps.app.ui.theme.plainClickable
 import com.nvgps.app.ui.theme.pressSink
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private val PanelShape = RoundedCornerShape(0.dp)
 private const val PANELS_TAG = "NoriqPanels"
@@ -92,7 +108,7 @@ internal fun AdaptivePanelWidth(
 }
 
 @Composable
-private fun PanelHeader(
+internal fun PanelHeader(
     icon: Painter,
     title: String,
     onClose: () -> Unit,
@@ -300,6 +316,11 @@ private fun LanguageOptions(
     val options = listOf(
         AppSettings.LANGUAGE_SPANISH to stringResource(R.string.language_spanish),
         AppSettings.LANGUAGE_ENGLISH to stringResource(R.string.language_english),
+        AppSettings.LANGUAGE_GERMAN to stringResource(R.string.language_german),
+        AppSettings.LANGUAGE_FRENCH to stringResource(R.string.language_french),
+        AppSettings.LANGUAGE_ITALIAN to stringResource(R.string.language_italian),
+        AppSettings.LANGUAGE_RUSSIAN to stringResource(R.string.language_russian),
+        AppSettings.LANGUAGE_JAPANESE to stringResource(R.string.language_japanese),
     )
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         options.forEach { (code, label) ->
@@ -640,6 +661,7 @@ private fun MarkerOptionGroup(
         options = listOf(
             AppSettings.MARKER_AUTO to stringResource(R.string.marker_auto),
             AppSettings.MARKER_ARROW to stringResource(R.string.marker_arrow),
+            AppSettings.MARKER_CAR to stringResource(R.string.marker_car),
             AppSettings.MARKER_MOTORCYCLE to stringResource(R.string.marker_motorcycle),
             AppSettings.MARKER_BICYCLE to stringResource(R.string.marker_bicycle),
             AppSettings.MARKER_SCOOTER to stringResource(R.string.marker_scooter),
@@ -665,6 +687,8 @@ fun SettingsPanel(
     onBuildings3DChange: (Boolean) -> Unit,
     reliefEnabled: Boolean,
     onReliefChange: (Boolean) -> Unit,
+    topoMap: Boolean,
+    onTopoMapChange: (Boolean) -> Unit,
     mapTheme: String,
     onMapThemeChange: (String) -> Unit,
     mapOrientation: String,
@@ -695,6 +719,8 @@ fun SettingsPanel(
     onShowSpeedLimitsOnMapChange: (Boolean) -> Unit,
     showTrafficSignals: Boolean,
     onShowTrafficSignalsChange: (Boolean) -> Unit,
+    showRoadEvents: Boolean,
+    onShowRoadEventsChange: (Boolean) -> Unit,
     showTachometer: Boolean,
     onShowTachometerChange: (Boolean) -> Unit,
     overspeedAlert: Boolean,
@@ -705,6 +731,8 @@ fun SettingsPanel(
     onOverspeedVoiceChange: (Boolean) -> Unit,
     radarWarnings: Boolean,
     onRadarWarningsChange: (Boolean) -> Unit,
+    routeBarEnabled: Boolean,
+    onRouteBarEnabledChange: (Boolean) -> Unit,
     laneWarnings: Boolean,
     onLaneWarningsChange: (Boolean) -> Unit,
     autoReroute: Boolean,
@@ -725,6 +753,7 @@ fun SettingsPanel(
     onVehicleProfileChange: (String) -> Unit,
     routeType: String,
     onRouteTypeChange: (String) -> Unit,
+    offline: Boolean = false,
     unitsMode: String,
     onUnitsModeChange: (String) -> Unit,
     timeFormat24h: Boolean,
@@ -764,15 +793,10 @@ fun SettingsPanel(
                 body = stringResource(R.string.settings_profile_body),
             )
             OptionButtons(
-                options = listOf(
-                    AppSettings.PROFILE_CAR to stringResource(R.string.profile_car),
-                    AppSettings.PROFILE_MOTORCYCLE to stringResource(R.string.profile_motorcycle),
-                    AppSettings.PROFILE_BICYCLE to stringResource(R.string.profile_bicycle),
-                    AppSettings.PROFILE_PEDESTRIAN to stringResource(R.string.profile_pedestrian),
-                ),
+                options = vehicleProfileOptions(),
                 selectedValue = AppSettings.normalizeProfile(vehicleProfile),
                 onSelect = onVehicleProfileChange,
-                columns = if (wide) 4 else 2,
+                columns = if (wide) 6 else 3,
             )
 
             SettingsSectionTitle(stringResource(R.string.settings_section_navigation), accent = RetroTeal)
@@ -789,6 +813,12 @@ fun SettingsPanel(
                         body = stringResource(R.string.settings_radar_body),
                         checked = radarWarnings,
                         onCheckedChange = onRadarWarningsChange,
+                    ),
+                    SwitchOption(
+                        title = stringResource(R.string.settings_route_bar_title),
+                        body = stringResource(R.string.settings_route_bar_body),
+                        checked = routeBarEnabled,
+                        onCheckedChange = onRouteBarEnabledChange,
                     ),
                     SwitchOption(
                         title = stringResource(R.string.settings_lane_title),
@@ -855,6 +885,15 @@ fun SettingsPanel(
                 selectedValue = AppSettings.normalizeRouteType(routeType),
                 onSelect = onRouteTypeChange,
             )
+            if (offline) {
+                Text(
+                    text = stringResource(R.string.settings_route_type_offline),
+                    color = RetroMuted,
+                    fontSize = 11.5.sp,
+                    lineHeight = 15.sp,
+                    modifier = Modifier.padding(bottom = 6.dp),
+                )
+            }
             SettingSwitchGrid(
                 items = listOf(
                     SwitchOption(
@@ -919,6 +958,12 @@ fun SettingsPanel(
                     body = stringResource(R.string.settings_relief_body),
                     checked = reliefEnabled,
                     onCheckedChange = onReliefChange,
+                ),
+                SwitchOption(
+                    title = stringResource(R.string.settings_topo_title),
+                    body = stringResource(R.string.settings_topo_body),
+                    checked = topoMap,
+                    onCheckedChange = onTopoMapChange,
                 ),
             )
             SettingSwitchGrid(
@@ -1015,6 +1060,12 @@ fun SettingsPanel(
                     checked = showTrafficSignals,
                     onCheckedChange = onShowTrafficSignalsChange,
                 ),
+                SwitchOption(
+                    title = stringResource(R.string.settings_map_events_title),
+                    body = stringResource(R.string.settings_map_events_body),
+                    checked = showRoadEvents,
+                    onCheckedChange = onShowRoadEventsChange,
+                ),
             )
             SettingSwitchGrid(
                 items = mapSwitchesBottom,
@@ -1071,6 +1122,10 @@ fun SettingsPanel(
                 Spacer(Modifier.height(12.dp))
                 AttributionSection()
             }
+
+            Spacer(Modifier.height(12.dp))
+            SettingsSectionTitle(stringResource(R.string.settings_section_about), accent = RetroSky)
+            AboutSection()
         }
         }
     }
@@ -1211,6 +1266,27 @@ private fun AttributionLinks() {
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
+                text = stringResource(R.string.attribution_road_events),
+                color = linkColor,
+                fontSize = linkStyleSize,
+            )
+            Spacer(Modifier.width(3.dp))
+            AttributionLink(
+                label = stringResource(R.string.attribution_osm),
+                onClick = { openLink("https://www.openstreetmap.org/copyright") },
+                color = linkColor,
+                fontSize = linkStyleSize,
+            )
+            Text(text = " · ", color = linkColor, fontSize = linkStyleSize)
+            AttributionLink(
+                label = "Overpass API",
+                onClick = { openLink("https://overpass-api.de/") },
+                color = linkColor,
+                fontSize = linkStyleSize,
+            )
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
                 text = stringResource(R.string.attribution_relief),
                 color = linkColor,
                 fontSize = linkStyleSize,
@@ -1219,6 +1295,20 @@ private fun AttributionLinks() {
             AttributionLink(
                 label = stringResource(R.string.attribution_mapterhorn),
                 onClick = { openLink("https://mapterhorn.com/attribution") },
+                color = linkColor,
+                fontSize = linkStyleSize,
+            )
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = stringResource(R.string.attribution_topographic),
+                color = linkColor,
+                fontSize = linkStyleSize,
+            )
+            Spacer(Modifier.width(3.dp))
+            AttributionLink(
+                label = "OpenTopoMap",
+                onClick = { openLink("https://opentopomap.org/") },
                 color = linkColor,
                 fontSize = linkStyleSize,
             )
@@ -1261,4 +1351,191 @@ private fun AttributionLink(
         fontWeight = FontWeight.Medium,
         modifier = Modifier.clickable(onClick = onClick),
     )
+}
+
+private sealed interface UpdateUiState {
+    data object Idle : UpdateUiState
+    data object Checking : UpdateUiState
+    data class UpToDate(val version: String?) : UpdateUiState
+    data class Available(val version: String, val url: String) : UpdateUiState
+    data object NoReleases : UpdateUiState
+    data object Error : UpdateUiState
+}
+
+private fun appVersionName(context: Context): String = runCatching {
+    val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        context.packageManager.getPackageInfo(
+            context.packageName,
+            PackageManager.PackageInfoFlags.of(0),
+        )
+    } else {
+        @Suppress("DEPRECATION")
+        context.packageManager.getPackageInfo(context.packageName, 0)
+    }
+    info.versionName.orEmpty()
+}.getOrDefault("")
+
+@Composable
+private fun AboutSection() {
+    val context = LocalContext.current
+    val resources = LocalResources.current
+    val uriHandler = LocalUriHandler.current
+    val scope = rememberCoroutineScope()
+    val appVersion = remember(context) { appVersionName(context) }
+    var status by remember { mutableStateOf<UpdateUiState>(UpdateUiState.Idle) }
+    val openLink: (String) -> Unit = { url ->
+        try {
+            uriHandler.openUri(url)
+        } catch (error: RuntimeException) {
+            Log.w(PANELS_TAG, "Could not open link: $url", error)
+        }
+    }
+    Surface(
+        shape = PanelShape,
+        color = RetroSoft,
+        shadowElevation = 4.dp,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+            Text(
+                text = stringResource(R.string.app_name),
+                color = RetroInk,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = stringResource(R.string.about_version, appVersion),
+                color = RetroMuted,
+                fontSize = 11.5.sp,
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = stringResource(R.string.about_creator),
+                color = RetroInk,
+                fontSize = 12.5.sp,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = stringResource(R.string.about_created),
+                color = RetroInk,
+                fontSize = 12.5.sp,
+            )
+            Spacer(Modifier.height(8.dp))
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                AboutActionButton(
+                    text = stringResource(R.string.about_check_update),
+                    color = RetroTeal,
+                    enabled = status != UpdateUiState.Checking,
+                    onClick = {
+                        status = UpdateUiState.Checking
+                        scope.launch {
+                            val result = withContext(Dispatchers.IO) {
+                                UpdateChecker.check(appVersion)
+                            }
+                            status = when (result) {
+                                is UpdateCheckResult.UpToDate ->
+                                    UpdateUiState.UpToDate(result.latestVersion)
+                                is UpdateCheckResult.Available ->
+                                    UpdateUiState.Available(result.latestVersion, result.url)
+                                UpdateCheckResult.NoReleases -> UpdateUiState.NoReleases
+                                UpdateCheckResult.Error -> UpdateUiState.Error
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                AboutActionButton(
+                    text = stringResource(R.string.about_share),
+                    color = RetroSky,
+                    onClick = {
+                        val share = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(
+                                Intent.EXTRA_TEXT,
+                                resources.getString(R.string.about_share_text),
+                            )
+                        }
+                        try {
+                            context.startActivity(
+                                Intent.createChooser(
+                                    share,
+                                    resources.getString(R.string.about_share_chooser),
+                                ),
+                            )
+                        } catch (error: RuntimeException) {
+                            Log.w(PANELS_TAG, "Could not share", error)
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            val statusText = updateStatusText(status, appVersion)
+            if (statusText != null) {
+                Spacer(Modifier.height(6.dp))
+                val available = status as? UpdateUiState.Available
+                Text(
+                    text = statusText,
+                    color = if (available != null) RetroTeal else RetroMuted,
+                    fontSize = 11.5.sp,
+                    lineHeight = 15.sp,
+                    fontWeight = if (available != null) FontWeight.SemiBold else FontWeight.Normal,
+                    modifier = if (available != null) {
+                        Modifier.clickable { openLink(available.url) }
+                    } else {
+                        Modifier
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun updateStatusText(status: UpdateUiState, appVersion: String): String? = when (status) {
+    UpdateUiState.Idle -> null
+    UpdateUiState.Checking -> stringResource(R.string.about_checking)
+    is UpdateUiState.UpToDate ->
+        stringResource(R.string.about_up_to_date, status.version ?: appVersion)
+    is UpdateUiState.Available ->
+        stringResource(R.string.about_update_available, status.version)
+    UpdateUiState.NoReleases -> stringResource(R.string.about_no_releases)
+    UpdateUiState.Error -> stringResource(R.string.about_check_error)
+}
+
+@Composable
+private fun AboutActionButton(
+    text: String,
+    color: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        shape = PanelShape,
+        color = if (enabled) color else RetroBorder,
+        contentColor = RetroOnAccent,
+        shadowElevation = 4.dp,
+        modifier = modifier
+            .height(40.dp)
+            .pressSink(),
+    ) {
+        Box(
+            modifier = Modifier.padding(horizontal = 10.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = text,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
 }

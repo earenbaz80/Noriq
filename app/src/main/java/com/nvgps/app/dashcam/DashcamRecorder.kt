@@ -53,7 +53,9 @@ class DashcamRecorder(context: Context) {
             onState(true)
             return
         }
-        if (!hasPermission(appContext)) {
+        if (ContextCompat.checkSelfPermission(appContext, Manifest.permission.CAMERA) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
             onState(false)
             return
         }

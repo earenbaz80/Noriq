@@ -154,6 +154,16 @@ class CountryRulesTest {
     }
 
     @Test
+    fun radarAlertModeDependsOnCountryPolicy() {
+        assertEquals(RadarAlertMode.ZONE, CountryRules.forCode("fr").radarAlertMode)
+        assertEquals(RadarAlertMode.OFF, CountryRules.forCode("de").radarAlertMode)
+        assertEquals(RadarAlertMode.OFF, CountryRules.forCode("ch").radarAlertMode)
+        assertEquals(RadarAlertMode.OFF, CountryRules.forCode("ie").radarAlertMode)
+        assertEquals(RadarAlertMode.FULL, CountryRules.forCode("es").radarAlertMode)
+        assertEquals(RadarAlertMode.FULL, CountryRules.WORLD.radarAlertMode)
+    }
+
+    @Test
     fun everyCountryHasCompleteExtras() {
         CountryRules.supportedCodes().forEach { code ->
             val rules = CountryRules.forCode(code)

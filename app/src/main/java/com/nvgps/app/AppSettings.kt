@@ -47,6 +47,12 @@ class AppSettings(context: Context) {
             prefs.edit().putBoolean(KEY_RELIEF, value).apply()
         }
 
+    var topoMap: Boolean
+        get() = prefs.getBoolean(KEY_TOPO_MAP, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_TOPO_MAP, value).apply()
+        }
+
     var radarWarnings: Boolean
         get() = prefs.getBoolean(KEY_RADAR, true)
         set(value) {
@@ -155,16 +161,48 @@ class AppSettings(context: Context) {
             prefs.edit().putBoolean(KEY_SHOW_SIGNALS, value).apply()
         }
 
+    var showRoadEvents: Boolean
+        get() = prefs.getBoolean(KEY_SHOW_ROAD_EVENTS, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_SHOW_ROAD_EVENTS, value).apply()
+        }
+
     var showTachometer: Boolean
         get() = prefs.getBoolean(KEY_SHOW_TACHOMETER, true)
         set(value) {
             prefs.edit().putBoolean(KEY_SHOW_TACHOMETER, value).apply()
         }
 
+    var routeBarEnabled: Boolean
+        get() = prefs.getBoolean(KEY_ROUTE_BAR, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_ROUTE_BAR, value).apply()
+        }
+
     var locationMarker: String
         get() = normalizeMarker(prefs.getString(KEY_LOCATION_MARKER, MARKER_AUTO))
         set(value) {
             prefs.edit().putString(KEY_LOCATION_MARKER, normalizeMarker(value)).apply()
+        }
+
+    /** Si ya se pidió el permiso de ubicación al usuario. */
+    var locationPermissionRequested: Boolean
+        get() = prefs.getBoolean(KEY_LOCATION_PERMISSION_REQUESTED, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_LOCATION_PERMISSION_REQUESTED, value).apply()
+        }
+
+    /** Última ubicación conocida: se usa como centro inicial del mapa. */
+    var lastLocationLatitude: Double
+        get() = prefs.getString(KEY_LAST_LAT, null)?.toDoubleOrNull() ?: Double.NaN
+        set(value) {
+            prefs.edit().putString(KEY_LAST_LAT, value.toString()).apply()
+        }
+
+    var lastLocationLongitude: Double
+        get() = prefs.getString(KEY_LAST_LON, null)?.toDoubleOrNull() ?: Double.NaN
+        set(value) {
+            prefs.edit().putString(KEY_LAST_LON, value.toString()).apply()
         }
 
     var overspeedAlert: Boolean
@@ -273,6 +311,20 @@ class AppSettings(context: Context) {
     companion object {
         const val LANGUAGE_SPANISH = "es"
         const val LANGUAGE_ENGLISH = "en"
+        const val LANGUAGE_GERMAN = "de"
+        const val LANGUAGE_FRENCH = "fr"
+        const val LANGUAGE_ITALIAN = "it"
+        const val LANGUAGE_RUSSIAN = "ru"
+        const val LANGUAGE_JAPANESE = "ja"
+        private val SUPPORTED_LANGUAGES = setOf(
+            LANGUAGE_SPANISH,
+            LANGUAGE_ENGLISH,
+            LANGUAGE_GERMAN,
+            LANGUAGE_FRENCH,
+            LANGUAGE_ITALIAN,
+            LANGUAGE_RUSSIAN,
+            LANGUAGE_JAPANESE,
+        )
         const val UNITS_AUTO = "auto"
         const val UNITS_METRIC = "metric"
         const val UNITS_IMPERIAL = "imperial"
@@ -281,6 +333,7 @@ class AppSettings(context: Context) {
         const val THEME_NIGHT = "night"
         const val MARKER_AUTO = "auto"
         const val MARKER_ARROW = "arrow"
+        const val MARKER_CAR = "car"
         const val MARKER_MOTORCYCLE = "motorcycle"
         const val MARKER_BICYCLE = "bicycle"
         const val MARKER_SCOOTER = "scooter"
@@ -296,6 +349,8 @@ class AppSettings(context: Context) {
         const val PROFILE_MOTORCYCLE = "motorcycle"
         const val PROFILE_BICYCLE = "bicycle"
         const val PROFILE_PEDESTRIAN = "pedestrian"
+        const val PROFILE_HIKING = "hiking"
+        const val PROFILE_TRANSIT = "transit"
         private val POI_CATEGORIES = setOf(
             "food",
             "fuel",
@@ -313,6 +368,7 @@ class AppSettings(context: Context) {
         const val OVERSPEED_MARGIN_15 = "15"
         private val MARKER_STYLES = setOf(
             MARKER_ARROW,
+            MARKER_CAR,
             MARKER_MOTORCYCLE,
             MARKER_BICYCLE,
             MARKER_SCOOTER,
@@ -330,6 +386,7 @@ class AppSettings(context: Context) {
         private const val KEY_KEEP_SCREEN_ON = "keep_screen_on"
         private const val KEY_BUILDINGS = "buildings_3d"
         private const val KEY_RELIEF = "relief_3d"
+        private const val KEY_TOPO_MAP = "topo_map"
         private const val KEY_RADAR = "radar_warnings"
         private const val KEY_LANE = "lane_warnings"
         private const val KEY_AUTO_REROUTE = "auto_reroute"
@@ -344,8 +401,13 @@ class AppSettings(context: Context) {
         private const val KEY_SHOW_RADARS = "show_radars_map"
         private const val KEY_SHOW_LIMITS = "show_limits_map"
         private const val KEY_SHOW_SIGNALS = "show_signals_map"
+        private const val KEY_SHOW_ROAD_EVENTS = "show_road_events_map"
         private const val KEY_SHOW_TACHOMETER = "show_tachometer"
+        private const val KEY_ROUTE_BAR = "route_bar_enabled"
         private const val KEY_LOCATION_MARKER = "location_marker"
+        private const val KEY_LAST_LAT = "last_location_lat"
+        private const val KEY_LAST_LON = "last_location_lon"
+        private const val KEY_LOCATION_PERMISSION_REQUESTED = "location_permission_requested"
         private const val KEY_OVERSPEED = "overspeed_alert"
         private const val KEY_OVERSPEED_MARGIN = "overspeed_margin"
         private const val KEY_OVERSPEED_VOICE = "overspeed_voice"
@@ -362,8 +424,13 @@ class AppSettings(context: Context) {
         private const val KEY_VEHICLE_PROFILE = "vehicle_profile"
         private const val KEY_POI_CATEGORIES = "poi_categories"
 
-        fun normalizeLanguage(tag: String?): String =
-            if (tag == LANGUAGE_ENGLISH) LANGUAGE_ENGLISH else LANGUAGE_SPANISH
+        fun normalizeLanguage(tag: String?): String {
+            val code = tag?.trim()
+                ?.substringBefore('-')
+                ?.substringBefore('_')
+                ?.lowercase()
+            return if (code != null && code in SUPPORTED_LANGUAGES) code else LANGUAGE_SPANISH
+        }
 
         fun normalizeUnits(mode: String?): String = when (mode) {
             UNITS_METRIC -> UNITS_METRIC
@@ -380,15 +447,53 @@ class AppSettings(context: Context) {
         fun normalizeMarker(mode: String?): String =
             if (mode != null && mode in MARKER_STYLES) mode else MARKER_AUTO
 
+        private val PROFILE_FOLLOWING_MARKERS = setOf(
+            MARKER_AUTO,
+            MARKER_CAR,
+            MARKER_MOTORCYCLE,
+            MARKER_BICYCLE,
+            MARKER_TRANSIT,
+            MARKER_HIKING,
+            MARKER_PERSON,
+        )
+
+        /** El marcador cambia con el modo si es automático o un icono de perfil. */
+        fun markerFollowsProfile(mode: String?): Boolean =
+            normalizeMarker(mode) in PROFILE_FOLLOWING_MARKERS
+
+        /**
+         * Al arrancar: si el marcador guardado es un icono de perfil y no corresponde
+         * al modo activo, pasa a automático. Los marcadores fijos no cambian.
+         */
+        fun syncMarkerWithProfile(mode: String?, profileKey: String?): String {
+            val marker = normalizeMarker(mode)
+            if (marker == MARKER_AUTO || marker !in PROFILE_FOLLOWING_MARKERS) return marker
+            return if (marker == resolveMarkerStyle(MARKER_AUTO, profileKey)) marker else MARKER_AUTO
+        }
+
+        /**
+         * Icono visible en el mapa: el modo automático muestra la flecha de posición
+         * mientras se explora y cambia al icono del perfil activo al navegar.
+         */
+        fun resolveMapMarkerStyle(mode: String?, profileKey: String?, navigating: Boolean): String {
+            val marker = normalizeMarker(mode)
+            if (marker == MARKER_AUTO) {
+                return if (navigating) resolveMarkerStyle(MARKER_AUTO, profileKey) else MARKER_ARROW
+            }
+            return marker
+        }
+
         /** Icono del marcador: el automático sigue el perfil de navegación activo. */
         fun resolveMarkerStyle(mode: String?, profileKey: String?): String {
             val marker = normalizeMarker(mode)
             if (marker != MARKER_AUTO) return marker
             return when (VehicleProfile.fromKey(profileKey)) {
-                VehicleProfile.CAR -> MARKER_ARROW
+                VehicleProfile.CAR -> MARKER_CAR
                 VehicleProfile.MOTORCYCLE -> MARKER_MOTORCYCLE
                 VehicleProfile.BICYCLE -> MARKER_BICYCLE
                 VehicleProfile.PEDESTRIAN -> MARKER_PERSON
+                VehicleProfile.HIKING -> MARKER_HIKING
+                VehicleProfile.TRANSIT -> MARKER_TRANSIT
             }
         }
 
