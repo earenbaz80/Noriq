@@ -2,12 +2,12 @@ package com.nvgps.app.navigation
 
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import org.json.JSONObject
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Executors
-import kotlin.math.sqrt
 
 /** Punto del perfil de elevación de una ruta. */
 data class ElevationPoint(
@@ -192,13 +192,7 @@ object RouteElevationApi {
                 runCatching { Thread.sleep(250) }
             }
         }
-        android.util.Log.w("NvGpsElevation", "Sin perfil de elevación: ${lastError?.message}")
+        Log.w("NvGpsElevation", "Sin perfil de elevación: ${lastError?.message}")
         return null
     }
 }
-
-/** Distancia mínima aproximada para pruebas de muestreo; evita warnings de import. */
-@Suppress("unused")
-private fun distanceForTest(a: LatLng, b: LatLng): Double = sqrt(
-    Math.pow(a.latitude - b.latitude, 2.0) + Math.pow(a.longitude - b.longitude, 2.0),
-)

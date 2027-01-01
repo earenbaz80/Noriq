@@ -18,8 +18,6 @@ class LiveAlternativesTest {
         best!!
         assertTrueSame(alternative, best.route)
         assertEquals(360.0, best.timeSavedSeconds, 0.001)
-        assertEquals(1000.0, best.distanceDeltaMeters, 0.001)
-        assertEquals(RouteVariantKind.ECONOMICAL, best.variantKind)
     }
 
     @Test
@@ -42,18 +40,6 @@ class LiveAlternativesTest {
         assertNull(bestLiveAlternative(primary, listOf(longDetour)))
     }
 
-    @Test
-    fun marksFerryAlternativeFromPrimary() {
-        val primary = route(minutes = 40.0, distanceKm = 30.0, hasFerry = true)
-        val alternative = route(minutes = 30.0, distanceKm = 31.0, offset = 0.2)
-
-        val best = bestLiveAlternative(primary, listOf(alternative))
-
-        assertNotNull(best)
-        assertEquals(RouteVariantKind.ALTERNATIVE, best!!.variantKind)
-        assertEquals(600.0, best.timeSavedSeconds, 0.001)
-    }
-
     private fun assertTrueSame(expected: RouteResult, actual: RouteResult) {
         assertEquals(expected.geometry, actual.geometry)
     }
@@ -62,7 +48,6 @@ class LiveAlternativesTest {
         minutes: Double,
         distanceKm: Double,
         hasToll: Boolean = false,
-        hasFerry: Boolean = false,
         offset: Double = 0.0,
     ): RouteResult = RouteResult(
         geometry = listOf(LatLng(19.0 + offset, -99.0), LatLng(19.1 + offset, -99.1)),
@@ -70,6 +55,5 @@ class LiveAlternativesTest {
         distanceMeters = distanceKm * 1000.0,
         durationSeconds = minutes * 60.0,
         hasToll = hasToll,
-        hasFerry = hasFerry,
     )
 }

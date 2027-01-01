@@ -754,10 +754,7 @@ fun RouteSummaryCard(
                 }
                 Spacer(Modifier.height(10.dp))
             } else if (!transitActive && onSelectVariant != null &&
-                (variants.size > 1 || variants.singleOrNull()?.kind in setOf(
-                    RouteVariantKind.ECONOMICAL,
-                    RouteVariantKind.SCENIC,
-                ))
+                (variants.size > 1 || variants.singleOrNull()?.kind in MODE_VARIANT_KINDS)
             ) {
                 Spacer(Modifier.height(10.dp))
                 Row(
@@ -2866,6 +2863,13 @@ fun TachometerOverlay(
     }
 }
 
+private val RECTANGULAR_SIGN_COUNTRIES = setOf("us", "ca", "au", "mx")
+
+private val MODE_VARIANT_KINDS = setOf(
+    RouteVariantKind.ECONOMICAL,
+    RouteVariantKind.SCENIC,
+)
+
 /** Estilo de las señales de límite según el país de la ruta. */
 data class SpeedSignStyle(
     val countryCode: String? = null,
@@ -2885,7 +2889,7 @@ fun SpeedLimitSign(
     val signStyle = LocalSpeedSignStyle.current
     val country = signStyle.countryCode?.trim()?.lowercase().orEmpty()
     val rectangular = if (signStyle.byCountry && country.isNotEmpty()) {
-        country in setOf("us", "ca", "au", "mx")
+        country in RECTANGULAR_SIGN_COUNTRIES
     } else {
         !metric
     }
@@ -2936,29 +2940,6 @@ fun SpeedLimitSign(
                 fontSize = fontSize,
                 lineHeight = fontSize,
                 maxLines = 1,
-            )
-        }
-    }
-}
-
-@Composable
-fun JunctionViewOverlay(
-    laneGuide: LaneGuide?,
-    maneuverType: Int,
-    streetName: String?,
-    modifier: Modifier = Modifier,
-) {
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = RetroCream,
-        shadowElevation = 8.dp,
-        modifier = modifier.widthIn(max = 320.dp),
-    ) {
-        Box(modifier = Modifier.padding(6.dp)) {
-            JunctionViewCard(
-                laneGuide = laneGuide,
-                maneuverType = maneuverType,
-                streetName = streetName,
             )
         }
     }

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
@@ -196,7 +197,8 @@ fun JunctionViewCard(
         shape = RoundedCornerShape(14.dp),
         color = RetroCream,
         border = BorderStroke(1.dp, RetroBorder),
-        modifier = modifier,
+        shadowElevation = 8.dp,
+        modifier = modifier.widthIn(max = 320.dp),
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),

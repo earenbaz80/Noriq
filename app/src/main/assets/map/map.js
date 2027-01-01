@@ -218,7 +218,6 @@
     var roadEventsData = [];
     var autozoomEnabled = true;
     var navContext = { speedKmh: 0, distanceToManeuverMeters: null, hasContext: false };
-    var showTrafficSignsEnabled = true;
     var trafficSignsData = [];
     var trafficSignMarkers = [];
     var routeExtras = { cameras: [], speedLimits: [], signals: [] };
@@ -4368,12 +4367,9 @@
     function renderTrafficSigns() {
         if (!map || !isReady) return;
         clearDomMarkers(trafficSignMarkers);
-        if (!showTrafficSignsEnabled || !Array.isArray(trafficSignsData)) return;
-        var limit = Math.min(trafficSignsData.length, 200);
-        for (var i = 0; i < limit; i++) {
+        for (var i = 0; i < trafficSignsData.length; i++) {
             var item = trafficSignsData[i];
-            if (!item || !isValidCoordinate(item.lat) || !isValidCoordinate(item.lon)) continue;
-            var kind = item.kind === 'give_way' ? 'give_way' : 'stop';
+            var kind = item.kind;
             var element = document.createElement('div');
             element.className = 'nv-traffic-sign-marker nv-traffic-sign-marker--' + kind;
             element.innerHTML = TRAFFIC_SIGN_ICONS[kind];
@@ -4405,11 +4401,6 @@
                 })
                 .slice(0, 200)
             : [];
-        renderTrafficSigns();
-    }
-
-    function setTrafficSignsVisible(enabled) {
-        showTrafficSignsEnabled = !!enabled;
         renderTrafficSigns();
     }
 
@@ -4633,7 +4624,6 @@
         setRoadEvents: setRoadEvents,
         setRoadEventsVisible: setRoadEventsVisible,
         setTrafficSigns: setTrafficSigns,
-        setTrafficSignsVisible: setTrafficSignsVisible,
         setAutozoom: setAutozoom,
         setNavigationContext: setNavigationContext,
         autozoomZoom: autozoomZoom,

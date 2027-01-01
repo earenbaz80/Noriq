@@ -2,7 +2,9 @@ package com.nvgps.app.navigation
 
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import org.json.JSONObject
+import java.util.Locale
 import java.util.concurrent.Executors
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -26,34 +28,82 @@ private const val PLACES_QUERY_BUDGET_MS = 5_000L
 private const val PLACES_QUERY_READ_TIMEOUT_MS = 4_500
 private const val PLACES_MAX_PARSED = 150
 
-/** Filtros Overpass por categoría, en el orden en que se clasifican los lugares. */
-private val PLACE_CATEGORY_FILTERS: List<Pair<String, List<String>>> = listOf(
-    "food" to listOf(
-        "nwr[\"amenity\"~\"^(restaurant|cafe|fast_food|bar|pub|food_court|ice_cream)$\"]",
+/** Regla de etiquetas OSM: sirve para la consulta Overpass y para clasificar el resultado. */
+private class PlaceTagRule(
+    val key: String,
+    val values: List<String> = emptyList(),
+    val wildcard: Boolean = false,
+) {
+    fun overpassClause(bbox: String): String = when {
+        wildcard -> "nwr[\"$key\"]($bbox)"
+        values.size == 1 -> "nwr[\"$key\"=\"${values.first()}\"]($bbox)"
+        else -> {
+            val options = values.joinToString("|")
+            "nwr[\"$key\"~\"^($options)$\"]($bbox)"
+        }
+    }
+
+    fun matches(tags: JSONObject): Boolean =
+        if (wildcard) tags.optString(key).isNotBlank() else tags.optString(key) in values
+}
+
+private class PlaceCategorySpec(
+    val key: String,
+    val rules: List<PlaceTagRule>,
+)
+
+/** Categorías en el orden en que se consultan y clasifican los lugares. */
+private val PLACE_CATEGORIES: List<PlaceCategorySpec> = listOf(
+    PlaceCategorySpec(
+        "food",
+        listOf(
+            PlaceTagRule(
+                "amenity",
+                listOf("restaurant", "cafe", "fast_food", "bar", "pub", "food_court", "ice_cream"),
+            ),
+        ),
     ),
-    "fuel" to listOf(
-        "nwr[\"amenity\"=\"fuel\"]",
+    PlaceCategorySpec("fuel", listOf(PlaceTagRule("amenity", listOf("fuel")))),
+    PlaceCategorySpec("parking", listOf(PlaceTagRule("amenity", listOf("parking")))),
+    PlaceCategorySpec(
+        "lodging",
+        listOf(
+            PlaceTagRule(
+                "tourism",
+                listOf("hotel", "hostel", "guest_house", "motel", "apartment", "camp_site"),
+            ),
+        ),
     ),
-    "parking" to listOf(
-        "nwr[\"amenity\"=\"parking\"]",
+    PlaceCategorySpec(
+        "health",
+        listOf(
+            PlaceTagRule(
+                "amenity",
+                listOf("pharmacy", "hospital", "clinic", "doctors", "dentist"),
+            ),
+        ),
     ),
-    "lodging" to listOf(
-        "nwr[\"tourism\"~\"^(hotel|hostel|guest_house|motel|apartment|camp_site)$\"]",
+    PlaceCategorySpec("shopping", listOf(PlaceTagRule("shop", wildcard = true))),
+    PlaceCategorySpec(
+        "transit",
+        listOf(
+            PlaceTagRule("highway", listOf("bus_stop")),
+            PlaceTagRule("railway", listOf("station", "tram_stop", "halt")),
+            PlaceTagRule("amenity", listOf("bus_station")),
+        ),
     ),
-    "health" to listOf(
-        "nwr[\"amenity\"~\"^(pharmacy|hospital|clinic|doctors|dentist)$\"]",
-    ),
-    "shopping" to listOf(
-        "nwr[\"shop\"]",
-    ),
-    "transit" to listOf(
-        "nwr[\"highway\"=\"bus_stop\"]",
-        "nwr[\"railway\"~\"^(station|tram_stop|halt)$\"]",
-        "nwr[\"amenity\"=\"bus_station\"]",
-    ),
-    "leisure" to listOf(
-        "nwr[\"tourism\"~\"^(attraction|museum|viewpoint|zoo|theme_park)$\"]",
-        "nwr[\"leisure\"~\"^(park|garden|sports_centre|fitness_centre|playground|stadium)$\"]",
+    PlaceCategorySpec(
+        "leisure",
+        listOf(
+            PlaceTagRule(
+                "tourism",
+                listOf("attraction", "museum", "viewpoint", "zoo", "theme_park"),
+            ),
+            PlaceTagRule(
+                "leisure",
+                listOf("park", "garden", "sports_centre", "fitness_centre", "playground", "stadium"),
+            ),
+        ),
     ),
 )
 
@@ -68,49 +118,22 @@ fun placesOverpassQuery(route: RouteResult, categories: Set<String>): String? {
     val north = geometry.maxOf { it.latitude } + PLACES_BBOX_MARGIN_DEGREES
     val west = geometry.minOf { it.longitude } - PLACES_BBOX_MARGIN_DEGREES
     val east = geometry.maxOf { it.longitude } + PLACES_BBOX_MARGIN_DEGREES
-    val bbox = String.format(java.util.Locale.US, "%.4f,%.4f,%.4f,%.4f", south, west, north, east)
-    val clauses = ArrayList<String>()
-    for ((category, filters) in PLACE_CATEGORY_FILTERS) {
-        if (category !in categories) continue
-        for (filter in filters) {
-            clauses.add("  $filter($bbox);")
-        }
-    }
+    val bbox = String.format(Locale.US, "%.4f,%.4f,%.4f,%.4f", south, west, north, east)
+    val clauses = PLACE_CATEGORIES
+        .filter { it.key in categories }
+        .flatMap { category -> category.rules.map { rule -> "  ${rule.overpassClause(bbox)};" } }
     if (clauses.isEmpty()) return null
     return "[out:json][timeout:20];\n(\n" +
         clauses.joinToString("\n") + "\n" +
         ");\nout tags center $PLACES_MAX_PARSED;\n"
 }
 
-private fun classifyPlace(tags: JSONObject, categories: Set<String>): String? {
-    for ((category, filters) in PLACE_CATEGORY_FILTERS) {
-        if (category !in categories) continue
-        if (matchesCategory(tags, category)) return category
-    }
-    return null
-}
-
-private fun matchesCategory(tags: JSONObject, category: String): Boolean {
-    val amenity = tags.optString("amenity")
-    val tourism = tags.optString("tourism")
-    val shop = tags.optString("shop")
-    val highway = tags.optString("highway")
-    val railway = tags.optString("railway")
-    val leisure = tags.optString("leisure")
-    return when (category) {
-        "food" -> amenity in setOf("restaurant", "cafe", "fast_food", "bar", "pub", "food_court", "ice_cream")
-        "fuel" -> amenity == "fuel"
-        "parking" -> amenity == "parking"
-        "lodging" -> tourism in setOf("hotel", "hostel", "guest_house", "motel", "apartment", "camp_site")
-        "health" -> amenity in setOf("pharmacy", "hospital", "clinic", "doctors", "dentist")
-        "shopping" -> shop.isNotBlank()
-        "transit" -> highway == "bus_stop" || railway in setOf("station", "tram_stop", "halt") ||
-            amenity == "bus_station"
-        "leisure" -> tourism in setOf("attraction", "museum", "viewpoint", "zoo", "theme_park") ||
-            leisure in setOf("park", "garden", "sports_centre", "fitness_centre", "playground", "stadium")
-        else -> false
-    }
-}
+private fun classifyPlace(tags: JSONObject, categories: Set<String>): String? =
+    PLACE_CATEGORIES
+        .firstOrNull { category ->
+            category.key in categories && category.rules.any { rule -> rule.matches(tags) }
+        }
+        ?.key
 
 /** Lee los elementos de Overpass (nodos, vías y relaciones con `center`). */
 fun parsePlaces(body: String, categories: Set<String>): List<RoutePlace> {
@@ -157,6 +180,7 @@ fun parsePlaces(body: String, categories: Set<String>): List<RoutePlace> {
     return result
 }
 
+/** Índice del corredor de la ruta (requiere al menos dos puntos). */
 private class CorridorIndex(private val geometry: List<LatLng>) {
     private val cumulative = DoubleArray(geometry.size)
     private val cosLat = cos(Math.toRadians(geometry[geometry.size / 2].latitude))
@@ -172,11 +196,6 @@ private class CorridorIndex(private val geometry: List<LatLng>) {
     fun nearest(latitude: Double, longitude: Double): Nearest {
         val px = longitude * 111_320.0 * cosLat
         val py = latitude * 110_540.0
-        if (geometry.size == 1) {
-            val ax = geometry[0].longitude * 111_320.0 * cosLat
-            val ay = geometry[0].latitude * 110_540.0
-            return Nearest(0.0, hypot(px - ax, py - ay))
-        }
         var bestDistance = Double.MAX_VALUE
         var bestProgress = 0.0
         for (index in 0 until geometry.size - 1) {
@@ -253,7 +272,7 @@ object OsmPlacesAlongRoute {
                 val parsed = parsePlaces(body, categories)
                 matchPlacesToRoute(parsed, route)
             }.getOrElse {
-                android.util.Log.w("NvGpsPlaces", "Sin lugares en la ruta: ${it.message}")
+                Log.w("NvGpsPlaces", "Sin lugares en la ruta: ${it.message}")
                 emptyList()
             }
             mainHandler.post { onResult(places) }

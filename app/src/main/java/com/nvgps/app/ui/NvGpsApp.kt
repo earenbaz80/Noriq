@@ -984,6 +984,17 @@ fun NvGpsApp(
             }
         }
 
+        val selectedModeKind = if (activeVariantKind != null) {
+            activeVariantKind.takeIf {
+                it == RouteVariantKind.ECONOMICAL || it == RouteVariantKind.SCENIC
+            }
+        } else {
+            when (routeType) {
+                AppSettings.ROUTE_ECONOMICAL -> RouteVariantKind.ECONOMICAL
+                AppSettings.ROUTE_SCENIC -> RouteVariantKind.SCENIC
+                else -> null
+            }
+        }
         val routeOptions = RouteOptions(
             avoidTolls = avoidTolls || activeVariantKind == RouteVariantKind.ECONOMICAL,
             avoidHighways = avoidHighways,
@@ -999,10 +1010,8 @@ fun NvGpsApp(
                 -> false
                 null -> routeType == AppSettings.ROUTE_SHORTEST
             },
-            economical = activeVariantKind == RouteVariantKind.ECONOMICAL ||
-                (activeVariantKind == null && routeType == AppSettings.ROUTE_ECONOMICAL),
-            scenic = activeVariantKind == RouteVariantKind.SCENIC ||
-                (activeVariantKind == null && routeType == AppSettings.ROUTE_SCENIC),
+            economical = selectedModeKind == RouteVariantKind.ECONOMICAL,
+            scenic = selectedModeKind == RouteVariantKind.SCENIC,
             profile = profile,
             alternates = if (isReroute) 0 else 3,
         )
@@ -1080,19 +1089,10 @@ fun NvGpsApp(
                         routeLoading = false
                         routeError = null
                         destination = target
-                        val modeKind = when {
-                            activeVariantKind == RouteVariantKind.ECONOMICAL ||
-                                (activeVariantKind == null && routeType == AppSettings.ROUTE_ECONOMICAL) ->
-                                RouteVariantKind.ECONOMICAL
-                            activeVariantKind == RouteVariantKind.SCENIC ||
-                                (activeVariantKind == null && routeType == AppSettings.ROUTE_SCENIC) ->
-                                RouteVariantKind.SCENIC
-                            else -> null
-                        }
                         val variants = labelPrimaryVariant(
                             routeVariantsFor(computed, profileRoute, profile),
                             profileRoute,
-                            modeKind,
+                            selectedModeKind,
                         )
                         routeVariants = variants
                         val primaryIndex = variants.indexOfFirst { it.route === profileRoute }
@@ -2285,9 +2285,9 @@ fun NvGpsApp(
         }
     }
 
-    LaunchedEffect(isNavigating) {
-    onPipAllowedChange?.invoke(isNavigating)
-}
+        LaunchedEffect(isNavigating) {
+        onPipAllowedChange?.invoke(isNavigating)
+    }
 
 LaunchedEffect(autozoomEnabled, mapReady, webView) {
     if (mapReady && mapError == null) {
@@ -3037,7 +3037,7 @@ LaunchedEffect(userLocation, mapReady, webView, navigationSession, activeProfile
             (junctionGuidance.laneGuide != null ||
                 junctionGuidance.maneuverType !in listOf(0, 4, 5, 6))
         ) {
-            JunctionViewOverlay(
+            JunctionViewCard(
                 laneGuide = junctionGuidance.laneGuide,
                 maneuverType = junctionGuidance.maneuverType,
                 streetName = junctionGuidance.currentStreet,

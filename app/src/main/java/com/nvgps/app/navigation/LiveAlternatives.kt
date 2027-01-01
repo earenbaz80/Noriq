@@ -3,9 +3,7 @@ package com.nvgps.app.navigation
 /** Alternativa encontrada durante la navegación con un ahorro de tiempo suficiente. */
 data class LiveAlternative(
     val route: RouteResult,
-    val variantKind: RouteVariantKind,
     val timeSavedSeconds: Double,
-    val distanceDeltaMeters: Double,
 )
 
 /** Un porcentaje de distancia extra que se acepta para no proponer un rodeo excesivo. */
@@ -33,15 +31,8 @@ internal fun bestLiveAlternative(
     val best = candidates.minByOrNull { it.durationSeconds } ?: return null
     val saved = primary.durationSeconds - best.durationSeconds
     if (saved < minSavedSeconds) return null
-    val kind = when {
-        best.hasFerry != primary.hasFerry -> RouteVariantKind.ALTERNATIVE
-        !best.hasToll && primary.hasToll -> RouteVariantKind.ECONOMICAL
-        else -> RouteVariantKind.FASTEST
-    }
     return LiveAlternative(
         route = best,
-        variantKind = kind,
         timeSavedSeconds = saved,
-        distanceDeltaMeters = best.distanceMeters - primary.distanceMeters,
     )
 }

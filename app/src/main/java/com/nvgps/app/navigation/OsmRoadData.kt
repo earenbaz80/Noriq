@@ -402,7 +402,7 @@ object OsmRoadData {
                             ),
                         )
                     }
-                    when (tags["highway"]) {
+                    when (val highway = tags["highway"]) {
                         "motorway_junction" -> junctions.add(
                             OsmJunction(
                                 id = id,
@@ -419,20 +419,12 @@ object OsmRoadData {
                                 longitude = longitude,
                             ),
                         )
-                        "stop" -> trafficSigns.add(
+                        "stop", "give_way" -> trafficSigns.add(
                             TrafficSign(
                                 id = id,
                                 latitude = latitude,
                                 longitude = longitude,
-                                kind = TrafficSignKind.STOP,
-                            ),
-                        )
-                        "give_way" -> trafficSigns.add(
-                            TrafficSign(
-                                id = id,
-                                latitude = latitude,
-                                longitude = longitude,
-                                kind = TrafficSignKind.GIVE_WAY,
+                                kind = if (highway == "stop") TrafficSignKind.STOP else TrafficSignKind.GIVE_WAY,
                             ),
                         )
                     }

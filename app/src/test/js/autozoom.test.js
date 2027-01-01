@@ -283,7 +283,7 @@ describe('Autozoom', () => {
 });
 
 describe('Traffic sign markers', () => {
-    test('shows stop and give way markers and clears them when updated or hidden', () => {
+    test('shows stop and give way markers and clears them when updated', () => {
         window.NvGps.setTrafficSigns([
             { id: 1, lat: 47.07, lon: 15.44, kind: 'stop' },
             { id: 2, lat: 47.08, lon: 15.45, kind: 'give_way' },
@@ -301,12 +301,6 @@ describe('Traffic sign markers', () => {
         window.NvGps.setTrafficSigns([
             { id: 4, lat: 47.1, lon: 15.5, kind: 'stop' },
         ]);
-        expect(signMarkers().filter((marker) => !marker.removed).length).toBe(1);
-
-        window.NvGps.setTrafficSignsVisible(false);
-        expect(signMarkers().every((marker) => marker.removed)).toBe(true);
-
-        window.NvGps.setTrafficSignsVisible(true);
         expect(signMarkers().filter((marker) => !marker.removed).length).toBe(1);
 
         window.NvGps.setTrafficSigns([]);
