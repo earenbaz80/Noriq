@@ -117,6 +117,8 @@ import com.nvgps.app.navigation.CruiseSession
 import com.nvgps.app.navigation.GpxCodec
 import com.nvgps.app.navigation.GpxTrack
 import com.nvgps.app.navigation.LatLng
+import com.nvgps.app.navigation.ModeEstimate
+import com.nvgps.app.navigation.ModeEstimateRequest
 import com.nvgps.app.navigation.NavigationApi
 import com.nvgps.app.navigation.NavigationGuidance
 import com.nvgps.app.navigation.OfflineOsmProvider
@@ -129,6 +131,10 @@ import com.nvgps.app.navigation.OsmRoadResponse
 import com.nvgps.app.navigation.OsmWay
 import com.nvgps.app.navigation.SpeedCamera
 import com.nvgps.app.navigation.TrafficSignal
+import com.nvgps.app.navigation.TransitApi
+import com.nvgps.app.navigation.TransitItinerary
+import com.nvgps.app.navigation.TransitStopRef
+import com.nvgps.app.navigation.TransitStopUiState
 import com.nvgps.app.navigation.buildRouteBarEvents
 import com.nvgps.app.navigation.NavigationSession
 import com.nvgps.app.navigation.PlaceResult
@@ -144,6 +150,8 @@ import com.nvgps.app.navigation.VoicePhase
 import com.nvgps.app.navigation.bearingDegrees
 import com.nvgps.app.navigation.buildRouteVariants
 import com.nvgps.app.navigation.routePointAtDistance
+import com.nvgps.app.navigation.selectTransitItineraries
+import com.nvgps.app.navigation.toRouteResult
 import com.nvgps.app.navigation.forVehicleProfile
 import com.nvgps.app.navigation.hasSpeedLimits
 import com.nvgps.app.navigation.haversineMeters
@@ -342,6 +350,25 @@ fun NvGpsApp(
     var routeVariants by remember { mutableStateOf<List<RouteVariant>>(emptyList()) }
     var selectedRouteVariant by remember { mutableStateOf<RouteVariantKind?>(null) }
     var selectedVariantIndex by remember { mutableIntStateOf(-1) }
+    var modeEstimates by remember { mutableStateOf<Map<String, ModeEstimate>>(emptyMap()) }
+    var modeEstimatesRequestId by remember { mutableIntStateOf(0) }
+    var modeEstimateRequest by remember { mutableStateOf<ModeEstimateRequest?>(null) }
+    var transitItineraries by remember { mutableStateOf<List<TransitItinerary>>(emptyList()) }
+    var selectedTransitIndex by remember { mutableIntStateOf(-1) }
+    var transitStopState by remember { mutableStateOf<TransitStopUiState?>(null) }
+    var transitStopRequestId by remember { mutableIntStateOf(0) }
+
+    fun resetTransitPlanner() {
+        modeEstimateRequest?.cancel()
+        modeEstimateRequest = null
+        modeEstimatesRequestId += 1
+        modeEstimates = emptyMap()
+        transitItineraries = emptyList()
+        selectedTransitIndex = -1
+        transitStopRequestId += 1
+        transitStopState = null
+    }
+
     var routeLoading by remember { mutableStateOf(false) }
     var routeError by remember { mutableStateOf<String?>(null) }
     var routeRequestId by remember { mutableIntStateOf(0) }
@@ -516,6 +543,7 @@ fun NvGpsApp(
         searchOpen = false
         searchRequestId += 1
         searchState = SearchUiState.Idle
+        resetTransitPlanner()
         route = importedRoute
         routeVariants = emptyList()
         selectedRouteVariant = null
@@ -703,6 +731,124 @@ fun NvGpsApp(
         }
     }
 
+    fun startModeEstimates(fromLatitude: Double, fromLongitude: Double, target: PlaceResult) {
+        modeEstimateRequest?.cancel()
+        modeEstimatesRequestId += 1
+        val estimateRequestId = modeEstimatesRequestId
+        val request = ModeEstimateRequest(fromLatitude, fromLongitude, target) { updated ->
+            if (estimateRequestId == modeEstimatesRequestId) modeEstimates = updated
+        }
+        modeEstimateRequest = request
+        request.start()
+    }
+
+    fun openTransitStop(stopId: String?, name: String, latitude: Double, longitude: Double) {
+        if (stopId.isNullOrBlank()) return
+        transitStopRequestId += 1
+        val stopRequestId = transitStopRequestId
+        transitStopState = TransitStopUiState(stopId, name, latitude, longitude, loading = true)
+        TransitApi.stopInfo(stopId) { result ->
+            if (stopRequestId != transitStopRequestId) return@stopInfo
+            val current = transitStopState ?: return@stopInfo
+            if (current.stopId != stopId) return@stopInfo
+            result.onSuccess { info ->
+                transitStopState = current.copy(loading = false, info = info)
+            }.onFailure { error ->
+                transitStopState = current.copy(
+                    loading = false,
+                    error = error.message ?: resources.getString(R.string.transit_stop_error),
+                )
+            }
+        }
+    }
+
+    fun requestTransitRoute(
+        fromLatitude: Double,
+        fromLongitude: Double,
+        target: PlaceResult,
+        fit: Boolean,
+        isReroute: Boolean,
+        requestId: Int,
+    ) {
+        transitStopRequestId += 1
+        transitStopState = null
+        TransitApi.plan(fromLatitude, fromLongitude, target.latitude, target.longitude) { result ->
+            if (requestId != routeRequestId) return@plan
+            result.onSuccess { raw ->
+                val itineraries = selectTransitItineraries(raw)
+                if (itineraries.isEmpty()) {
+                    if (isReroute) {
+                        isRerouting = false
+                        lastRerouteAt = SystemClock.elapsedRealtime()
+                        rerouteMessage = resources.getString(R.string.route_reroute_failed)
+                    } else {
+                        routeLoading = false
+                        routeError = resources.getString(R.string.route_transit_empty)
+                        transitItineraries = emptyList()
+                        selectedTransitIndex = -1
+                    }
+                    return@onSuccess
+                }
+                val chosen = itineraries.first()
+                val chosenRoute = chosen.toRouteResult(
+                    resources.getString(R.string.transit_step_walk),
+                    resources.getString(R.string.transit_step_transit),
+                    resources.getString(R.string.transit_arrival),
+                )
+                transitItineraries = itineraries
+                selectedTransitIndex = 0
+                selectedRouteVariant = RouteVariantKind.FASTEST
+                selectedVariantIndex = -1
+                routeVariants = emptyList()
+                osmLimitsState = OsmLimitsState.AVAILABLE
+                countryRules = null
+                if (isReroute) {
+                    isRerouting = false
+                    rerouteMessage = null
+                    route = chosenRoute
+                    destination = target
+                    guidance = null
+                    navigationSession = NavigationSession(
+                        route = chosenRoute,
+                        openingMessage = "Ruta recalculada.",
+                    )
+                    navCountryAnchor = null
+                    if (mapReady && mapError == null) {
+                        webView?.evaluateJavascript(
+                            "window.NvGps && window.NvGps.showRoute(${buildRouteJson(chosenRoute, target, useMetric)}, false); " +
+                                "window.NvGps && window.NvGps.showTransitStops(${buildTransitStopsJson(chosen)});",
+                            null,
+                        )
+                    }
+                } else {
+                    routeLoading = false
+                    routeError = null
+                    destination = target
+                    route = chosenRoute
+                    if (mapReady && mapError == null) {
+                        webView?.evaluateJavascript(
+                            "window.NvGps && window.NvGps.showRoute(${buildRouteJson(chosenRoute, target, useMetric)}, $fit); " +
+                                "window.NvGps && window.NvGps.showTransitStops(${buildTransitStopsJson(chosen)});",
+                            null,
+                        )
+                    }
+                }
+            }.onFailure { error ->
+                if (isReroute) {
+                    Log.w(TAG, "No se pudo recalcular la ruta de transporte", error)
+                    isRerouting = false
+                    lastRerouteAt = SystemClock.elapsedRealtime()
+                    rerouteMessage = resources.getString(R.string.route_reroute_failed)
+                } else {
+                    routeLoading = false
+                    routeError = error.message ?: resources.getString(R.string.route_error_generic)
+                    transitItineraries = emptyList()
+                    selectedTransitIndex = -1
+                }
+            }
+        }
+    }
+
     fun requestRoute(
         fromLatitude: Double,
         fromLongitude: Double,
@@ -729,6 +875,21 @@ fun NvGpsApp(
             selectedVariantIndex = -1
             selectedRouteVariant = null
         }
+        if (profile == VehicleProfile.TRANSIT) {
+            requestTransitRoute(
+                fromLatitude = fromLatitude,
+                fromLongitude = fromLongitude,
+                target = target,
+                fit = fit,
+                isReroute = isReroute,
+                requestId = requestId,
+            )
+            return
+        }
+        transitItineraries = emptyList()
+        selectedTransitIndex = -1
+        transitStopRequestId += 1
+        transitStopState = null
         val localZones = offlineZones
 
         fun applyOsmUpdate(enriched: RouteResult) {
@@ -886,6 +1047,29 @@ fun NvGpsApp(
                     }
                 }
             }
+        }
+    }
+
+    fun selectTransitItinerary(index: Int) {
+        val itinerary = transitItineraries.getOrNull(index) ?: return
+        val target = destination ?: return
+        selectedTransitIndex = index
+        routeError = null
+        val transitRoute = itinerary.toRouteResult(
+            resources.getString(R.string.transit_step_walk),
+            resources.getString(R.string.transit_step_transit),
+            resources.getString(R.string.transit_arrival),
+        )
+        route = transitRoute
+        selectedRouteVariant = RouteVariantKind.FASTEST
+        transitStopRequestId += 1
+        transitStopState = null
+        if (mapReady && mapError == null) {
+            webView?.evaluateJavascript(
+                "window.NvGps && window.NvGps.showRoute(${buildRouteJson(transitRoute, target, useMetric)}, true); " +
+                    "window.NvGps && window.NvGps.showTransitStops(${buildTransitStopsJson(itinerary)});",
+                null,
+            )
         }
     }
 
@@ -1077,6 +1261,7 @@ fun NvGpsApp(
             routeVariants = emptyList()
             selectedRouteVariant = null
             selectedVariantIndex = -1
+            resetTransitPlanner()
             destination = null
             countryRules = null
             osmLimitsState = OsmLimitsState.AVAILABLE
@@ -1103,6 +1288,7 @@ fun NvGpsApp(
         searchOpen = false
         searchRequestId += 1
         searchState = SearchUiState.Idle
+        resetTransitPlanner()
         destination = place
         route = null
         routeVariants = emptyList()
@@ -1133,6 +1319,7 @@ fun NvGpsApp(
             fit = true,
             isReroute = false,
         )
+        startModeEstimates(location.latitude, location.longitude, place)
     }
 
     fun retryRoute() {
@@ -1153,10 +1340,14 @@ fun NvGpsApp(
             fit = route == null,
             isReroute = false,
         )
+        if (modeEstimates.isEmpty()) {
+            startModeEstimates(location.latitude, location.longitude, target)
+        }
     }
 
     fun cancelRoute() {
         routeRequestId += 1
+        resetTransitPlanner()
         routeLoading = false
         routeError = null
         route = null
@@ -1234,6 +1425,7 @@ fun NvGpsApp(
 
     fun finishNavigation() {
         routeRequestId += 1
+        resetTransitPlanner()
         navigationSimulation = false
         navigationSession = null
         navCountryAnchor = null
@@ -2333,6 +2525,10 @@ fun NvGpsApp(
     BackHandler(enabled = weatherOpen) { weatherOpen = false }
     BackHandler(enabled = searchOpen) { closeSearch() }
     BackHandler(enabled = !searchOpen && previewActive) { cancelRoute() }
+    BackHandler(enabled = transitStopState != null) {
+        transitStopRequestId += 1
+        transitStopState = null
+    }
     BackHandler(
         enabled = downloadState is OfflineDownloadUiState.Running ||
             downloadState is OfflineDownloadUiState.WaitingForWifi,
@@ -2371,6 +2567,9 @@ fun NvGpsApp(
                 onMapBearing = { bearing -> mapBearing = bearing },
                 onMapCenterChanged = { latitude, longitude ->
                     mapCenter = LatLng(latitude, longitude)
+                },
+                onTransitStopSelected = { stopId, name, latitude, longitude ->
+                    openTransitStop(stopId, name, latitude, longitude)
                 },
             )
         }
@@ -2943,6 +3142,8 @@ fun NvGpsApp(
         } else if (previewActive) {
             val currentRoute = route
             val currentError = routeError
+            val currentStop = transitStopState
+            val selectedTransit = transitItineraries.getOrNull(selectedTransitIndex)
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -2953,6 +3154,22 @@ fun NvGpsApp(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 when {
+                    currentStop != null -> TransitStopCard(
+                        state = currentStop,
+                        use24h = timeFormat24h,
+                        onClose = {
+                            transitStopRequestId += 1
+                            transitStopState = null
+                        },
+                        onRetry = {
+                            openTransitStop(
+                                currentStop.stopId,
+                                currentStop.name,
+                                currentStop.latitude,
+                                currentStop.longitude,
+                            )
+                        },
+                    )
                     routeLoading -> RouteLoadingCard(
                         destinationName = destinationName,
                         onCancel = { cancelRoute() },
@@ -2969,7 +3186,7 @@ fun NvGpsApp(
                         onStart = { startNavigation() },
                         onSimulate = { startNavigation(simulated = true) },
                         onCancel = { cancelRoute() },
-                        country = countryRules,
+                        country = if (activeProfile == VehicleProfile.TRANSIT) null else countryRules,
                         metric = useMetric,
                         use24h = timeFormat24h,
                         limitsState = if (motorizedVehicle) osmLimitsState else null,
@@ -2978,6 +3195,14 @@ fun NvGpsApp(
                         onSelectVariant = { index -> selectVariant(index) },
                         profile = vehicleProfile,
                         onProfileChange = selectVehicleProfile,
+                        modeEstimates = modeEstimates,
+                        transitItineraries = transitItineraries,
+                        selectedTransitIndex = selectedTransitIndex,
+                        onSelectTransit = { index -> selectTransitItinerary(index) },
+                        onSelectTransitStop = { stop ->
+                            openTransitStop(stop.stopId, stop.name, stop.latitude, stop.longitude)
+                        },
+                        arrivalEpochMillis = selectedTransit?.endEpochMillis,
                         onExportGpx = {
                             pendingGpxExport = GpxCodec.exportGpx(currentRoute, destinationName)
                             gpxExportLauncher.launch(suggestedGpxFileName(destinationName))
@@ -3716,6 +3941,7 @@ private fun MapWebView(
     onFollowChanged: (Boolean) -> Unit,
     onMapCenterChanged: (Double, Double) -> Unit,
     onMapBearing: (Float) -> Unit,
+    onTransitStopSelected: (String, String, Double, Double) -> Unit,
 ) {
     val context = LocalContext.current
     val assetLoader = remember(offlineStore) {
@@ -3733,6 +3959,7 @@ private fun MapWebView(
     val onFollowChangedState = rememberUpdatedState(onFollowChanged)
     val onMapCenterChangedState = rememberUpdatedState(onMapCenterChanged)
     val onMapBearingState = rememberUpdatedState(onMapBearing)
+    val onTransitStopSelectedState = rememberUpdatedState(onTransitStopSelected)
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
     val jsHost = remember {
         MapJsHost(
@@ -3743,6 +3970,9 @@ private fun MapWebView(
             bearingChanged = { bearing -> onMapBearingState.value(bearing) },
             centerChanged = { latitude, longitude ->
                 onMapCenterChangedState.value(latitude, longitude)
+            },
+            transitStopSelected = { stopId, name, latitude, longitude ->
+                onTransitStopSelectedState.value(stopId, name, latitude, longitude)
             },
         )
     }
@@ -3831,6 +4061,7 @@ private class MapJsHost(
     private val followChanged: (Boolean) -> Unit,
     private val centerChanged: (Double, Double) -> Unit,
     private val bearingChanged: (Float) -> Unit,
+    private val transitStopSelected: (String, String, Double, Double) -> Unit,
 ) {
     @JavascriptInterface
     fun onMapReady() {
@@ -3859,6 +4090,19 @@ private class MapJsHost(
     fun onMapCenterChanged(latitude: Double, longitude: Double) {
         if (!latitude.isFinite() || !longitude.isFinite()) return
         mainHandler.post { centerChanged(latitude, longitude) }
+    }
+
+    @JavascriptInterface
+    fun onTransitStopSelected(
+        stopId: String?,
+        name: String?,
+        latitude: Double,
+        longitude: Double,
+    ) {
+        if (!latitude.isFinite() || !longitude.isFinite()) return
+        mainHandler.post {
+            transitStopSelected(stopId.orEmpty(), name.orEmpty(), latitude, longitude)
+        }
     }
 }
 
@@ -3976,6 +4220,30 @@ private fun buildRouteJson(route: RouteResult, destination: PlaceResult, metric:
                 .put("label", destination.name),
         )
         .toString()
+}
+
+private fun buildTransitStopsJson(itinerary: TransitItinerary): String {
+    val stops = JSONArray()
+    val seen = HashSet<String>()
+    fun addStop(stop: TransitStopRef?) {
+        val stopId = stop?.stopId ?: return
+        if (!seen.add(stopId)) return
+        if (!stop.latitude.isFinite() || !stop.longitude.isFinite()) return
+        stops.put(
+            JSONObject()
+                .put("id", stopId)
+                .put("name", stop.name)
+                .put("lat", stop.latitude)
+                .put("lon", stop.longitude),
+        )
+    }
+    for (leg in itinerary.legs) {
+        if (!leg.isTransit) continue
+        addStop(leg.from)
+        leg.intermediateStops.forEach { addStop(it.stop) }
+        addStop(leg.to)
+    }
+    return stops.toString()
 }
 
 private fun camerasJson(cameras: List<SpeedCamera>): JSONArray {

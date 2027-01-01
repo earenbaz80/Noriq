@@ -95,6 +95,7 @@ import com.nvgps.app.navigation.CountryRules
 import com.nvgps.app.navigation.CruiseGuidance
 import com.nvgps.app.navigation.LaneDirection
 import com.nvgps.app.navigation.LaneGuide
+import com.nvgps.app.navigation.ModeEstimate
 import com.nvgps.app.navigation.NavigationGuidance
 import com.nvgps.app.navigation.OsmLimitsState
 import com.nvgps.app.navigation.SpeedCameraType
@@ -104,6 +105,8 @@ import com.nvgps.app.navigation.RouteBarEventKind
 import com.nvgps.app.navigation.RouteResult
 import com.nvgps.app.navigation.RouteVariant
 import com.nvgps.app.navigation.RouteVariantKind
+import com.nvgps.app.navigation.TransitItinerary
+import com.nvgps.app.navigation.TransitStopRef
 import com.nvgps.app.navigation.TripStats
 import com.nvgps.app.ui.theme.RetroBorder
 import com.nvgps.app.ui.theme.RetroCoral
@@ -642,9 +645,21 @@ fun RouteSummaryCard(
     onSelectVariant: ((Int) -> Unit)? = null,
     profile: String = AppSettings.PROFILE_CAR,
     onProfileChange: ((String) -> Unit)? = null,
+    modeEstimates: Map<String, ModeEstimate> = emptyMap(),
+    transitItineraries: List<TransitItinerary> = emptyList(),
+    selectedTransitIndex: Int = -1,
+    onSelectTransit: ((Int) -> Unit)? = null,
+    onSelectTransitStop: ((TransitStopRef) -> Unit)? = null,
+    arrivalEpochMillis: Long? = null,
     modifier: Modifier = Modifier,
 ) {
-    val eta = remember(route, use24h) { formatEta(route.durationSeconds, use24h) }
+    val transitActive = AppSettings.normalizeProfile(profile) == AppSettings.PROFILE_TRANSIT
+    val selectedItinerary = transitItineraries.getOrNull(selectedTransitIndex)
+    val connections = if (transitActive) selectedItinerary?.connections else null
+    val eta = remember(route, use24h, arrivalEpochMillis) {
+        arrivalEpochMillis?.let { formatTransitClock(it, use24h) }
+            ?: formatEta(route.durationSeconds, use24h)
+    }
     BoxWithConstraints(
         modifier = modifier.widthIn(max = RoutePanelMaxWidth),
     ) {
@@ -700,36 +715,32 @@ fun RouteSummaryCard(
             }
             if (onProfileChange != null) {
                 Spacer(Modifier.height(10.dp))
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    val modes = vehicleProfileOptions()
-                    val currentProfile = AppSettings.normalizeProfile(profile)
-                    modes.forEach { (key, label) ->
-                        val isSelected = key == currentProfile
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = if (isSelected) UiBlue else UiSoftBlue,
-                            shadowElevation = if (isSelected) 3.dp else 0.dp,
-                            modifier = Modifier
-                                .pressSink()
-                                .plainClickable { onProfileChange(key) }
-                                .semantics { selected = isSelected },
-                        ) {
-                            Text(
-                                text = label,
-                                color = if (isSelected) Color.White else UiBlue,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 12.sp,
-                                maxLines = 1,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            )
-                        }
-                    }
-                }
+                TransportModeRow(
+                    profile = profile,
+                    estimates = modeEstimates,
+                    currentDurationSeconds = route.durationSeconds,
+                    selectedConnections = selectedItinerary?.connections,
+                    onSelectProfile = onProfileChange,
+                )
             }
-            if (variants.size > 1 && onSelectVariant != null) {
+            if (transitActive && transitItineraries.isNotEmpty() && onSelectTransit != null) {
+                Spacer(Modifier.height(10.dp))
+                TransitItineraryRow(
+                    itineraries = transitItineraries,
+                    selectedIndex = selectedTransitIndex,
+                    use24h = use24h,
+                    onSelect = onSelectTransit,
+                )
+                if (selectedItinerary != null) {
+                    Spacer(Modifier.height(8.dp))
+                    TransitTimeline(
+                        itinerary = selectedItinerary,
+                        use24h = use24h,
+                        onSelectStop = onSelectTransitStop,
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+            } else if (!transitActive && variants.size > 1 && onSelectVariant != null) {
                 Spacer(Modifier.height(10.dp))
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -758,6 +769,7 @@ fun RouteSummaryCard(
                         eta = eta,
                         limitsState = limitsState,
                         onExportGpx = onExportGpx,
+                        connections = connections,
                         modifier = Modifier.weight(1f, fill = false),
                     )
                     Column(
@@ -787,6 +799,7 @@ fun RouteSummaryCard(
                     eta = eta,
                     limitsState = limitsState,
                     onExportGpx = onExportGpx,
+                    connections = connections,
                 )
                 Spacer(Modifier.height(10.dp))
                 if (onSimulate != null) {
@@ -829,6 +842,7 @@ private fun RouteMeta(
     eta: String,
     limitsState: OsmLimitsState?,
     onExportGpx: (() -> Unit)?,
+    connections: Int? = null,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier) {
@@ -838,6 +852,13 @@ private fun RouteMeta(
         ) {
             InfoChip(formatDuration(route.durationSeconds), RetroTeal, RetroTealSoft)
             InfoChip(formatDistanceMeters(route.distanceMeters), RetroSky, RetroSkySoft)
+            if (connections != null) {
+                InfoChip(
+                    transitConnectionsLabel(connections),
+                    RetroPlum,
+                    RetroPlumSoft,
+                )
+            }
             InfoChip(stringResource(R.string.route_eta, eta), RetroPlum, RetroPlumSoft)
         }
         if (route.speedCameras.isNotEmpty()) {

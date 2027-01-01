@@ -438,6 +438,7 @@
     var routeArrowNavProgress = 0;
     var routeTurnMarkers = [];
     var routeTurnPulses = [];
+    var transitStopMarkers = [];
     var zoneSelection = null;
     var zoneCircleFrameId = null;
     var bearingFrameId = null;
@@ -2248,6 +2249,59 @@
         updateTurnPulse();
     }
 
+    function clearTransitStops() {
+        for (var i = 0; i < transitStopMarkers.length; i++) {
+            try {
+                transitStopMarkers[i].remove();
+            } catch (error) {
+                console.warn('No se pudo quitar una parada del mapa', error);
+            }
+        }
+        transitStopMarkers = [];
+    }
+
+    function showTransitStops(stopsArg) {
+        clearTransitStops();
+        if (!map || !isReady || stopsArg === null || stopsArg === undefined) return;
+        var stops = stopsArg;
+        if (typeof stops === 'string') {
+            try {
+                stops = JSON.parse(stops);
+            } catch (error) {
+                console.warn('Paradas no válidas', error);
+                return;
+            }
+        }
+        if (!Array.isArray(stops)) return;
+        for (var i = 0; i < stops.length; i++) {
+            var stop = stops[i];
+            if (!stop || !isValidCoordinate(stop.lat) || !isValidCoordinate(stop.lon)) continue;
+            var element = document.createElement('div');
+            element.className = 'nv-transit-stop-marker';
+            element.setAttribute('role', 'button');
+            element.setAttribute('aria-label', stop.name ? String(stop.name) : 'Parada');
+            (function (item) {
+                element.addEventListener('click', function (event) {
+                    if (event && event.stopPropagation) event.stopPropagation();
+                    callHost(
+                        'onTransitStopSelected',
+                        String(item.id || ''),
+                        String(item.name || ''),
+                        item.lat,
+                        item.lon
+                    );
+                });
+            })(stop);
+            var marker = new maplibregl.Marker({
+                element: element,
+                anchor: 'center'
+            })
+                .setLngLat([stop.lon, stop.lat])
+                .addTo(map);
+            transitStopMarkers.push(marker);
+        }
+    }
+
     function showDestination(destination) {
         if (!map || !isReady) return;
         var dest = destination;
@@ -2310,6 +2364,7 @@
         routeCumulative = [];
         routeTotalMeters = 0;
         clearRouteTurns();
+        clearTransitStops();
         if (!map) return;
         var source = map.getSource(ROUTE_SOURCE);
         if (source) {
@@ -2327,6 +2382,7 @@
             clearRoute();
             return;
         }
+        clearTransitStops();
         var parsed = routeArg;
         if (typeof parsed === 'string') {
             try {
@@ -4259,6 +4315,8 @@
         resetNorth: resetNorth,
         setFollow: setFollow,
         showRoute: showRoute,
+        showTransitStops: showTransitStops,
+        clearTransitStops: clearTransitStops,
         showDestination: showDestination,
         clearRoute: clearRoute,
         fitRoute: fitRoute,

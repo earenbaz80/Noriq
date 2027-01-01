@@ -291,6 +291,23 @@ describe('Location marker style mapping', () => {
         }
     });
 
+    test('transit stops create tappable markers and clear with the route', () => {
+        window.NvGps.showTransitStops([
+            { id: 'stop-1', name: 'Parada 1', lat: 47.07, lon: 15.44 },
+            { id: 'stop-2', name: 'Parada 2', lat: 47.071, lon: 15.441 },
+        ]);
+        const stopMarkers = markers.filter(
+            (marker) => marker.element && marker.element.className === 'nv-transit-stop-marker'
+        );
+        expect(stopMarkers.length).toBe(2);
+        expect(stopMarkers[0].options.anchor).toBe('center');
+        expect(stopMarkers[0].element.attributes['aria-label']).toBe('Parada 1');
+        expect(stopMarkers[0].element.attributes.role).toBe('button');
+
+        window.NvGps.clearRoute();
+        expect(stopMarkers.every((marker) => marker.removed)).toBe(true);
+    });
+
     test('dot style builds the pulse dot without an icon', () => {
         const marker = applyMarkerStyle('dot');
         expect(marker.element.className).toBe('nv-user-marker nv-user-marker--dot');

@@ -12,3 +12,6 @@ Noriq incluye los siguientes recursos y datos de terceros:
   OpenStreetMap (ODbL).
 - Geocodificación inversa de país: Nominatim (https://nominatim.openstreetmap.org),
   datos de OpenStreetMap (ODbL).
+- Rutas, horarios y paradas de transporte público: Transitous (https://transitous.org,
+  API pública MOTIS) y datos GTFS de los operadores locales; enlaces a fuentes en
+  https://transitous.org/sources/. Datos de OpenStreetMap (ODbL).
