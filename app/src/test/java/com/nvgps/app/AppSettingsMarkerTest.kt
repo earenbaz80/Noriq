@@ -37,6 +37,18 @@ class AppSettingsMarkerTest {
     }
 
     @Test
+    fun resolveMapMarkerStyleShowsArrowUntilNavigationStarts() {
+        assertEquals(AppSettings.MARKER_ARROW, AppSettings.resolveMapMarkerStyle("auto", "car", false))
+        assertEquals(AppSettings.MARKER_ARROW, AppSettings.resolveMapMarkerStyle("auto", "transit", false))
+        assertEquals(AppSettings.MARKER_ARROW, AppSettings.resolveMapMarkerStyle(null, null, false))
+        assertEquals(AppSettings.MARKER_CAR, AppSettings.resolveMapMarkerStyle("auto", "car", true))
+        assertEquals(AppSettings.MARKER_TRANSIT, AppSettings.resolveMapMarkerStyle("auto", "transit", true))
+        assertEquals(AppSettings.MARKER_PERSON, AppSettings.resolveMapMarkerStyle("auto", "pedestrian", true))
+        assertEquals(AppSettings.MARKER_TRANSIT, AppSettings.resolveMapMarkerStyle("transit", "car", false))
+        assertEquals(AppSettings.MARKER_DOT, AppSettings.resolveMapMarkerStyle("dot", "car", false))
+    }
+
+    @Test
     fun resolveMarkerStyleKeepsFixedMarkerRegardlessOfProfile() {
         assertEquals(AppSettings.MARKER_ARROW, AppSettings.resolveMarkerStyle("arrow", "pedestrian"))
         assertEquals(AppSettings.MARKER_CAR, AppSettings.resolveMarkerStyle("car", "motorcycle"))

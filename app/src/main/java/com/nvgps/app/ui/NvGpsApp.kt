@@ -2335,9 +2335,9 @@ fun NvGpsApp(
         }
     }
 
-    LaunchedEffect(locationMarker, vehicleProfile, mapReady, webView) {
+    LaunchedEffect(locationMarker, vehicleProfile, isNavigating, mapReady, webView) {
         if (mapReady && mapError == null) {
-            val markerStyle = AppSettings.resolveMarkerStyle(locationMarker, vehicleProfile)
+            val markerStyle = AppSettings.resolveMapMarkerStyle(locationMarker, vehicleProfile, isNavigating)
             webView?.evaluateJavascript(
                 "window.NvGps && window.NvGps.setLocationMarker('$markerStyle');",
                 null,

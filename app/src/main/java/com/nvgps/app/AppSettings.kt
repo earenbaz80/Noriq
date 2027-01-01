@@ -445,6 +445,18 @@ class AppSettings(context: Context) {
             return if (marker == resolveMarkerStyle(MARKER_AUTO, profileKey)) marker else MARKER_AUTO
         }
 
+        /**
+         * Icono visible en el mapa: el modo automático muestra la flecha de posición
+         * mientras se explora y cambia al icono del perfil activo al navegar.
+         */
+        fun resolveMapMarkerStyle(mode: String?, profileKey: String?, navigating: Boolean): String {
+            val marker = normalizeMarker(mode)
+            if (marker == MARKER_AUTO) {
+                return if (navigating) resolveMarkerStyle(MARKER_AUTO, profileKey) else MARKER_ARROW
+            }
+            return marker
+        }
+
         /** Icono del marcador: el automático sigue el perfil de navegación activo. */
         fun resolveMarkerStyle(mode: String?, profileKey: String?): String {
             val marker = normalizeMarker(mode)

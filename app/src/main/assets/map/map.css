@@ -81,8 +81,8 @@ body.nv-night .maplibregl-ctrl-scale {
 }
 
 .nv-user-marker--arrow {
-    width: 60px;
-    height: 60px;
+    width: 38px;
+    height: 38px;
 }
 
 body.nv-walker3d .nv-user-marker--person,
@@ -91,14 +91,14 @@ body.nv-walker3d .nv-user-marker--hiking {
 }
 
 .nv-user-marker--car {
-    width: 44px;
-    height: 62px;
+    width: 32px;
+    height: 44.8px;
     transition: width 0.25s ease, height 0.25s ease;
 }
 
 .nv-user-marker--car.is-navigating {
-    width: 52px;
-    height: 73px;
+    width: 38px;
+    height: 53.2px;
 }
 
 .nv-user-marker--car .nv-user-marker__icon {
@@ -115,33 +115,33 @@ body.nv-walker3d .nv-user-marker--hiking {
 }
 
 .nv-user-marker--motorcycle {
-    width: 38px;
-    height: 76px;
+    width: 28px;
+    height: 56px;
 }
 
 .nv-user-marker--bicycle {
-    width: 38px;
-    height: 76px;
+    width: 28px;
+    height: 56px;
 }
 
 .nv-user-marker--scooter {
-    width: 48px;
-    height: 40.5px;
+    width: 36px;
+    height: 30.4px;
 }
 
 .nv-user-marker--person {
-    width: 42px;
-    height: 59.5px;
+    width: 30px;
+    height: 42.5px;
 }
 
 .nv-user-marker--hiking {
-    width: 44px;
-    height: 55.5px;
+    width: 32px;
+    height: 40.4px;
 }
 
 .nv-user-marker--transit {
-    width: 50px;
-    height: 56.7px;
+    width: 44px;
+    height: 38.7px;
 }
 
 .nv-user-marker__icon {

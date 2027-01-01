@@ -2,6 +2,62 @@
 (function () {
     'use strict';
     window.NvMarkerIcons = {
+        transit: `
+<svg viewBox="0 0 100 88" aria-hidden="true">
+<defs>
+<linearGradient id="nv3t-body" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#0a2748"/><stop offset="0.22" stop-color="#2b73bd"/><stop offset="0.48" stop-color="#8dc6f5"/><stop offset="0.72" stop-color="#2f7cc4"/><stop offset="1" stop-color="#0b2b4f"/></linearGradient>
+<linearGradient id="nv3t-side" x1="0" y1="0" x2="1" y2="0.3"><stop offset="0" stop-color="#134a84"/><stop offset="0.55" stop-color="#0f3c6c"/><stop offset="1" stop-color="#082445"/></linearGradient>
+<linearGradient id="nv3t-roof" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#b9dcfa"/><stop offset="0.45" stop-color="#5a8fbd"/><stop offset="1" stop-color="#23496f"/></linearGradient>
+<linearGradient id="nv3t-glass" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#b3d9fa"/><stop offset="0.45" stop-color="#315b86"/><stop offset="1" stop-color="#081827"/></linearGradient>
+<linearGradient id="nv3t-stripe" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ff9a80"/><stop offset="1" stop-color="#e8553e"/></linearGradient>
+<radialGradient id="nv3t-lamp" cx="0.5" cy="0.45" r="0.6"><stop offset="0" stop-color="#ffffff"/><stop offset="0.55" stop-color="#ffe9a8"/><stop offset="1" stop-color="#d99624"/></radialGradient>
+<linearGradient id="nv3t-hub" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#a9bfd8"/><stop offset="1" stop-color="#3e536c"/></linearGradient>
+<radialGradient id="nv3t-shadow" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#020617" stop-opacity="0.58"/><stop offset="1" stop-color="#020617" stop-opacity="0"/></radialGradient>
+</defs>
+<ellipse cx="50" cy="80.5" rx="43" ry="7" fill="url(#nv3t-shadow)"/>
+<path d="M54 19 L87 26 C91 27 93 30 93 34 L93 68 C93 72 91 75 87 76 L54 81 Z" fill="url(#nv3t-side)" stroke="#071a31" stroke-width="0.9"/>
+<path d="M57 16 L87 22.5 C91 23.5 93 26 93 30 L93 34 L54 24 Z" fill="url(#nv3t-roof)" stroke="#0a2038" stroke-width="0.8"/>
+<path d="M58 29 L66 30.5 L66 45.5 L58 46.5 Z" fill="url(#nv3t-glass)" stroke="#0b1d31" stroke-width="0.6"/>
+<path d="M68.5 31 L76.5 32.5 L76.5 46.5 L68.5 45.8 Z" fill="url(#nv3t-glass)" stroke="#0b1d31" stroke-width="0.6"/>
+<path d="M79 32.8 L87 34.3 L87 47.5 L79 46.8 Z" fill="url(#nv3t-glass)" stroke="#0b1d31" stroke-width="0.6"/>
+<path d="M60 31 L62.5 31.5 L59.5 44 L58 43.8 Z" fill="#ffffff" opacity="0.18"/>
+<path d="M70.5 33 L72.8 33.4 L70 44.8 L68.8 44.7 Z" fill="#ffffff" opacity="0.15"/>
+<path d="M81 34.6 L83.2 35 L80.5 46 L79.3 45.9 Z" fill="#ffffff" opacity="0.13"/>
+<path d="M56 51 L93 53 L93 58 L56 57.5 Z" fill="url(#nv3t-stripe)"/>
+<rect x="58.5" y="60.5" width="7.5" height="5.5" rx="1.6" fill="#0a1728" stroke="#3a5a7c" stroke-opacity="0.5" stroke-width="0.5"/>
+<rect x="71" y="61.2" width="7.5" height="5.5" rx="1.6" fill="#0a1728" stroke="#3a5a7c" stroke-opacity="0.5" stroke-width="0.5"/>
+<path d="M59.5 17.4 L86 23.4" fill="none" stroke="#ffffff" stroke-opacity="0.35" stroke-width="1" stroke-linecap="round"/>
+<path d="M62 27 L62 66" fill="none" stroke="#ffffff" stroke-opacity="0.11" stroke-width="0.9"/>
+<rect x="64" y="65" width="13.5" height="15.5" rx="6.4" fill="#070d16"/>
+<rect x="66.3" y="67.4" width="9" height="11" rx="4.2" fill="#162334" opacity="0.85"/>
+<circle cx="70.8" cy="72.8" r="4" fill="url(#nv3t-hub)" stroke="#0a131f" stroke-width="0.7"/>
+<circle cx="70.8" cy="72.8" r="1.5" fill="#0b1522"/>
+<rect x="84" y="65.5" width="12.5" height="14.5" rx="6" fill="#070d16"/>
+<circle cx="90.2" cy="72.8" r="3.7" fill="url(#nv3t-hub)" stroke="#0a131f" stroke-width="0.7"/>
+<circle cx="90.2" cy="72.8" r="1.4" fill="#0b1522"/>
+<rect x="9.5" y="14" width="48" height="65" rx="11" fill="url(#nv3t-body)" stroke="#08233f" stroke-width="1"/>
+<path d="M15 16.5 C18 13.4 23 12 29 12 L40 12 C46 12 51 13.6 53 16.8 L52 20 L14 20 Z" fill="url(#nv3t-roof)" opacity="0.95"/>
+<rect x="16" y="15.4" width="35" height="5" rx="2" fill="#0b1a2b"/>
+<rect x="19" y="16.7" width="27.5" height="2.4" rx="1.1" fill="#ffd166"/>
+<path d="M22 17.7 H43" stroke="#fff4c4" stroke-opacity="0.6" stroke-width="0.7" stroke-linecap="round"/>
+<rect x="15" y="22" width="37" height="25" rx="5.5" fill="url(#nv3t-glass)" stroke="#081a2c" stroke-width="0.8"/>
+<path d="M18.5 24.5 L27 24.5 L21.5 44.5 L17 44.5 Z" fill="#ffffff" opacity="0.22"/>
+<path d="M30 24.5 L33.5 24.5 L28 44.5 L25.5 44.5 Z" fill="#ffffff" opacity="0.14"/>
+<path d="M33.4 22 L33.4 47" stroke="#0a1e33" stroke-width="0.9" opacity="0.75"/>
+<path d="M17 24 C24 22.4 42 22.4 50 24" fill="none" stroke="#d6edff" stroke-opacity="0.5" stroke-width="1" stroke-linecap="round"/>
+<rect x="9" y="51" width="49" height="4.6" rx="2.2" fill="url(#nv3t-stripe)"/>
+<rect x="13.5" y="58.5" width="11" height="6.6" rx="3" fill="url(#nv3t-lamp)" stroke="#8a6a1e" stroke-width="0.6"/>
+<rect x="41.5" y="58.5" width="11" height="6.6" rx="3" fill="url(#nv3t-lamp)" stroke="#8a6a1e" stroke-width="0.6"/>
+<rect x="26.5" y="59.5" width="12" height="5" rx="1.6" fill="#0a192a"/>
+<path d="M28.5 61 H36.5 M28.5 63 H36.5" stroke="#5a7694" stroke-opacity="0.65" stroke-width="1" stroke-linecap="round"/>
+<path d="M11 70 H56 C57 70 58 71.3 58 73.4 L58 75 C58 77.8 56 79.5 53 79.5 H18 C14 79.5 11 77.4 11 74.2 Z" fill="#0a1929" stroke="#06121f" stroke-width="0.8"/>
+<path d="M16 72.2 H52" stroke="#8fb5d8" stroke-opacity="0.35" stroke-width="1.1" stroke-linecap="round"/>
+<path d="M7 29 L12 30.5" stroke="#081a2c" stroke-width="1.6" stroke-linecap="round"/>
+<rect x="4" y="26.2" width="4.6" height="7.6" rx="2.2" fill="#0d2137" stroke="#06121f" stroke-width="0.6"/>
+<path d="M59 29 L64 29.6" stroke="#081a2c" stroke-width="1.6" stroke-linecap="round"/>
+<rect x="62" y="26" width="5" height="7.8" rx="2.3" fill="#0d2137" stroke="#06121f" stroke-width="0.6"/>
+<path d="M13 18.5 C18 15.5 27 15 34 15" fill="none" stroke="#e7f5ff" stroke-opacity="0.42" stroke-width="1.1" stroke-linecap="round"/>
+</svg>`,
         car: `
 <svg viewBox="0 0 80 112" aria-hidden="true">
 <defs>

@@ -272,7 +272,7 @@ describe('Location marker style mapping', () => {
             { style: 'motorcycle', icon: 'id="nv3m-body"', anchor: 'center', rotationAlignment: 'map' },
             { style: 'bicycle', icon: 'id="nv3b-frame"', anchor: 'center', rotationAlignment: 'map' },
             { style: 'scooter', icon: 'id="nvs-deck"', anchor: 'bottom', rotationAlignment: 'viewport' },
-            { style: 'transit', icon: 'id="nvt-body"', anchor: 'bottom', rotationAlignment: 'viewport' },
+            { style: 'transit', icon: 'id="nv3t-body"', anchor: 'bottom', rotationAlignment: 'viewport' },
             { style: 'hiking', icon: 'id="nvh-jacket"', anchor: 'bottom', rotationAlignment: 'viewport' },
             { style: 'person', icon: 'id="nv3p-jacket"', anchor: 'bottom', rotationAlignment: 'viewport' },
         ];

@@ -415,7 +415,7 @@
         motorcycle: RENEWED_MARKER_ICONS.motorcycle || '',
         bicycle: RENEWED_MARKER_ICONS.bicycle || '',
         scooter: SCOOTER_MARKER_SVG,
-        transit: TRANSIT_MARKER_SVG,
+        transit: RENEWED_MARKER_ICONS.transit || TRANSIT_MARKER_SVG,
         hiking: HIKING_MARKER_SVG,
         person: RENEWED_MARKER_ICONS.person || ''
     };
@@ -1065,7 +1065,7 @@
             var latRad = lastLocation.latitude * Math.PI / 180;
             var metersPerPx = 40075016.686 * Math.cos(latRad) /
                 (512 * Math.pow(2, map.getZoom()));
-            var desiredHeightPx = navigationMode ? 78 : 54;
+            var desiredHeightPx = navigationMode ? 64 : 46;
             var visualFactor = (desiredHeightPx * metersPerPx) / 1.86;
             var scale = merc.meterInMercatorCoordinateUnits() * visualFactor;
 
