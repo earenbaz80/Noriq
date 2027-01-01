@@ -426,6 +426,13 @@ fun OfflinePanel(
                 color = OfflineUiTextSecondary,
                 lineHeight = 15.sp,
             )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = stringResource(R.string.offline_routing_license_note),
+                fontSize = 10.5.sp,
+                color = OfflineUiTextSecondary,
+                lineHeight = 14.sp,
+            )
             Spacer(Modifier.height(10.dp))
             Surface(
                 shape = RoundedCornerShape(0.dp),

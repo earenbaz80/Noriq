@@ -40,7 +40,8 @@
     <string name="route_error_generic">No se pudo calcular la ruta. Inténtalo de nuevo.</string>
     <string name="route_reroute_failed">No se pudo recalcular. Reintentando…</string>
     <string name="route_need_location">Activa tu ubicación para calcular la ruta.</string>
-    <string name="route_need_internet_offline">Sin conexión. Para calcular la ruta necesitas Internet; la búsqueda sí funciona sin conexión.</string>
+    <string name="route_need_internet_offline">Sin conexión. Para calcular la ruta, descarga una zona con datos de ruteo que cubra el inicio y el destino. La búsqueda sí funciona sin conexión.</string>
+    <string name="route_transit_offline">El transporte público necesita conexión a Internet.</string>
     <string name="route_to">Destino</string>
     <string name="route_variant_fastest">Rápida</string>
     <string name="route_variant_shortest">Más corta</string>
@@ -131,7 +132,7 @@
     <string name="offline_switch_title">Usar mapa sin conexión</string>
     <string name="offline_switch_body">Se activa solo si no hay Internet.</string>
     <string name="offline_download_button">Descargar nueva zona</string>
-    <string name="offline_network_note">La búsqueda de lugares funciona sin conexión en las zonas descargadas. Las rutas siguen necesitando conexión.</string>
+    <string name="offline_network_note">La búsqueda de lugares y las rutas funcionan sin conexión en las zonas descargadas con datos de ruteo.</string>
     <string name="offline_need_network">Necesitas conexión a Internet para descargar una zona.</string>
     <string name="offline_zones_title">Zonas descargadas</string>
     <string name="offline_zones_empty">Aún no hay zonas descargadas.</string>
@@ -160,7 +161,8 @@
     <string name="offline_selection_body">Desplaza el mapa para centrar el círculo de selección en la zona que quieras guardar.</string>
     <string name="offline_radius_option">%1$s km</string>
     <string name="offline_plan_summary">≈ %1$s · %2$d teselas</string>
-    <string name="offline_selection_note">Incluye mapa, edificios 3D, relieve Copernicus, un índice de lugares y límites de velocidad y radares OSM para los avisos sin conexión. Las rutas siguen necesitando conexión.</string>
+    <string name="offline_selection_note">Incluye mapa, edificios 3D, relieve Copernicus, un índice de lugares, límites de velocidad y radares OSM para los avisos sin conexión, y datos de ruteo sin conexión.</string>
+    <string name="offline_routing_license_note">Rutas sin conexión: BRouter (licencia MIT). Los segmentos descargados son datos de OpenStreetMap con licencia ODbL 1.0.</string>
     <string name="offline_download">Descargar</string>
     <string name="offline_cancel">Cancelar</string>
     <string name="offline_downloading_title">Descargando zona…</string>
@@ -214,7 +216,7 @@
     <string name="offline_place_empty">No se encontraron resultados. Prueba con otro nombre.</string>
     <string name="offline_place_preparing">Preparando zona…</string>
     <string name="offline_place_prepare_error">No se pudo obtener el contorno de la zona. Inténtalo de nuevo.</string>
-    <string name="offline_place_plan_note">Incluye mapa hasta el zoom %1$d, relieve Copernicus, un índice de lugares y límites de velocidad y radares OSM. Las rutas siguen necesitando conexión.</string>
+    <string name="offline_place_plan_note">Incluye mapa hasta el zoom %1$d, relieve Copernicus, un índice de lugares, límites de velocidad y radares OSM y datos de ruteo sin conexión.</string>
     <string name="offline_zone_details_place">%1$s · %2$s, %3$s</string>
 
     <string name="route_import_gpx">Importar GPX</string>
@@ -343,6 +345,7 @@
     <string name="settings_topo_body">OpenTopoMap con curvas, sombreado y senderos, y relieve 3D más marcado. Necesita conexión.</string>
     <string name="settings_route_type_title">Tipo de ruta</string>
     <string name="settings_route_type_body">Elige la ruta más rápida o la más corta. Se aplica al calcular la ruta.</string>
+    <string name="settings_route_type_offline">Sin conexión no se calcula una ruta más corta real: se usa la más rápida.</string>
     <string name="route_type_fastest">Más rápida</string>
     <string name="route_type_shortest">Más corta</string>
     <string name="settings_avoid_tolls_title">Evitar peajes</string>

@@ -139,6 +139,7 @@ import com.nvgps.app.navigation.buildRouteBarEvents
 import com.nvgps.app.navigation.NavigationSession
 import com.nvgps.app.navigation.PlaceResult
 import com.nvgps.app.navigation.RouteOptions
+import com.nvgps.app.navigation.RouteResponse
 import com.nvgps.app.navigation.RouteResult
 import com.nvgps.app.navigation.RouteVariant
 import com.nvgps.app.navigation.RouteVariantKind
@@ -148,8 +149,8 @@ import com.nvgps.app.navigation.VoiceGuidance
 import com.nvgps.app.navigation.VoiceTemplates
 import com.nvgps.app.navigation.VoicePhase
 import com.nvgps.app.navigation.bearingDegrees
-import com.nvgps.app.navigation.buildRouteVariants
 import com.nvgps.app.navigation.routePointAtDistance
+import com.nvgps.app.navigation.routeVariantsFor
 import com.nvgps.app.navigation.selectTransitItineraries
 import com.nvgps.app.navigation.toRouteResult
 import com.nvgps.app.navigation.forVehicleProfile
@@ -166,6 +167,7 @@ import com.nvgps.app.offline.OfflinePlaceApi
 import com.nvgps.app.offline.OfflinePlaceBackfill
 import com.nvgps.app.offline.OfflinePlaceResult
 import com.nvgps.app.offline.OfflinePlan
+import com.nvgps.app.offline.OfflineRouting
 import com.nvgps.app.offline.OfflinePlanner
 import com.nvgps.app.offline.OfflineStore
 import com.nvgps.app.offline.OfflineZone
@@ -876,6 +878,11 @@ fun NvGpsApp(
             selectedRouteVariant = null
         }
         if (profile == VehicleProfile.TRANSIT) {
+            if (!isOnline) {
+                routeLoading = false
+                routeError = resources.getString(R.string.route_transit_offline)
+                return
+            }
             requestTransitRoute(
                 fromLatitude = fromLatitude,
                 fromLongitude = fromLongitude,
@@ -927,28 +934,44 @@ fun NvGpsApp(
             }
         }
 
+        val routeOptions = RouteOptions(
+            avoidTolls = avoidTolls || activeVariantKind == RouteVariantKind.ECONOMICAL,
+            avoidHighways = avoidHighways,
+            avoidFerries = avoidFerries,
+            avoidUnpaved = avoidUnpaved,
+            avoidTunnels = avoidTunnels,
+            shortest = when (activeVariantKind) {
+                RouteVariantKind.SHORTEST -> true
+                RouteVariantKind.FASTEST,
+                RouteVariantKind.ECONOMICAL,
+                RouteVariantKind.ALTERNATIVE,
+                -> false
+                null -> routeType == AppSettings.ROUTE_SHORTEST
+            },
+            profile = profile,
+            alternates = if (isReroute) 0 else 3,
+        )
+        val offlineRouteProvider: (() -> RouteResponse?)? = if (!isOnline) {
+            offlineRouteRequest(
+                store = offlineStore,
+                zones = localZones,
+                options = routeOptions,
+                fromLatitude = fromLatitude,
+                fromLongitude = fromLongitude,
+                target = target,
+                preferred = activeVariantKind,
+                noRouteMessage = resources.getString(R.string.route_need_internet_offline),
+            )
+        } else {
+            null
+        }
         NavigationApi.route(
             fromLatitude = fromLatitude,
             fromLongitude = fromLongitude,
             toLatitude = target.latitude,
             toLongitude = target.longitude,
-            options = RouteOptions(
-                avoidTolls = avoidTolls || activeVariantKind == RouteVariantKind.ECONOMICAL,
-                avoidHighways = avoidHighways,
-                avoidFerries = avoidFerries,
-                avoidUnpaved = avoidUnpaved,
-                avoidTunnels = avoidTunnels,
-                shortest = when (activeVariantKind) {
-                    RouteVariantKind.SHORTEST -> true
-                    RouteVariantKind.FASTEST,
-                    RouteVariantKind.ECONOMICAL,
-                    RouteVariantKind.ALTERNATIVE,
-                    -> false
-                    null -> routeType == AppSettings.ROUTE_SHORTEST
-                },
-                profile = profile,
-                alternates = if (isReroute) 0 else 3,
-            ),
+            options = routeOptions,
+            offlineRoute = offlineRouteProvider,
             offlineOsm = OfflineOsmProvider { computed ->
                 offlineStore.loadOsmDataForGeometry(computed.geometry, localZones)
                     ?.toOsmRoadResponse()
@@ -974,8 +997,10 @@ fun NvGpsApp(
                     if (!profile.motorized || profileRoute.hasSpeedLimits()) {
                         osmLimitsState = OsmLimitsState.AVAILABLE
                     }
-                    NavigationApi.reverseCountry(fromLatitude, fromLongitude) { rules ->
-                        countryRules = rules
+                    if (isOnline) {
+                        NavigationApi.reverseCountry(fromLatitude, fromLongitude) { rules ->
+                            countryRules = rules
+                        }
                     }
                     if (isReroute) {
                         isRerouting = false
@@ -1000,10 +1025,7 @@ fun NvGpsApp(
                         routeLoading = false
                         routeError = null
                         destination = target
-                        val variants = buildRouteVariants(
-                            profileRoute,
-                            computed.alternates.map { it.forVehicleProfile(profile) },
-                        )
+                        val variants = routeVariantsFor(computed, profileRoute, profile)
                         routeVariants = variants
                         val primaryIndex = variants.indexOfFirst { it.route === profileRoute }
                         val preferredIndex = if (activeVariantKind != null) {
@@ -1088,8 +1110,10 @@ fun NvGpsApp(
             OsmLimitsState.AVAILABLE
         } else if (profileRoute.hasSpeedLimits()) {
             OsmLimitsState.AVAILABLE
-        } else {
+        } else if (isOnline) {
             OsmLimitsState.LOADING
+        } else {
+            OsmLimitsState.UNAVAILABLE
         }
         if (mapReady && mapError == null) {
             webView?.evaluateJavascript(
@@ -1097,7 +1121,7 @@ fun NvGpsApp(
                 null,
             )
         }
-        if (!profile.motorized) return
+        if (!profile.motorized || !isOnline) return
         val localZones = offlineZones
         fun applyEnriched(enriched: RouteResult) {
             if (requestId != routeRequestId) return
@@ -1282,6 +1306,24 @@ fun NvGpsApp(
         recenter()
     }
 
+    fun offlineRouteBlockMessage(place: PlaceResult, location: UserLocation): String? {
+        if (isOnline) return null
+        if (VehicleProfile.fromKey(vehicleProfile) == VehicleProfile.TRANSIT) {
+            return resources.getString(R.string.route_transit_offline)
+        }
+        if (!offlineStore.hasRoutingDataForPoints(
+                offlineZones,
+                location.latitude,
+                location.longitude,
+                place.latitude,
+                place.longitude,
+            )
+        ) {
+            return resources.getString(R.string.route_need_internet_offline)
+        }
+        return null
+    }
+
     fun selectPlace(place: PlaceResult) {
         if (cruiseActive) stopCruise()
         voiceSearch.stop()
@@ -1297,16 +1339,16 @@ fun NvGpsApp(
         osmLimitsState = OsmLimitsState.AVAILABLE
         routeError = null
         routeLoading = false
-        if (offlineActive || !isOnline) {
-            routeError = resources.getString(R.string.route_need_internet_offline)
+        val location = userLocation
+        if (location == null) {
+            routeError = resources.getString(R.string.route_need_location)
             if (mapReady && mapError == null) {
                 webView?.evaluateJavascript("window.NvGps && window.NvGps.clearRoute();", null)
             }
             return
         }
-        val location = userLocation
-        if (location == null) {
-            routeError = resources.getString(R.string.route_need_location)
+        offlineRouteBlockMessage(place, location)?.let { message ->
+            routeError = message
             if (mapReady && mapError == null) {
                 webView?.evaluateJavascript("window.NvGps && window.NvGps.clearRoute();", null)
             }
@@ -1324,13 +1366,13 @@ fun NvGpsApp(
 
     fun retryRoute() {
         val target = destination ?: return
-        if (offlineActive || !isOnline) {
-            routeError = resources.getString(R.string.route_need_internet_offline)
-            return
-        }
         val location = userLocation
         if (location == null) {
             routeError = resources.getString(R.string.route_need_location)
+            return
+        }
+        offlineRouteBlockMessage(target, location)?.let { message ->
+            routeError = message
             return
         }
         requestRoute(
@@ -3121,6 +3163,7 @@ fun NvGpsApp(
                         routeType = AppSettings.normalizeRouteType(mode)
                         settingsStore.routeType = routeType
                     },
+                    offline = !isOnline,
                     unitsMode = unitsMode,
                     onUnitsModeChange = { mode ->
                         unitsMode = AppSettings.normalizeUnits(mode)
@@ -3355,6 +3398,28 @@ fun NvGpsApp(
             )
         }
     }
+}
+
+private fun offlineRouteRequest(
+    store: OfflineStore,
+    zones: List<OfflineZone>,
+    options: RouteOptions,
+    fromLatitude: Double,
+    fromLongitude: Double,
+    target: PlaceResult,
+    preferred: RouteVariantKind?,
+    noRouteMessage: String,
+): () -> RouteResponse? = {
+    OfflineRouting.routeResponse(
+        fromLatitude = fromLatitude,
+        fromLongitude = fromLongitude,
+        toLatitude = target.latitude,
+        toLongitude = target.longitude,
+        options = options,
+        store = store,
+        zones = zones,
+        preferred = preferred,
+    ) ?: throw java.io.IOException(noRouteMessage)
 }
 
 private data class SpeedLimitReport(

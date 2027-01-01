@@ -31,10 +31,11 @@ data class RouteOptions(
     val alternates: Int = 0,
 )
 
-/** Ruta principal y alternativas devueltas por Valhalla. */
+/** Ruta principal, alternativas y variantes ya clasificadas. */
 data class RouteResponse(
     val route: RouteResult,
     val alternates: List<RouteResult> = emptyList(),
+    val variants: List<RouteVariant> = emptyList(),
 )
 
 object NavigationApi {
@@ -55,6 +56,7 @@ object NavigationApi {
         val baseRoute: RouteResult? = null,
         val localData: OsmRoadResponse? = null,
         val alternates: List<RouteResult> = emptyList(),
+        val variants: List<RouteVariant> = emptyList(),
     )
 
     fun search(query: String, onResult: (Result<List<PlaceResult>>) -> Unit) {
@@ -70,6 +72,7 @@ object NavigationApi {
         toLatitude: Double,
         toLongitude: Double,
         options: RouteOptions = RouteOptions(),
+        offlineRoute: (() -> RouteResponse?)? = null,
         offlineOsm: OfflineOsmProvider? = null,
         onOsmLimits: ((RouteResult?, Boolean) -> Unit)? = null,
         onOsmDetails: ((RouteResult) -> Unit)? = null,
@@ -77,12 +80,25 @@ object NavigationApi {
     ) {
         executor.execute {
             val fetched = runCatching {
-                fetchRoute(fromLatitude, fromLongitude, toLatitude, toLongitude, options, offlineOsm)
+                if (offlineRoute != null) {
+                    offlineFetchedRoute(offlineRoute, offlineOsm, options)
+                } else {
+                    fetchRoute(fromLatitude, fromLongitude, toLatitude, toLongitude, options, offlineOsm)
+                }
             }
             mainHandler.post {
-                onResult(fetched.map { RouteResponse(it.route, it.alternates) })
+                onResult(fetched.map { RouteResponse(it.route, it.alternates, it.variants) })
             }
             val initial = fetched.getOrNull() ?: return@execute
+            if (offlineRoute != null) {
+                if (options.profile.motorized) {
+                    val hasLimits = initial.route.hasSpeedLimits()
+                    onOsmLimits?.let { callback ->
+                        mainHandler.post { callback(initial.route.takeIf { hasLimits }, hasLimits) }
+                    }
+                }
+                return@execute
+            }
             val baseRoute = initial.baseRoute ?: return@execute
             if (onOsmLimits == null && onOsmDetails == null) return@execute
             // Overpass va en otro hilo: no bloquea la ruta ni la cola de búsquedas.
@@ -264,6 +280,36 @@ object NavigationApi {
         } finally {
             connection.disconnect()
         }
+    }
+
+    private fun offlineFetchedRoute(
+        offlineRoute: () -> RouteResponse?,
+        offlineOsm: OfflineOsmProvider?,
+        options: RouteOptions,
+    ): FetchedRoute {
+        val response = offlineRoute() ?: throw IOException("Sin ruta sin conexión.")
+        if (!options.profile.motorized) {
+            return FetchedRoute(
+                route = response.route,
+                alternates = response.alternates,
+                variants = response.variants,
+            )
+        }
+        fun enrich(source: RouteResult): RouteResult {
+            val localData = runCatching { offlineOsm?.load(source) }.getOrNull() ?: return source
+            return runCatching {
+                OsmRoadData.enrichLocal(source, localData)
+            }.getOrElse { source }
+        }
+        val primary = enrich(response.route)
+        fun enrichVariant(variant: RouteVariant): RouteVariant = variant.copy(
+            route = if (variant.route === response.route) primary else enrich(variant.route),
+        )
+        return FetchedRoute(
+            route = primary,
+            alternates = response.alternates.map { if (it === response.route) primary else enrich(it) },
+            variants = response.variants.map(::enrichVariant),
+        )
     }
 
     private fun fetchRoute(
@@ -536,6 +582,30 @@ internal fun buildRouteRequestBody(
         request["costing_options"] = mapOf(costing to costingOptions)
     }
     return toJson(request)
+}
+
+/** Devuelve las variantes ya clasificadas o las deriva de las alternativas en línea. */
+internal fun routeVariantsFor(
+    response: RouteResponse,
+    profileRoute: RouteResult,
+    profile: VehicleProfile,
+): List<RouteVariant> {
+    if (response.variants.isNotEmpty()) {
+        return response.variants.map { variant ->
+            RouteVariant(
+                kind = variant.kind,
+                route = if (variant.route === response.route) {
+                    profileRoute
+                } else {
+                    variant.route.forVehicleProfile(profile)
+                },
+            )
+        }
+    }
+    return buildRouteVariants(
+        profileRoute,
+        response.alternates.map { it.forVehicleProfile(profile) },
+    )
 }
 
 /**

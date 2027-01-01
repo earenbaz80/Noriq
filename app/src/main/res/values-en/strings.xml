@@ -40,7 +40,8 @@
     <string name="route_error_generic">Could not calculate the route. Try again.</string>
     <string name="route_reroute_failed">Could not recalculate. Retrying…</string>
     <string name="route_need_location">Turn on your location to calculate the route.</string>
-    <string name="route_need_internet_offline">Offline. You need Internet to calculate a route; search works offline.</string>
+    <string name="route_need_internet_offline">Offline. To calculate a route, download a zone with routing data that covers the start and destination. Search still works offline.</string>
+    <string name="route_transit_offline">Public transit needs an Internet connection.</string>
     <string name="route_to">Destination</string>
     <string name="route_variant_fastest">Fastest</string>
     <string name="route_variant_shortest">Shortest</string>
@@ -131,7 +132,7 @@
     <string name="offline_switch_title">Use offline map</string>
     <string name="offline_switch_body">It turns on only when there is no Internet.</string>
     <string name="offline_download_button">Download new area</string>
-    <string name="offline_network_note">Place search works offline in downloaded zones. Routes still need a connection.</string>
+    <string name="offline_network_note">Place search and routing work offline in downloaded zones with routing data.</string>
     <string name="offline_need_network">You need an Internet connection to download an area.</string>
     <string name="offline_zones_title">Downloaded zones</string>
     <string name="offline_zones_empty">There are no downloaded zones yet.</string>
@@ -160,7 +161,8 @@
     <string name="offline_selection_body">Move the map to center the selection circle on the area you want to save.</string>
     <string name="offline_radius_option">%1$s km</string>
     <string name="offline_plan_summary">≈ %1$s · %2$d tiles</string>
-    <string name="offline_selection_note">Includes map, 3D buildings, Copernicus relief, a place index and OSM speed limits and cameras for offline warnings. Routes still need a connection.</string>
+    <string name="offline_selection_note">Includes map, 3D buildings, Copernicus relief, a place index, OSM speed limits and cameras for offline warnings, and offline routing data.</string>
+    <string name="offline_routing_license_note">Offline routing: BRouter (MIT license). Downloaded segments are OpenStreetMap data under the ODbL 1.0 license.</string>
     <string name="offline_download">Download</string>
     <string name="offline_cancel">Cancel</string>
     <string name="offline_downloading_title">Downloading area…</string>
@@ -214,7 +216,7 @@
     <string name="offline_place_empty">No results found. Try another name.</string>
     <string name="offline_place_preparing">Preparing area…</string>
     <string name="offline_place_prepare_error">Could not get the outline of the area. Try again.</string>
-    <string name="offline_place_plan_note">Includes map up to zoom %1$d, Copernicus relief, a place index and OSM speed limits and cameras. Routes still need a connection.</string>
+    <string name="offline_place_plan_note">Includes map up to zoom %1$d, Copernicus relief, a place index, OSM speed limits and cameras, and offline routing data.</string>
     <string name="offline_zone_details_place">%1$s · %2$s, %3$s</string>
 
     <string name="route_import_gpx">Import GPX</string>
@@ -343,6 +345,7 @@
     <string name="settings_topo_body">OpenTopoMap with contours, shading and trails, plus stronger 3D relief. Needs a connection.</string>
     <string name="settings_route_type_title">Route type</string>
     <string name="settings_route_type_body">Choose the fastest or the shortest route. Applied when calculating the route.</string>
+    <string name="settings_route_type_offline">Offline, a true shortest route is not calculated: the fastest route is used.</string>
     <string name="route_type_fastest">Fastest</string>
     <string name="route_type_shortest">Shortest</string>
     <string name="settings_avoid_tolls_title">Avoid toll roads</string>

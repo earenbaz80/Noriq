@@ -746,6 +746,7 @@ fun SettingsPanel(
     onVehicleProfileChange: (String) -> Unit,
     routeType: String,
     onRouteTypeChange: (String) -> Unit,
+    offline: Boolean = false,
     unitsMode: String,
     onUnitsModeChange: (String) -> Unit,
     timeFormat24h: Boolean,
@@ -877,6 +878,15 @@ fun SettingsPanel(
                 selectedValue = AppSettings.normalizeRouteType(routeType),
                 onSelect = onRouteTypeChange,
             )
+            if (offline) {
+                Text(
+                    text = stringResource(R.string.settings_route_type_offline),
+                    color = RetroMuted,
+                    fontSize = 11.5.sp,
+                    lineHeight = 15.sp,
+                    modifier = Modifier.padding(bottom = 6.dp),
+                )
+            }
             SettingSwitchGrid(
                 items = listOf(
                     SwitchOption(
