@@ -1,5 +1,6 @@
 package com.nvgps.app
 
+import android.app.PictureInPictureParams
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
@@ -7,6 +8,7 @@ import android.content.res.Configuration
 import android.content.res.Resources
 import android.graphics.Color
 import android.os.Bundle
+import android.util.Rational
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -38,6 +40,33 @@ private class LocalizedContext(base: Context, language: String) : ContextWrapper
 
 class MainActivity : ComponentActivity() {
     private val openSearchRequest = mutableStateOf(0)
+    private val pipActive = mutableStateOf(false)
+    private var pipAllowed = false
+
+    /** Abre la navegación en una ventana flotante (Picture-in-Picture). */
+    private fun enterPip() {
+        if (pipActive.value) return
+        runCatching {
+            enterPictureInPictureMode(
+                PictureInPictureParams.Builder()
+                    .setAspectRatio(Rational(16, 9))
+                    .build(),
+            )
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(
+        isInPictureInPictureMode: Boolean,
+        newConfig: Configuration,
+    ) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        pipActive.value = isInPictureInPictureMode
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (pipAllowed && !pipActive.value) enterPip()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -65,6 +94,9 @@ class MainActivity : ComponentActivity() {
                             settings.language = normalized
                             language = normalized
                         },
+                        pipActive = pipActive.value,
+                        onEnterPip = { enterPip() },
+                        onPipAllowedChange = { allowed -> pipAllowed = allowed },
                     )
                 }
             }

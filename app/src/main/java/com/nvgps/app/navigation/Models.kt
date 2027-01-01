@@ -154,6 +154,7 @@ enum class RouteVariantKind {
     FASTEST,
     SHORTEST,
     ECONOMICAL,
+    SCENIC,
     ALTERNATIVE,
 }
 

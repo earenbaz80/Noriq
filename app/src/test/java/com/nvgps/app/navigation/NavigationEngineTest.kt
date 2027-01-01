@@ -301,6 +301,21 @@ class NavigationEngineTest {
     }
 
     @Test
+    fun reportsCurrentStreetAndClearsItOnArrival() {
+        val session = NavigationSession(route(), templates = templates)
+        val begin = session.begin(start.latitude, start.longitude, 5f)
+        assertEquals("Calle A", begin.guidance.currentStreet)
+
+        val afterTurn = pointAtDistance(600.0)
+        val advancing = session.update(afterTurn.latitude, afterTurn.longitude, 5f)
+        assertEquals("Calle B", advancing.guidance.currentStreet)
+
+        val arrived = session.update(finish.latitude, finish.longitude, 5f)
+        assertTrue(arrived.guidance.arrived)
+        assertNull(arrived.guidance.currentStreet)
+    }
+
+    @Test
     fun beginUsesCustomOpeningMessage() {
         val session = NavigationSession(route(), "Ruta recalculada.", templates)
         val update = session.begin(start.latitude, start.longitude, 5f)

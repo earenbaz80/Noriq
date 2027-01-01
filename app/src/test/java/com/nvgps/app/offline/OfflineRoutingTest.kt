@@ -80,6 +80,36 @@ class OfflineRoutingTest {
     }
 
     @Test
+    fun offlinePreferredVariantFollowsRouteMode() {
+        val car = OfflineRouting.preferredVariantFor(
+            com.nvgps.app.navigation.RouteOptions(economical = true),
+            null,
+        )
+        assertEquals(RouteVariantKind.ECONOMICAL, car)
+
+        val explicit = OfflineRouting.preferredVariantFor(
+            com.nvgps.app.navigation.RouteOptions(economical = true),
+            RouteVariantKind.ALTERNATIVE,
+        )
+        assertEquals(RouteVariantKind.ALTERNATIVE, explicit)
+
+        val scenic = OfflineRouting.preferredVariantFor(
+            com.nvgps.app.navigation.RouteOptions(scenic = true),
+            null,
+        )
+        assertNull(scenic)
+
+        val bicycle = OfflineRouting.preferredVariantFor(
+            com.nvgps.app.navigation.RouteOptions(
+                economical = true,
+                profile = VehicleProfile.BICYCLE,
+            ),
+            null,
+        )
+        assertNull(bicycle)
+    }
+
+    @Test
     fun picksProfileForEachVehicle() {
         assertEquals("car-fast.brf", OfflineRouting.profileFor(VehicleProfile.CAR))
         assertEquals(

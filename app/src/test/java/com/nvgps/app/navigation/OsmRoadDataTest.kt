@@ -376,6 +376,46 @@ class OsmRoadDataTest {
     }
 
     @Test
+    fun parsesTrafficSignsAndMergesThem() {
+        val body = """{"elements":[
+            {"type":"node","id":11,"lat":40.001,"lon":-3.7,"tags":{"highway":"stop"}},
+            {"type":"node","id":12,"lat":40.002,"lon":-3.7,"tags":{"highway":"give_way"}},
+            {"type":"node","id":13,"lat":40.003,"lon":-3.7,"tags":{"highway":"crossing"}},
+            {"type":"node","id":14,"lat":40.004,"lon":-3.7,"tags":{"highway":"traffic_signals"}}
+        ]}"""
+        val parsed = OsmRoadData.parseResponse(body)
+        assertEquals(2, parsed.trafficSigns.size)
+        val stop = parsed.trafficSigns.first { it.id == 11L }
+        assertEquals(TrafficSignKind.STOP, stop.kind)
+        assertEquals(40.001, stop.latitude, 1e-9)
+        val giveWay = parsed.trafficSigns.first { it.id == 12L }
+        assertEquals(TrafficSignKind.GIVE_WAY, giveWay.kind)
+        assertEquals(1, parsed.crossings.size)
+        assertEquals(1, parsed.signals.size)
+
+        val merged = OsmRoadData.mergeResponses(
+            primary = OsmRoadResponse(
+                trafficSigns = listOf(TrafficSign(11L, 40.0, -3.7, TrafficSignKind.STOP)),
+            ),
+            fallback = OsmRoadResponse(
+                trafficSigns = listOf(
+                    TrafficSign(11L, 39.9, -3.8, TrafficSignKind.STOP),
+                    TrafficSign(21L, 40.1, -3.6, TrafficSignKind.GIVE_WAY),
+                ),
+            ),
+        )
+        assertEquals(listOf(11L, 21L), merged.trafficSigns.map { it.id })
+        assertEquals(40.0, merged.trafficSigns.first().latitude, 1e-9)
+
+        val routeQuery = OsmRoadData.buildRoadQuery(route())!!
+        assertTrue(routeQuery.contains("node[\"highway\"=\"stop\"]"))
+        assertTrue(routeQuery.contains("node[\"highway\"=\"give_way\"]"))
+        val zoneQuery = OsmRoadData.buildRoadQueryForBounds(40.0, -3.8, 40.1, -3.6)
+        assertTrue(zoneQuery.contains("node[\"highway\"=\"stop\"]"))
+        assertTrue(zoneQuery.contains("node[\"highway\"=\"give_way\"]"))
+    }
+
+    @Test
     fun mergeResponsesKeepsCrossingsFromBothSources() {
         val merged = OsmRoadData.mergeResponses(
             primary = OsmRoadResponse(crossings = listOf(OsmCrossing(1L, 40.0, -3.7))),

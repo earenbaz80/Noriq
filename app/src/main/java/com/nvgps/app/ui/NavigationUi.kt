@@ -56,6 +56,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -98,6 +99,7 @@ import com.nvgps.app.navigation.CountryRules
 import com.nvgps.app.navigation.CruiseGuidance
 import com.nvgps.app.navigation.LaneDirection
 import com.nvgps.app.navigation.LaneGuide
+import com.nvgps.app.navigation.LiveAlternative
 import com.nvgps.app.navigation.ModeEstimate
 import com.nvgps.app.navigation.NavigationGuidance
 import com.nvgps.app.navigation.OsmLimitsState
@@ -105,6 +107,8 @@ import com.nvgps.app.navigation.SpeedCameraType
 import com.nvgps.app.navigation.PlaceResult
 import com.nvgps.app.navigation.RouteBarEvent
 import com.nvgps.app.navigation.RouteBarEventKind
+import com.nvgps.app.navigation.RouteElevationProfile
+import com.nvgps.app.navigation.RoutePlace
 import com.nvgps.app.navigation.RouteResult
 import com.nvgps.app.navigation.RouteVariant
 import com.nvgps.app.navigation.RouteVariantKind
@@ -129,6 +133,7 @@ import com.nvgps.app.ui.theme.RetroRose
 import com.nvgps.app.ui.theme.RetroSand
 import com.nvgps.app.ui.theme.RetroSky
 import com.nvgps.app.ui.theme.RetroSkySoft
+import com.nvgps.app.ui.theme.RetroSunSoft
 import com.nvgps.app.ui.theme.RetroTeal
 import com.nvgps.app.ui.theme.RetroTealSoft
 import com.nvgps.app.ui.theme.OverlayTextShadow
@@ -654,6 +659,11 @@ fun RouteSummaryCard(
     onSelectTransit: ((Int) -> Unit)? = null,
     onSelectTransitStop: ((TransitStopRef) -> Unit)? = null,
     arrivalEpochMillis: Long? = null,
+    elevationProfile: RouteElevationProfile? = null,
+    elevationLoading: Boolean = false,
+    places: List<RoutePlace> = emptyList(),
+    placesLoading: Boolean = false,
+    onSelectPlace: ((RoutePlace) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val transitActive = AppSettings.normalizeProfile(profile) == AppSettings.PROFILE_TRANSIT
@@ -743,7 +753,9 @@ fun RouteSummaryCard(
                     )
                 }
                 Spacer(Modifier.height(10.dp))
-            } else if (!transitActive && variants.size > 1 && onSelectVariant != null) {
+            } else if (!transitActive && onSelectVariant != null &&
+                (variants.size > 1 || variants.singleOrNull()?.kind in MODE_VARIANT_KINDS)
+            ) {
                 Spacer(Modifier.height(10.dp))
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -795,6 +807,16 @@ fun RouteSummaryCard(
                         )
                     }
                 }
+                if (hasRouteExtras(elevationProfile, elevationLoading, places, placesLoading)) {
+                    Spacer(Modifier.height(8.dp))
+                    RouteExtrasSection(
+                        elevationProfile = elevationProfile,
+                        elevationLoading = elevationLoading,
+                        places = places,
+                        placesLoading = placesLoading,
+                        onSelectPlace = onSelectPlace,
+                    )
+                }
             } else {
                 RouteMeta(
                     route = route,
@@ -804,6 +826,16 @@ fun RouteSummaryCard(
                     onExportGpx = onExportGpx,
                     connections = connections,
                 )
+                if (hasRouteExtras(elevationProfile, elevationLoading, places, placesLoading)) {
+                    Spacer(Modifier.height(6.dp))
+                    RouteExtrasSection(
+                        elevationProfile = elevationProfile,
+                        elevationLoading = elevationLoading,
+                        places = places,
+                        placesLoading = placesLoading,
+                        onSelectPlace = onSelectPlace,
+                    )
+                }
                 Spacer(Modifier.height(10.dp))
                 if (onSimulate != null) {
                     RouteStartButton(
@@ -834,6 +866,123 @@ fun RouteSummaryCard(
                 }
             }
         }
+        }
+    }
+}
+
+private fun hasRouteExtras(
+    profile: RouteElevationProfile?,
+    elevationLoading: Boolean,
+    places: List<RoutePlace>,
+    placesLoading: Boolean,
+): Boolean = profile != null || elevationLoading || places.isNotEmpty() || placesLoading
+
+private fun placeCategoryLabelRes(category: String): Int = when (category) {
+    "food" -> R.string.poi_category_food
+    "fuel" -> R.string.poi_category_fuel
+    "parking" -> R.string.poi_category_parking
+    "lodging" -> R.string.poi_category_lodging
+    "health" -> R.string.poi_category_health
+    "shopping" -> R.string.poi_category_shopping
+    "transit" -> R.string.poi_category_transit
+    "leisure" -> R.string.poi_category_leisure
+    else -> R.string.poi_category_shopping
+}
+
+@Composable
+private fun RouteExtrasSection(
+    elevationProfile: RouteElevationProfile?,
+    elevationLoading: Boolean,
+    places: List<RoutePlace>,
+    placesLoading: Boolean,
+    onSelectPlace: ((RoutePlace) -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier = modifier.fillMaxWidth()) {
+        if (elevationProfile != null) {
+            Text(
+                text = stringResource(R.string.route_elevation_title),
+                color = RetroMuted,
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+            )
+            Spacer(Modifier.height(2.dp))
+            ElevationProfileChart(profile = elevationProfile, modifier = Modifier.fillMaxWidth())
+        } else if (elevationLoading) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(11.dp),
+                    color = RetroTeal,
+                    strokeWidth = 1.6.dp,
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = stringResource(R.string.route_elevation_title),
+                    color = RetroMuted,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+        }
+        if (placesLoading || places.isNotEmpty()) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = stringResource(R.string.route_places_title),
+                color = RetroMuted,
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+            )
+            if (placesLoading && places.isEmpty()) {
+                Spacer(Modifier.height(2.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(11.dp),
+                        color = RetroTeal,
+                        strokeWidth = 1.6.dp,
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(R.string.route_places_loading),
+                        color = UiTextSecondary,
+                        fontSize = 11.sp,
+                    )
+                }
+            } else {
+                places.take(4).forEach { place ->
+                    val clickable = if (onSelectPlace != null) {
+                        Modifier
+                            .fillMaxWidth()
+                            .pressSink()
+                            .plainClickable { onSelectPlace(place) }
+                    } else {
+                        Modifier.fillMaxWidth()
+                    }
+                    Row(
+                        modifier = clickable.padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = place.name,
+                            color = UiTextPrimary,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(placeCategoryLabelRes(place.category)) +
+                                " · " + formatDistanceMeters(place.routeProgressMeters),
+                            color = RetroMuted,
+                            fontSize = 10.sp,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -988,12 +1137,14 @@ private fun RouteVariantChip(
         RouteVariantKind.FASTEST -> RetroTeal
         RouteVariantKind.SHORTEST -> RetroSky
         RouteVariantKind.ECONOMICAL -> RetroPlum
+        RouteVariantKind.SCENIC -> RetroMustard
         RouteVariantKind.ALTERNATIVE -> UiBlue
     }
     val background = when (variant.kind) {
         RouteVariantKind.FASTEST -> RetroTealSoft
         RouteVariantKind.SHORTEST -> RetroSkySoft
         RouteVariantKind.ECONOMICAL -> RetroPlumSoft
+        RouteVariantKind.SCENIC -> RetroSunSoft
         RouteVariantKind.ALTERNATIVE -> UiSoftBlue
     }
     Surface(
@@ -1029,6 +1180,7 @@ private fun variantLabelRes(kind: RouteVariantKind): Int = when (kind) {
     RouteVariantKind.FASTEST -> R.string.route_variant_fastest
     RouteVariantKind.SHORTEST -> R.string.route_variant_shortest
     RouteVariantKind.ECONOMICAL -> R.string.route_variant_economical
+    RouteVariantKind.SCENIC -> R.string.route_variant_scenic
     RouteVariantKind.ALTERNATIVE -> R.string.route_variant_alternative
 }
 
@@ -1628,6 +1780,8 @@ fun NavigationHud(
     use24h: Boolean = true,
     limitsState: OsmLimitsState? = null,
     onReportSpeedLimit: (() -> Unit)? = null,
+    liveAlternative: LiveAlternative? = null,
+    onAcceptLiveAlternative: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -1710,6 +1864,12 @@ fun NavigationHud(
                         metric = metric,
                     )
                 }
+                if (liveAlternative != null && !isRerouting && onAcceptLiveAlternative != null) {
+                    LiveAlternativeCard(
+                        alternative = liveAlternative,
+                        onAccept = onAcceptLiveAlternative,
+                    )
+                }
                 if (hasNavigationExtras(guidance)) {
                     NavigationAlertCards(guidance = guidance, metric = metric)
                 }
@@ -1725,6 +1885,56 @@ fun NavigationHud(
                     NavigationLimitStatusCard(state = state)
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun LiveAlternativeCard(
+    alternative: LiveAlternative,
+    onAccept: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = RetroTealSoft,
+        shadowElevation = 8.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .pressSink()
+            .plainClickable(onClick = onAccept),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.nav_alt_live_title),
+                    color = RetroTeal,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                )
+                Text(
+                    text = stringResource(
+                        R.string.nav_alt_live,
+                        formatDuration(alternative.timeSavedSeconds.coerceAtLeast(0.0)),
+                        formatDistanceMeters(alternative.route.distanceMeters),
+                    ),
+                    color = RetroInk,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = stringResource(R.string.nav_alt_switch),
+                color = RetroTeal,
+                fontWeight = FontWeight.Bold,
+                fontSize = 12.sp,
+            )
         }
     }
 }
@@ -2428,6 +2638,29 @@ fun CruiseHud(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            guidance?.currentStreet?.takeIf { it.isNotBlank() }?.let { street ->
+                Text(
+                    text = street,
+                    color = UiTextSecondary,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            guidance?.nextExitDistanceMeters?.let { distance ->
+                val ref = guidance.nextExitRef?.takeIf { it.isNotBlank() }
+                val base = if (ref != null) {
+                    stringResource(R.string.cruise_exit_ahead, ref, formatDistanceMeters(distance))
+                } else {
+                    stringResource(R.string.cruise_exit_ahead_no_ref, formatDistanceMeters(distance))
+                }
+                val name = guidance.nextExitName?.takeIf { it.isNotBlank() }
+                CompactAlertChip(
+                    text = if (name != null) "$base · $name" else base,
+                    color = RetroTeal,
+                )
+            }
             restrictedCountryName?.let { name ->
                 Text(
                     text = stringResource(R.string.cruise_radar_restricted, name),
@@ -2630,6 +2863,21 @@ fun TachometerOverlay(
     }
 }
 
+private val RECTANGULAR_SIGN_COUNTRIES = setOf("us", "ca", "au", "mx")
+
+private val MODE_VARIANT_KINDS = setOf(
+    RouteVariantKind.ECONOMICAL,
+    RouteVariantKind.SCENIC,
+)
+
+/** Estilo de las señales de límite según el país de la ruta. */
+data class SpeedSignStyle(
+    val countryCode: String? = null,
+    val byCountry: Boolean = true,
+)
+
+val LocalSpeedSignStyle = compositionLocalOf { SpeedSignStyle() }
+
 @Composable
 fun SpeedLimitSign(
     limitKmh: Int,
@@ -2638,10 +2886,17 @@ fun SpeedLimitSign(
     modifier: Modifier = Modifier,
     fontSize: TextUnit = 15.sp,
 ) {
+    val signStyle = LocalSpeedSignStyle.current
+    val country = signStyle.countryCode?.trim()?.lowercase().orEmpty()
+    val rectangular = if (signStyle.byCountry && country.isNotEmpty()) {
+        country in RECTANGULAR_SIGN_COUNTRIES
+    } else {
+        !metric
+    }
     val limitValue = if (metric) limitKmh else (limitKmh / 1.609344f).roundToInt()
     val fillColor = if (overLimit) Color(0xFFD32F2F) else Color.White
     val textColor = if (overLimit) Color.White else Color(0xFF1C1C1E)
-    if (metric) {
+    if (!rectangular) {
         Box(modifier = modifier, contentAlignment = Alignment.Center) {
             Canvas(modifier = Modifier.matchParentSize()) {
                 val radius = size.minDimension / 2f
@@ -2687,6 +2942,28 @@ fun SpeedLimitSign(
                 maxLines = 1,
             )
         }
+    }
+}
+
+@Composable
+fun MapStatusPill(
+    text: String,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = Color(0xCC1B2A4A),
+        modifier = modifier,
+    ) {
+        Text(
+            text = text,
+            color = Color.White,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+        )
     }
 }
 

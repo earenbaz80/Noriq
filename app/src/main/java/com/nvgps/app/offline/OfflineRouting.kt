@@ -108,12 +108,14 @@ object OfflineRouting {
         }
         val params = profileParams(options)
         val motorized = options.profile.motorized
-        if (preferred == RouteVariantKind.ECONOMICAL && motorized) {
+        // La ruta escénica no tiene perfil sin conexión: se usa la más rápida.
+        val wanted = preferredVariantFor(options, preferred)
+        if (wanted == RouteVariantKind.ECONOMICAL && motorized) {
             val route = runRoute(
                 fromLatitude, fromLongitude, toLatitude, toLongitude,
                 store, "car-eco.brf", params + mapOf("avoid_toll" to "1"), 0,
             )
-            return RouteResponse(route = route, variants = listOf(RouteVariant(preferred, route)))
+            return RouteResponse(route = route, variants = listOf(RouteVariant(wanted, route)))
         }
         val baseRoutes = ArrayList<RouteResult>()
         baseRoutes.add(
@@ -123,8 +125,8 @@ object OfflineRouting {
             ),
         )
         val wantExtras = allowsOfflineVariants(baseRoutes.first().distanceMeters) && (
-            (preferred == null && options.alternates > 0) ||
-                preferred == RouteVariantKind.ALTERNATIVE
+            (wanted == null && options.alternates > 0) ||
+                wanted == RouteVariantKind.ALTERNATIVE
             )
         var ecoRoute: RouteResult? = null
         if (wantExtras) {
@@ -143,7 +145,7 @@ object OfflineRouting {
                     )
                 }.getOrNull()
             }
-            val maxAlternatives = if (preferred == RouteVariantKind.ALTERNATIVE) {
+            val maxAlternatives = if (wanted == RouteVariantKind.ALTERNATIVE) {
                 2
             } else {
                 min(2, options.alternates)
@@ -157,11 +159,11 @@ object OfflineRouting {
             }
         }
         val variants = selectOfflineVariants(baseRoutes, ecoRoute)
-        if (preferred != null) {
-            val desiredKind = if (preferred == RouteVariantKind.SHORTEST) {
+        if (wanted != null) {
+            val desiredKind = if (wanted == RouteVariantKind.SHORTEST || wanted == RouteVariantKind.SCENIC) {
                 RouteVariantKind.FASTEST
             } else {
-                preferred
+                wanted
             }
             val chosen = variants.firstOrNull { it.kind == desiredKind } ?: variants.first()
             return RouteResponse(
@@ -172,6 +174,16 @@ object OfflineRouting {
         val primary = variants.firstOrNull { it.kind == RouteVariantKind.FASTEST }?.route
             ?: variants.first().route
         return RouteResponse(route = primary, variants = variants)
+    }
+
+    /** Variante sin conexión que corresponde a las opciones de cálculo activas. */
+    internal fun preferredVariantFor(
+        options: RouteOptions,
+        preferred: RouteVariantKind?,
+    ): RouteVariantKind? = when {
+        preferred != null -> preferred
+        options.economical && options.profile.motorized -> RouteVariantKind.ECONOMICAL
+        else -> null
     }
 
     private fun runRoute(

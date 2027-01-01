@@ -107,6 +107,30 @@ class AppSettings(context: Context) {
             prefs.edit().putString(KEY_ROUTE_TYPE, normalizeRouteType(value)).apply()
         }
 
+    var autozoomEnabled: Boolean
+        get() = prefs.getBoolean(KEY_AUTOZOOM, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_AUTOZOOM, value).apply()
+        }
+
+    var liveAlternativesEnabled: Boolean
+        get() = prefs.getBoolean(KEY_LIVE_ALTERNATIVES, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_LIVE_ALTERNATIVES, value).apply()
+        }
+
+    var showPlacesOnRoute: Boolean
+        get() = prefs.getBoolean(KEY_PLACES_ROUTE, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_PLACES_ROUTE, value).apply()
+        }
+
+    var signColorByCountry: Boolean
+        get() = prefs.getBoolean(KEY_SIGN_COLOR, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_SIGN_COLOR, value).apply()
+        }
+
     var vehicleProfile: String
         get() = normalizeProfile(prefs.getString(KEY_VEHICLE_PROFILE, PROFILE_CAR))
         set(value) {
@@ -345,6 +369,8 @@ class AppSettings(context: Context) {
         const val ORIENT_HEADING = "heading"
         const val ROUTE_FASTEST = "fastest"
         const val ROUTE_SHORTEST = "shortest"
+        const val ROUTE_ECONOMICAL = "economical"
+        const val ROUTE_SCENIC = "scenic"
         const val PROFILE_CAR = "car"
         const val PROFILE_MOTORCYCLE = "motorcycle"
         const val PROFILE_BICYCLE = "bicycle"
@@ -421,6 +447,10 @@ class AppSettings(context: Context) {
         private const val KEY_AVOID_UNPAVED = "avoid_unpaved"
         private const val KEY_AVOID_TUNNELS = "avoid_tunnels"
         private const val KEY_ROUTE_TYPE = "route_type"
+        private const val KEY_AUTOZOOM = "autozoom_enabled"
+        private const val KEY_LIVE_ALTERNATIVES = "live_alternatives"
+        private const val KEY_PLACES_ROUTE = "places_on_route"
+        private const val KEY_SIGN_COLOR = "sign_color_by_country"
         private const val KEY_VEHICLE_PROFILE = "vehicle_profile"
         private const val KEY_POI_CATEGORIES = "poi_categories"
 
@@ -500,8 +530,12 @@ class AppSettings(context: Context) {
         fun normalizeOrientation(mode: String?): String =
             if (mode == ORIENT_NORTH) ORIENT_NORTH else ORIENT_HEADING
 
-        fun normalizeRouteType(mode: String?): String =
-            if (mode == ROUTE_SHORTEST) ROUTE_SHORTEST else ROUTE_FASTEST
+        fun normalizeRouteType(mode: String?): String = when (mode) {
+            ROUTE_SHORTEST -> ROUTE_SHORTEST
+            ROUTE_ECONOMICAL -> ROUTE_ECONOMICAL
+            ROUTE_SCENIC -> ROUTE_SCENIC
+            else -> ROUTE_FASTEST
+        }
 
         fun normalizeStartView(mode: String?): String =
             if (mode == START_VIEW_2D) START_VIEW_2D else START_VIEW_3D
