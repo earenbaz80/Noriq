@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 
 let MockMap;
 const markers = [];
+const popups = [];
 
 function setupDom() {
     const canvasContext = {
@@ -41,7 +42,15 @@ function setupDom() {
                 appendChild(child) {
                     this.children.push(child);
                 },
-                addEventListener() {},
+                listeners: {},
+                addEventListener(type, handler) {
+                    (this.listeners[type] || (this.listeners[type] = [])).push(handler);
+                },
+                click() {
+                    (this.listeners.click || []).forEach((handler) =>
+                        handler({ stopPropagation() {} })
+                    );
+                },
                 classList: { add() {}, remove() {}, toggle() {} },
             };
         },
@@ -207,6 +216,30 @@ function setupMaplibre() {
                 this.options = options;
             }
         },
+        Popup: class {
+            constructor(options) {
+                this.options = options;
+                this.removed = false;
+                popups.push(this);
+            }
+            setLngLat(coords) {
+                this.lngLat = coords;
+                return this;
+            }
+            setDOMContent(node) {
+                this.content = node;
+                return this;
+            }
+            addTo(map) {
+                this.map = map;
+                this.open = true;
+                return this;
+            }
+            remove() {
+                this.removed = true;
+                this.open = false;
+            }
+        },
     };
     globalThis.window = {
         maplibregl: globalThis.maplibregl,
@@ -295,5 +328,38 @@ describe('Roadworks and closures layer', () => {
 
         window.NvGps.setRoadEvents([]);
         expect(visible.every((marker) => marker.removed)).toBe(true);
+    });
+
+    test('opens a popup with kind, street and note when a marker is tapped', () => {
+        window.NvGps.setRoadEvents([
+            { id: 1, kind: 'closure', lat: 47.07, lon: 15.44, label: 'Corte', name: 'Raubergasse', detail: 'Reapertura: 2027-05' },
+            { id: 2, kind: 'works', lat: 47.08, lon: 15.45, label: 'Obras', name: 'Schörgelgasse', detail: '' },
+        ]);
+        const roadMarkers = markers.filter(
+            (marker) => marker.element && marker.element.className.includes('nv-road-event-marker') && !marker.removed
+        );
+        expect(roadMarkers.length).toBe(2);
+        expect(roadMarkers[0].element.attributes.role).toBe('button');
+
+        roadMarkers[0].element.click();
+        expect(popups.length).toBe(1);
+        const first = popups[0];
+        expect(first.open).toBe(true);
+        expect(first.lngLat).toEqual([15.44, 47.07]);
+        expect(first.content.className).toBe('nv-road-event-popup');
+        expect(first.content.children[0].textContent).toBe('Corte · Raubergasse');
+        expect(first.content.children[1].textContent).toBe('Reapertura: 2027-05');
+
+        // Al tocar otro marcador se cierra el popup anterior y se abre el nuevo.
+        roadMarkers[1].element.click();
+        expect(first.removed).toBe(true);
+        expect(popups.length).toBe(2);
+        expect(popups[1].content.children.length).toBe(1);
+        expect(popups[1].content.children[0].textContent).toBe('Obras · Schörgelgasse');
+
+        // Al ocultar la capa se cierra el popup abierto.
+        window.NvGps.setRoadEventsVisible(false);
+        expect(popups[1].removed).toBe(true);
+        window.NvGps.setRoadEventsVisible(true);
     });
 });

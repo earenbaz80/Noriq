@@ -4180,8 +4180,48 @@
             '</svg>'
     };
 
+    var roadEventPopup = null;
+
+    function closeRoadEventPopup() {
+        if (!roadEventPopup) return;
+        try {
+            roadEventPopup.remove();
+        } catch (error) {
+            console.warn('No se pudo cerrar el detalle de la obra', error);
+        }
+        roadEventPopup = null;
+    }
+
+    function showRoadEventPopup(item, label, name, detail) {
+        if (!map) return;
+        closeRoadEventPopup();
+        var content = document.createElement('div');
+        content.className = 'nv-road-event-popup';
+        var title = document.createElement('div');
+        title.className = 'nv-road-event-popup__title';
+        title.textContent = label + (name ? ' · ' + name : '');
+        content.appendChild(title);
+        if (detail) {
+            var note = document.createElement('div');
+            note.className = 'nv-road-event-popup__note';
+            note.textContent = detail;
+            content.appendChild(note);
+        }
+        roadEventPopup = new maplibregl.Popup({
+            closeButton: true,
+            closeOnClick: true,
+            offset: 16,
+            maxWidth: '240px',
+            className: 'nv-road-event-popup-wrap'
+        })
+            .setLngLat([item.lon, item.lat])
+            .setDOMContent(content)
+            .addTo(map);
+    }
+
     function renderRoadEvents() {
         if (!map || !isReady) return;
+        closeRoadEventPopup();
         clearDomMarkers(roadEventMarkers);
         if (!showRoadEventsEnabled || !Array.isArray(roadEventsData)) return;
         var limit = Math.min(roadEventsData.length, 150);
@@ -4198,9 +4238,15 @@
             var name = typeof item.name === 'string' ? item.name : '';
             var detail = typeof item.detail === 'string' ? item.detail : '';
             var text = label + (name ? ' · ' + name : '') + (detail ? ' · ' + detail : '');
-            element.setAttribute('role', 'img');
+            element.setAttribute('role', 'button');
             element.setAttribute('aria-label', text);
             element.setAttribute('title', text);
+            (function (event, kindLabel, eventName, eventDetail) {
+                element.addEventListener('click', function (clickEvent) {
+                    if (clickEvent && clickEvent.stopPropagation) clickEvent.stopPropagation();
+                    showRoadEventPopup(event, kindLabel, eventName, eventDetail);
+                });
+            })(item, label, name, detail);
             var marker = new maplibregl.Marker({
                 element: element,
                 anchor: 'center'
