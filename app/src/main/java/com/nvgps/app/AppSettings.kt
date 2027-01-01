@@ -305,6 +305,20 @@ class AppSettings(context: Context) {
     companion object {
         const val LANGUAGE_SPANISH = "es"
         const val LANGUAGE_ENGLISH = "en"
+        const val LANGUAGE_GERMAN = "de"
+        const val LANGUAGE_FRENCH = "fr"
+        const val LANGUAGE_ITALIAN = "it"
+        const val LANGUAGE_RUSSIAN = "ru"
+        const val LANGUAGE_JAPANESE = "ja"
+        private val SUPPORTED_LANGUAGES = setOf(
+            LANGUAGE_SPANISH,
+            LANGUAGE_ENGLISH,
+            LANGUAGE_GERMAN,
+            LANGUAGE_FRENCH,
+            LANGUAGE_ITALIAN,
+            LANGUAGE_RUSSIAN,
+            LANGUAGE_JAPANESE,
+        )
         const val UNITS_AUTO = "auto"
         const val UNITS_METRIC = "metric"
         const val UNITS_IMPERIAL = "imperial"
@@ -403,8 +417,13 @@ class AppSettings(context: Context) {
         private const val KEY_VEHICLE_PROFILE = "vehicle_profile"
         private const val KEY_POI_CATEGORIES = "poi_categories"
 
-        fun normalizeLanguage(tag: String?): String =
-            if (tag == LANGUAGE_ENGLISH) LANGUAGE_ENGLISH else LANGUAGE_SPANISH
+        fun normalizeLanguage(tag: String?): String {
+            val code = tag?.trim()
+                ?.substringBefore('-')
+                ?.substringBefore('_')
+                ?.lowercase()
+            return if (code != null && code in SUPPORTED_LANGUAGES) code else LANGUAGE_SPANISH
+        }
 
         fun normalizeUnits(mode: String?): String = when (mode) {
             UNITS_METRIC -> UNITS_METRIC

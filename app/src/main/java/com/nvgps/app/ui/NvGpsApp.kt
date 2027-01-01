@@ -407,7 +407,16 @@ fun NvGpsApp(
     val activeProfile = VehicleProfile.fromKey(vehicleProfile)
     val motorizedVehicle = activeProfile.motorized
     val cardinalLabels = remember(language) {
-        listOf("N", "E", "S", if (language == AppSettings.LANGUAGE_ENGLISH) "W" else "O")
+        when (language) {
+            AppSettings.LANGUAGE_ENGLISH -> listOf("N", "E", "S", "W")
+            AppSettings.LANGUAGE_GERMAN -> listOf("N", "O", "S", "W")
+            AppSettings.LANGUAGE_FRENCH,
+            AppSettings.LANGUAGE_ITALIAN,
+            -> listOf("N", "E", "S", "O")
+            AppSettings.LANGUAGE_RUSSIAN -> listOf("С", "В", "Ю", "З")
+            AppSettings.LANGUAGE_JAPANESE -> listOf("北", "東", "南", "西")
+            else -> listOf("N", "E", "S", "O")
+        }
     }
     val useMetric = AppSettings.useMetric(unitsMode, countryRules?.metric)
     val previewActive = destination != null && !isNavigating
@@ -1236,7 +1245,15 @@ fun NvGpsApp(
     }
 
     val voiceSearch = rememberVoiceSearch(
-        localeTag = if (language == AppSettings.LANGUAGE_ENGLISH) "en-US" else "es-ES",
+        localeTag = when (language) {
+            AppSettings.LANGUAGE_ENGLISH -> "en-US"
+            AppSettings.LANGUAGE_GERMAN -> "de-DE"
+            AppSettings.LANGUAGE_FRENCH -> "fr-FR"
+            AppSettings.LANGUAGE_ITALIAN -> "it-IT"
+            AppSettings.LANGUAGE_RUSSIAN -> "ru-RU"
+            AppSettings.LANGUAGE_JAPANESE -> "ja-JP"
+            else -> "es-ES"
+        },
         onResult = { text ->
             searchQuery = text
             submitSearch(text)

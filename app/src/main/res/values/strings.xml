@@ -370,6 +370,11 @@
     <string name="settings_language_body">Elige el idioma de la interfaz.</string>
     <string name="language_spanish">Español</string>
     <string name="language_english">English</string>
+    <string name="language_german">Deutsch</string>
+    <string name="language_french">Français</string>
+    <string name="language_italian">Italiano</string>
+    <string name="language_russian">Русский</string>
+    <string name="language_japanese">日本語</string>
 
     <string name="settings_orientation_title">Orientación del mapa</string>
     <string name="settings_orientation_body">Norte arriba mantiene el norte fijo. Rumbo de marcha gira el mapa hacia donde avanzas.</string>

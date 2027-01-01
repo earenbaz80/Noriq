@@ -370,6 +370,11 @@
     <string name="settings_language_body">Choose the interface language.</string>
     <string name="language_spanish">Español</string>
     <string name="language_english">English</string>
+    <string name="language_german">Deutsch</string>
+    <string name="language_french">Français</string>
+    <string name="language_italian">Italiano</string>
+    <string name="language_russian">Русский</string>
+    <string name="language_japanese">日本語</string>
 
     <string name="settings_orientation_title">Map orientation</string>
     <string name="settings_orientation_body">North up keeps north fixed. Heading up turns the map to the direction you are moving.</string>

@@ -316,6 +316,11 @@ private fun LanguageOptions(
     val options = listOf(
         AppSettings.LANGUAGE_SPANISH to stringResource(R.string.language_spanish),
         AppSettings.LANGUAGE_ENGLISH to stringResource(R.string.language_english),
+        AppSettings.LANGUAGE_GERMAN to stringResource(R.string.language_german),
+        AppSettings.LANGUAGE_FRENCH to stringResource(R.string.language_french),
+        AppSettings.LANGUAGE_ITALIAN to stringResource(R.string.language_italian),
+        AppSettings.LANGUAGE_RUSSIAN to stringResource(R.string.language_russian),
+        AppSettings.LANGUAGE_JAPANESE to stringResource(R.string.language_japanese),
     )
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         options.forEach { (code, label) ->
