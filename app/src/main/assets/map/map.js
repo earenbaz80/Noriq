@@ -2154,28 +2154,37 @@
         routeTurnPulses = [];
     }
 
-    // Pulso del próximo giro: solo se enciende cuando la maniobra está a
-    // menos de TURN_PULSE_METERS por delante del avance actual.
+    // Solo se muestra la tarjeta del próximo giro. El pulso se enciende
+    // cuando esa maniobra está a menos de TURN_PULSE_METERS por delante.
     var TURN_PULSE_METERS = 60;
 
     function updateTurnPulse() {
         if (!routeTurnPulses.length) return;
-        var nearest = -1;
+        var nextIndex = 0;
+        var nextAhead = null;
         if (lastLocation && routeGeometry && routeGeometry.length > 1) {
             var userProgress = nearestRouteProgress(lastLocation.longitude, lastLocation.latitude);
-            var bestAhead = TURN_PULSE_METERS + 1;
+            var bestAhead = Infinity;
+            nextIndex = -1;
             for (var i = 0; i < routeTurnPulses.length; i++) {
                 var ahead = routeTurnPulses[i].progress - userProgress;
-                if (ahead < -2 || ahead > TURN_PULSE_METERS) continue;
+                if (ahead < -2) continue;
                 if (ahead < bestAhead) {
                     bestAhead = ahead;
-                    nearest = i;
+                    nextIndex = i;
+                    nextAhead = ahead;
                 }
             }
         }
         for (var j = 0; j < routeTurnPulses.length; j++) {
-            if (j === nearest) routeTurnPulses[j].element.classList.add('nv-turn-marker--imminent');
-            else routeTurnPulses[j].element.classList.remove('nv-turn-marker--imminent');
+            var item = routeTurnPulses[j];
+            var isNext = j === nextIndex;
+            item.element.style.display = isNext ? '' : 'none';
+            if (isNext && nextAhead !== null && nextAhead <= TURN_PULSE_METERS) {
+                item.element.classList.add('nv-turn-marker--imminent');
+            } else {
+                item.element.classList.remove('nv-turn-marker--imminent');
+            }
         }
     }
 
@@ -2283,6 +2292,7 @@
             var turn = turns[i];
             var element = document.createElement('div');
             element.className = 'nv-turn-marker';
+            element.style.display = 'none';
             element.setAttribute('aria-label', 'Giro');
             var pulse = document.createElement('span');
             pulse.className = 'nv-turn-marker__pulse';

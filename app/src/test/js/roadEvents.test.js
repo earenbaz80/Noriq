@@ -248,6 +248,35 @@ describe('Roadworks and closures layer', () => {
         expect(roadMarkers[1].element.innerHTML).toContain('<svg');
     });
 
+    test('shows only the next turn marker and advances it with location updates', () => {
+        window.NvGps.showRoute({
+            points: [
+                [15.44, 47.07],
+                [15.45, 47.07],
+                [15.45, 47.08],
+            ],
+            turns: [
+                { lat: 47.07, lon: 15.45, bearing: 90, type: 10 },
+                { lat: 47.08, lon: 15.45, bearing: 0, type: 15 },
+            ],
+            cameras: [],
+            speedLimits: [],
+            signals: [],
+        }, false);
+        const turnMarkers = markers.filter(
+            (marker) => marker.element && marker.element.className === 'nv-turn-marker'
+        );
+        expect(turnMarkers.length).toBe(2);
+        expect(turnMarkers.filter((marker) => marker.element.style.display !== 'none').length).toBe(1);
+        expect(turnMarkers[0].element.style.display).not.toBe('none');
+        expect(turnMarkers[1].element.style.display).toBe('none');
+
+        // Al pasar el primer giro, se muestra el segundo y se oculta el primero.
+        window.NvGps.setLocation(47.078, 15.45, 5, 5, 0);
+        expect(turnMarkers[0].element.style.display).toBe('none');
+        expect(turnMarkers[1].element.style.display).not.toBe('none');
+    });
+
     test('hides markers when the layer is off and removes them on empty data', () => {
         window.NvGps.setRoadEvents([
             { id: 1, kind: 'closure', lat: 47.07, lon: 15.44, label: 'Corte', name: 'Raubergasse', detail: '' },
