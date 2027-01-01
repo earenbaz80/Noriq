@@ -296,48 +296,6 @@
         '<circle cx="47.5" cy="13.5" r="2.2" fill="#0f131b"/>' +
         '<circle cx="39.3" cy="16.2" r="1.9" fill="#fff3c4" stroke="#d9a92b" stroke-width="0.6"/>' +
         '</svg>';
-    var TRANSIT_MARKER_SVG =
-        '<svg viewBox="0 0 60 68" aria-hidden="true">' +
-        '<defs>' +
-        '<linearGradient id="nvt-body" x1="0" y1="0" x2="1" y2="1">' +
-        '<stop offset="0" stop-color="#8be6ff"/>' +
-        '<stop offset="0.5" stop-color="#2f86d6"/>' +
-        '<stop offset="1" stop-color="#155fae"/>' +
-        '</linearGradient>' +
-        '<linearGradient id="nvt-glass" x1="0" y1="0" x2="1" y2="1">' +
-        '<stop offset="0" stop-color="#a7c9ee"/>' +
-        '<stop offset="0.5" stop-color="#34557b"/>' +
-        '<stop offset="1" stop-color="#12233a"/>' +
-        '</linearGradient>' +
-        '<linearGradient id="nvt-stripe" x1="0" y1="0" x2="1" y2="0">' +
-        '<stop offset="0" stop-color="#ff8a70"/>' +
-        '<stop offset="1" stop-color="#e8553e"/>' +
-        '</linearGradient>' +
-        '<radialGradient id="nvt-shadow" cx="0.5" cy="0.5" r="0.5">' +
-        '<stop offset="0" stop-color="#0f172a" stop-opacity="0.36"/>' +
-        '<stop offset="1" stop-color="#0f172a" stop-opacity="0"/>' +
-        '</radialGradient>' +
-        '</defs>' +
-        '<ellipse cx="30" cy="62" rx="22" ry="5.5" fill="url(#nvt-shadow)"/>' +
-        '<rect x="4.8" y="24" width="3.6" height="7" rx="1.8" fill="#1a2838"/>' +
-        '<rect x="51.6" y="24" width="3.6" height="7" rx="1.8" fill="#1a2838"/>' +
-        '<rect x="12.5" y="53" width="11" height="9.5" rx="4.6" fill="#121722"/>' +
-        '<rect x="36.5" y="53" width="11" height="9.5" rx="4.6" fill="#121722"/>' +
-        '<rect x="8" y="7.5" width="44" height="51" rx="10" fill="url(#nvt-body)" stroke="#0d4c8e" stroke-width="0.8"/>' +
-        '<path d="M14 11.5 Q30 8 46 11.5" fill="none" stroke="#d9f6ff" stroke-opacity="0.6" stroke-width="1.8" stroke-linecap="round"/>' +
-        '<rect x="16" y="10.5" width="28" height="6.8" rx="2.2" fill="#14202e"/>' +
-        '<rect x="19.5" y="12.8" width="21" height="2.2" rx="1.1" fill="#ffd166"/>' +
-        '<rect x="13" y="19" width="34" height="17" rx="5.5" fill="url(#nvt-glass)" stroke="#0f1e31" stroke-width="0.8"/>' +
-        '<path d="M17 21 L26 21 L20.5 34 L16.5 34 Z" fill="#ffffff" opacity="0.28"/>' +
-        '<path d="M28 21 L31.5 21 L26.5 34 L24 34 Z" fill="#ffffff" opacity="0.16"/>' +
-        '<rect x="9" y="38.5" width="42" height="4.2" rx="2.1" fill="url(#nvt-stripe)"/>' +
-        '<rect x="13.5" y="44.5" width="9.5" height="4.6" rx="2.3" fill="#fff3c4"/>' +
-        '<rect x="37" y="44.5" width="9.5" height="4.6" rx="2.3" fill="#fff3c4"/>' +
-        '<rect x="23.5" y="45.2" width="13" height="3.2" rx="1.6" fill="#0e1a28" opacity="0.55"/>' +
-        '<path d="M11 51 Q30 55 49 51" fill="none" stroke="#0d3f74" stroke-opacity="0.35" stroke-width="2"/>' +
-        '<circle cx="18" cy="58" r="2.2" fill="#4b586c"/>' +
-        '<circle cx="42" cy="58" r="2.2" fill="#4b586c"/>' +
-        '</svg>';
     var HIKING_MARKER_SVG =
         '<svg viewBox="0 0 46 58" aria-hidden="true">' +
         '<defs>' +
@@ -408,16 +366,78 @@
         '<path d="M16 5.6 Q16.5 1 23 1 Q29.5 1 30 5.6 Z" fill="url(#nvh-hat)" stroke="#5e3a1a" stroke-width="0.6"/>' +
         '<ellipse cx="20" cy="3.2" rx="2.4" ry="1" fill="#ffffff" opacity="0.3"/>' +
         '</svg>';
+    // Respaldos planos si markers3d.js no está disponible. Usan el mismo
+    // viewBox que los iconos 3D para conservar los tamaños CSS.
+    var CAR_MARKER_FALLBACK_SVG =
+        '<svg viewBox="0 0 80 112" aria-hidden="true">' +
+        '<ellipse cx="40" cy="102" rx="28" ry="6" fill="#020617" opacity="0.35"/>' +
+        '<rect x="10" y="42" width="60" height="56" rx="14" fill="#1e5f9e" stroke="#0b2d4d" stroke-width="2"/>' +
+        '<rect x="18" y="14" width="44" height="34" rx="11" fill="#2f86d6" stroke="#0b2d4d" stroke-width="2"/>' +
+        '<rect x="23" y="21" width="34" height="18" rx="6" fill="#0b2036"/>' +
+        '<rect x="14" y="62" width="52" height="7" rx="3.5" fill="#e8553e"/>' +
+        '<rect x="16" y="75" width="14" height="9" rx="4" fill="#fff3c4"/>' +
+        '<rect x="50" y="75" width="14" height="9" rx="4" fill="#fff3c4"/>' +
+        '<rect x="19" y="88" width="14" height="16" rx="5.5" fill="#080d14"/>' +
+        '<rect x="47" y="88" width="14" height="16" rx="5.5" fill="#080d14"/>' +
+        '</svg>';
+    var MOTORCYCLE_MARKER_FALLBACK_SVG =
+        '<svg viewBox="0 0 48 96" aria-hidden="true">' +
+        '<ellipse cx="24" cy="48" rx="16" ry="42" fill="#020617" opacity="0.28"/>' +
+        '<rect x="19" y="5" width="10" height="24" rx="5" fill="#0b111a"/>' +
+        '<rect x="19" y="67" width="10" height="24" rx="5" fill="#0b111a"/>' +
+        '<rect x="13" y="62" width="4.5" height="19" rx="2.2" fill="#94a3b8"/>' +
+        '<rect x="30.5" y="62" width="4.5" height="19" rx="2.2" fill="#94a3b8"/>' +
+        '<rect x="18" y="30" width="12" height="32" rx="6" fill="#32465e"/>' +
+        '<circle cx="24" cy="24" r="8" fill="#e2e8f0" stroke="#64748b" stroke-width="1"/>' +
+        '<path d="M6 28 Q16 32 24 31 Q32 32 42 28" fill="none" stroke="#0b111a" stroke-width="3.4" stroke-linecap="round"/>' +
+        '<path d="M19 64 H29" stroke="#ff4d4d" stroke-width="2.5" stroke-linecap="round"/>' +
+        '</svg>';
+    var BICYCLE_MARKER_FALLBACK_SVG =
+        '<svg viewBox="0 0 48 96" aria-hidden="true">' +
+        '<ellipse cx="24" cy="49" rx="15" ry="40" fill="#020617" opacity="0.26"/>' +
+        '<rect x="19.5" y="4" width="9" height="25" rx="4.5" fill="#0b1119"/>' +
+        '<rect x="19.5" y="67" width="9" height="25" rx="4.5" fill="#0b1119"/>' +
+        '<path d="M24 30 V60 M20.5 59 V82 M27.5 59 V82" fill="none" stroke="#14b8a6" stroke-width="2.8" stroke-linecap="round"/>' +
+        '<path d="M24 30 L16 25 M24 30 L32 25" fill="none" stroke="#14b8a6" stroke-width="2.6" stroke-linecap="round"/>' +
+        '<path d="M7 24 Q16 19 24 21 Q32 19 41 24" fill="none" stroke="#0b111a" stroke-width="3.4" stroke-linecap="round"/>' +
+        '<rect x="17" y="36" width="14" height="24" rx="7" fill="#0f766e"/>' +
+        '<circle cx="24" cy="28" r="7" fill="#e2e8f0" stroke="#64748b" stroke-width="1"/>' +
+        '<path d="M18 24 Q24 22 30 24" fill="none" stroke="#14b8a6" stroke-width="1.4"/>' +
+        '</svg>';
+    var TRANSIT_MARKER_FALLBACK_SVG =
+        '<svg viewBox="0 0 100 88" aria-hidden="true">' +
+        '<ellipse cx="50" cy="80" rx="38" ry="6" fill="#020617" opacity="0.32"/>' +
+        '<rect x="14" y="10" width="72" height="64" rx="12" fill="#2f7cc4" stroke="#0b2b4f" stroke-width="2"/>' +
+        '<rect x="22" y="18" width="56" height="26" rx="7" fill="#0b2036"/>' +
+        '<rect x="28" y="21" width="19" height="20" rx="3" fill="#8dc6f5" opacity="0.7"/>' +
+        '<rect x="53" y="21" width="19" height="20" rx="3" fill="#8dc6f5" opacity="0.7"/>' +
+        '<rect x="20" y="50" width="60" height="7" rx="3.5" fill="#e8553e"/>' +
+        '<rect x="22" y="61" width="12" height="7" rx="3.5" fill="#fff3c4"/>' +
+        '<rect x="66" y="61" width="12" height="7" rx="3.5" fill="#fff3c4"/>' +
+        '<rect x="26" y="72" width="14" height="12" rx="5" fill="#070d16"/>' +
+        '<rect x="60" y="72" width="14" height="12" rx="5" fill="#070d16"/>' +
+        '</svg>';
+    var PERSON_MARKER_FALLBACK_SVG =
+        '<svg viewBox="0 0 48 68" aria-hidden="true">' +
+        '<ellipse cx="24" cy="64" rx="13" ry="3.4" fill="#020617" opacity="0.32"/>' +
+        '<rect x="14" y="37" width="8" height="25" rx="4" fill="#26364c"/>' +
+        '<rect x="26" y="37" width="8" height="25" rx="4" fill="#3b4d66"/>' +
+        '<path d="M12 23 C12 18.5 16 16 24 16 C32 16 36 18.5 36 23 L35 43 C30 45 18 45 13 43 Z" fill="#0f766e" stroke="#052e2c" stroke-width="1"/>' +
+        '<rect x="7.5" y="24" width="6.5" height="17" rx="3.2" fill="#2bb8a8"/>' +
+        '<rect x="34" y="24" width="6.5" height="17" rx="3.2" fill="#0f6f6a"/>' +
+        '<circle cx="24" cy="10" r="7.5" fill="#efb88f" stroke="#b07a55" stroke-width="0.8"/>' +
+        '<path d="M16.5 9 C16.8 3.8 20 1.4 24 1.4 C28 1.4 31.2 3.8 31.5 9 C29.4 6.4 27 5.4 24 5.4 C21 5.4 18.6 6.4 16.5 9 Z" fill="#3f332e"/>' +
+        '</svg>';
     var RENEWED_MARKER_ICONS = window.NvMarkerIcons || {};
     var MARKER_ICON_SVGS = {
         arrow: ARROW_MARKER_SVG,
-        car: RENEWED_MARKER_ICONS.car || '',
-        motorcycle: RENEWED_MARKER_ICONS.motorcycle || '',
-        bicycle: RENEWED_MARKER_ICONS.bicycle || '',
+        car: RENEWED_MARKER_ICONS.car || CAR_MARKER_FALLBACK_SVG,
+        motorcycle: RENEWED_MARKER_ICONS.motorcycle || MOTORCYCLE_MARKER_FALLBACK_SVG,
+        bicycle: RENEWED_MARKER_ICONS.bicycle || BICYCLE_MARKER_FALLBACK_SVG,
         scooter: SCOOTER_MARKER_SVG,
-        transit: RENEWED_MARKER_ICONS.transit || TRANSIT_MARKER_SVG,
+        transit: RENEWED_MARKER_ICONS.transit || TRANSIT_MARKER_FALLBACK_SVG,
         hiking: HIKING_MARKER_SVG,
-        person: RENEWED_MARKER_ICONS.person || ''
+        person: RENEWED_MARKER_ICONS.person || PERSON_MARKER_FALLBACK_SVG
     };
     var isReady = false;
     var hasFailed = false;
@@ -607,8 +627,6 @@
             userMarker = null;
         }
         ensureUserMarker();
-        if (lastLocation) updateUserMarker();
-        apply3DMarkerVisibility();
     }
 
     // El zoom ampliado de navegación es solo para el coche; el resto de
@@ -700,17 +718,6 @@
             document.body.classList.toggle('nv-walker3d', walkerShow);
         } catch (error) {
             console.warn('No se pudo cambiar el marcador 3D', error);
-        }
-        if (userMarker) {
-            try {
-                var markerEl = userMarker.getElement();
-                if (markerEl && markerEl.style) {
-                    markerEl.style.opacity = walkerShow ? '0' : '';
-                    markerEl.style.visibility = walkerShow ? 'hidden' : '';
-                }
-            } catch (error) {
-                console.warn('No se pudo ocultar el marcador 2D', error);
-            }
         }
         syncWalker3DAnimation();
         if (map && (walkerShow || walker3d.ready) && typeof map.triggerRepaint === 'function') {
@@ -1052,7 +1059,7 @@
     }
 
     function renderWalker3D(gl, frame) {
-        if (!walker3d.ready || !walker3d.parts || !isWalker3DStyle() || !lastLocation) return;
+        if (!walker3d.ready || walker3d.failed || !walker3d.parts || !isWalker3DStyle() || !lastLocation) return;
         try {
             var mat = extractProjectionMatrix(frame);
             if (!mat) return;
@@ -2169,6 +2176,54 @@
         }
     }
 
+    // Flechas de maniobra de la burbuja de giro, con la misma geometría que
+    // ManeuverIcon de la tarjeta de navegación.
+    var TURN_ARROW_PATHS = {
+        straight: '<path d="M12 20 V6"/><path d="M7.5 10.5 L12 6 L16.5 10.5"/>',
+        right: '<path d="M8 20 V13 Q8 10 11 10 H18"/><path d="M14 6 L18 10 L14 14"/>',
+        left: '<path d="M16 20 V13 Q16 10 13 10 H6"/><path d="M10 6 L6 10 L10 14"/>',
+        'slight-right': '<path d="M8 20 V15 Q8 13 10 11.4 L15.5 8"/><path d="M10.5 8 H15.5 V13"/>',
+        'slight-left': '<path d="M16 20 V15 Q16 13 14 11.4 L8.5 8"/><path d="M13.5 8 H8.5 V13"/>',
+        'sharp-right': '<path d="M7 20 V11 Q7 7 11 7 H14 Q17 7 17 10 V17"/><path d="M13 13 L17 17 L21 13"/>',
+        'sharp-left': '<path d="M17 20 V11 Q17 7 13 7 H10 Q7 7 7 10 V17"/><path d="M3 13 L7 17 L11 13"/>',
+        uturn: '<path d="M16 20 V12 C16 5.5 8 5.5 8 12 V17"/><path d="M4.2 13.2 L8 17 L11.8 13.2"/>',
+        roundabout: '<path d="M17.63 8.75 A6.5 6.5 0 1 1 12 5.5"/><path d="M16 5.5 L11.7 2.6 L11.7 8.4 Z" fill="#ffffff" stroke="none"/>',
+        destination: '<path d="M7 20.5 V3.5"/><path d="M7 5 H17 L14.4 8.5 L17 12 H7"/>'
+    };
+
+    function turnKindFromType(type) {
+        switch (type) {
+            case 4: case 5: case 6: case 39: return 'destination';
+            case 10: return 'right';
+            case 11: return 'sharp-right';
+            case 15: return 'left';
+            case 14: return 'sharp-left';
+            case 9: case 18: case 20: case 23: case 42: return 'slight-right';
+            case 16: case 19: case 21: case 24: case 43: return 'slight-left';
+            case 12: case 13: return 'uturn';
+            case 26: case 27: return 'roundabout';
+            default: return null;
+        }
+    }
+
+    function turnKindFromDelta(signedDelta) {
+        var magnitude = Math.abs(signedDelta);
+        if (magnitude < 20) return 'straight';
+        if (magnitude < 60) return signedDelta > 0 ? 'slight-right' : 'slight-left';
+        if (magnitude < 150) return signedDelta > 0 ? 'right' : 'left';
+        return 'uturn';
+    }
+
+    function turnArrowSvg(kind) {
+        var paths = TURN_ARROW_PATHS[kind] || TURN_ARROW_PATHS.straight;
+        return (
+            '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="#ffffff" ' +
+            'stroke-width="3" stroke-linecap="round" stroke-linejoin="round">' +
+            paths +
+            '</svg>'
+        );
+    }
+
     function routeTurnList(providedTurns) {
         var turns = [];
         if (Array.isArray(providedTurns)) {
@@ -2178,7 +2233,9 @@
                 turns.push({
                     lon: item.lon,
                     lat: item.lat,
-                    bearing: isValidCoordinate(item.bearing) ? item.bearing : 0
+                    bearing: isValidCoordinate(item.bearing) ? item.bearing : 0,
+                    type: typeof item.type === 'number' && isFinite(item.type) ? item.type : null,
+                    kind: typeof item.kind === 'string' ? item.kind : null
                 });
             }
         }
@@ -2191,7 +2248,8 @@
             if (incomingLength < 3 || outgoingLength < 3) continue;
             var incoming = routeBearingDegrees(routeGeometry[index - 1], routeGeometry[index]);
             var outgoing = routeBearingDegrees(routeGeometry[index], routeGeometry[index + 1]);
-            var delta = Math.abs(((outgoing - incoming + 540) % 360) - 180);
+            var signedDelta = ((outgoing - incoming + 540) % 360) - 180;
+            var delta = Math.abs(signedDelta);
             var progress = routeCumulative[index];
             if (
                 delta < 28 ||
@@ -2204,7 +2262,9 @@
             turns.push({
                 lon: routeGeometry[index][0],
                 lat: routeGeometry[index][1],
-                bearing: outgoing
+                bearing: outgoing,
+                type: null,
+                kind: turnKindFromDelta(signedDelta)
             });
             lastTurnDistance = progress;
             if (turns.length >= 40) break;
@@ -2225,20 +2285,17 @@
             pulse.className = 'nv-turn-marker__pulse';
             var badge = document.createElement('span');
             badge.className = 'nv-turn-marker__badge';
-            badge.innerHTML =
-                '<svg viewBox="0 0 24 24" aria-hidden="true">' +
-                '<path d="M12 4 L19 19 L12 15.5 L5 19 Z" fill="#FFFFFF"/>' +
-                '</svg>';
+            var arrowKind = turnKindFromType(turn.type) || turn.kind || turnKindFromDelta(0);
+            badge.innerHTML = turnArrowSvg(arrowKind);
             element.appendChild(pulse);
             element.appendChild(badge);
             var marker = new maplibregl.Marker({
                 element: element,
-                anchor: 'center',
-                rotationAlignment: 'map',
-                pitchAlignment: 'map'
+                anchor: 'bottom-left',
+                rotationAlignment: 'viewport',
+                pitchAlignment: 'viewport'
             })
                 .setLngLat([turn.lon, turn.lat])
-                .setRotation(turn.bearing)
                 .addTo(map);
             routeTurnMarkers.push(marker);
             routeTurnPulses.push({
@@ -2549,6 +2606,7 @@
         enabled = !!enabled;
         if (enabled === offlineMode) return;
         offlineMode = enabled;
+        offlineFallback = false;
         if (!map || !isReady) return;
         switchBaseStyle();
     }
@@ -4434,11 +4492,12 @@
                 ? event.error.message
                 : 'Error desconocido del mapa';
         console.error('NvGps MapLibre: ' + message);
+        var styleError = !event || (!event.sourceId && !event.tile);
+        if (offlineMode && !offlineFallback && styleError && isStyleLoadError(event, message)) {
+            useOfflineFallback();
+            return;
+        }
         if (!isReady) {
-            if (offlineMode && !offlineFallback && isStyleLoadError(event, message)) {
-                useOfflineFallback();
-                return;
-            }
             fail('No se pudo cargar el mapa: ' + message);
         }
     });

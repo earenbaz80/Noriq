@@ -22,6 +22,7 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import android.webkit.ConsoleMessage
 import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -416,6 +417,13 @@ fun NvGpsApp(
         downloadState is OfflineDownloadUiState.Failed
     val panelOverlayActive = offlineOverlayActive || favoritesOpen || settingsOpen || weatherOpen
     val destinationName = destination?.name.orEmpty()
+    // La navegación usa siempre datos online si hay conexión, aunque el mapa sin
+    // conexión esté activado. Sin conexión se usa el mapa descargado o el de respaldo.
+    val navigationOnline = isOnline && (isNavigating || destination != null)
+    val useOfflineMap = !isOnline ||
+        (offlineZones.isNotEmpty() && forceOffline && !navigationOnline)
+    val offlineMissingMap = !isOnline && mapReady && mapError == null &&
+        offlineZones.isEmpty() && !panelOverlayActive && !searchOpen
 
     fun openSpeedLimitReport(latitude: Double, longitude: Double, limitKmh: Int) {
         speedLimitReport = SpeedLimitReport(latitude, longitude, limitKmh)
@@ -430,13 +438,13 @@ fun NvGpsApp(
     val mapFeatureLonCell = (mapFeatureAnchor.longitude * 100.0).roundToInt()
     val latestLocation = rememberUpdatedState(userLocation)
     val offlineOutside = if (
-        offlineActive && mapReady && mapError == null && !panelOverlayActive && !searchOpen
+        useOfflineMap && mapReady && mapError == null && !panelOverlayActive && !searchOpen
     ) {
         mapCenter?.let { nearestOfflineZoneOutside(it.latitude, it.longitude, offlineZones) }
     } else {
         null
     }
-    val offlineZoomLimit: Pair<Int, Int>? = if (offlineActive && mapCenter != null) {
+    val offlineZoomLimit: Pair<Int, Int>? = if (useOfflineMap && mapCenter != null) {
         val center = mapCenter!!
         var vectorLimit = 0
         var demLimit = 0
@@ -1447,7 +1455,7 @@ fun NvGpsApp(
         } else {
             // Al comenzar, recalcula desde la posición actual si el coche ya se movió.
             val location = userLocation
-            if (location != null && isOnline && !offlineActive &&
+            if (location != null && isOnline &&
                 selectedRouteVariant != RouteVariantKind.ALTERNATIVE &&
                 activeRoute.geometry.isNotEmpty()
             ) {
@@ -1611,7 +1619,7 @@ fun NvGpsApp(
             }
             val target = destination
             val location = userLocation
-            if (target != null && location != null && isOnline && !offlineActive) {
+            if (target != null && location != null && isOnline) {
                 if (isNavigating) {
                     requestRoute(
                         fromLatitude = location.latitude,
@@ -2188,7 +2196,7 @@ fun NvGpsApp(
             return@LaunchedEffect
         }
         // Al cruzar una frontera cambia la normativa de avisos; se revisa cada 25 km.
-        if (isOnline && !offlineActive) {
+        if (isOnline) {
             val point = LatLng(location.latitude, location.longitude)
             val anchor = navCountryAnchor
             if (anchor == null || haversineMeters(anchor, point) > 25_000.0) {
@@ -2280,16 +2288,16 @@ fun NvGpsApp(
         }
     }
 
-    LaunchedEffect(offlineActive, mapReady, webView) {
+    LaunchedEffect(useOfflineMap, mapReady, webView) {
         if (mapReady && mapError == null) {
             webView?.evaluateJavascript(
-                "window.NvGps && window.NvGps.setOfflineMode($offlineActive);",
+                "window.NvGps && window.NvGps.setOfflineMode($useOfflineMap);",
                 null,
             )
         }
     }
 
-    LaunchedEffect(offlineActive, mapReady, webView, offlineZoomLimit) {
+    LaunchedEffect(useOfflineMap, mapReady, webView, offlineZoomLimit) {
         if (mapReady && mapError == null) {
             val vectorZoom = offlineZoomLimit?.first ?: 19
             val demZoom = offlineZoomLimit?.second ?: 12
@@ -2440,14 +2448,14 @@ fun NvGpsApp(
         mapFeatureLatCell,
         mapFeatureLonCell,
         isOnline,
-        offlineActive,
+        useOfflineMap,
         offlineZones,
     ) {
         if (!mapReady) return@LaunchedEffect
         delay(500L)
         val center = LatLng(mapFeatureLatCell / 100.0, mapFeatureLonCell / 100.0)
         val localZones = offlineZones
-        val useOnline = isOnline && !offlineActive
+        val useOnline = isOnline && !useOfflineMap
         val response = withContext(Dispatchers.IO) {
             val offline = offlineStore.loadOsmDataForGeometry(listOf(center), localZones)
                 ?.toOsmRoadResponse()
@@ -2590,7 +2598,7 @@ fun NvGpsApp(
             MapWebView(
                 modifier = Modifier.fillMaxSize(),
                 offlineStore = offlineStore,
-                offlineMode = offlineActive,
+                offlineMode = useOfflineMap,
                 initialTopo = topoMap,
                 initialTheme = AppSettings.normalizeTheme(mapTheme),
                 initialProfile = VehicleProfile.fromKey(vehicleProfile).key,
@@ -2617,7 +2625,7 @@ fun NvGpsApp(
         }
 
         val showTopHeader = isNavigating || (!previewActive && !panelOverlayActive)
-        if (showTopHeader || offlineOutside != null) {
+        if (showTopHeader || offlineOutside != null || offlineMissingMap) {
             Column(
                 modifier = Modifier
                     .align(Alignment.TopStart)
@@ -2645,7 +2653,7 @@ fun NvGpsApp(
                         tripStats = tripStats,
                         use24h = timeFormat24h,
                         limitsState = if (motorizedVehicle) osmLimitsState else null,
-                        onReportSpeedLimit = if (isOnline && !offlineActive && motorizedVehicle &&
+                        onReportSpeedLimit = if (isOnline && !useOfflineMap && motorizedVehicle &&
                             (guidance?.speedLimitKmh ?: 0) > 0
                         ) {
                             {
@@ -2674,7 +2682,7 @@ fun NvGpsApp(
                                 ?.name,
                             metric = useMetric,
                             onExit = { stopCruise() },
-                            onReportSpeedLimit = if (isOnline && !offlineActive && motorizedVehicle &&
+                            onReportSpeedLimit = if (isOnline && !useOfflineMap && motorizedVehicle &&
                                 (cruiseGuidance?.speedLimitKmh ?: 0) > 0
                             ) {
                                 {
@@ -2694,7 +2702,7 @@ fun NvGpsApp(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            BrandCard(is3D = is3D, offline = offlineActive)
+                            BrandCard(is3D = is3D, offline = useOfflineMap)
                             Spacer(Modifier.width(10.dp))
                             if (showCompass) {
                                 CompassRose(
@@ -2752,6 +2760,12 @@ fun NvGpsApp(
                         onGoToNearest = { viewOfflineZone(offlineOutside.zone) },
                     )
                 }
+                if (offlineMissingMap) {
+                    if (showTopHeader) Spacer(Modifier.height(10.dp))
+                    OfflineMissingNotice(
+                        onOpenOffline = { offlinePanelOpen = true },
+                    )
+                }
             }
         }
 
@@ -2774,54 +2788,26 @@ fun NvGpsApp(
         if (isNavigating && routeBarEnabled && !hudMode && mapReady && mapError == null &&
             activeNavigationRoute != null && activeNavigationGuidance != null
         ) {
-            val navRadarMode = when {
-                !radarWarnings || !motorizedVehicle -> RadarAlertMode.OFF
-                else -> countryRules?.radarAlertMode ?: RadarAlertMode.FULL
-            }
-            val routeBarEvents = buildRouteBarEvents(
+            MapRouteBarHost(
                 route = activeNavigationRoute,
-                progressMeters = activeNavigationRoute.distanceMeters -
-                    activeNavigationGuidance.remainingDistanceMeters,
-                radarMode = navRadarMode,
+                guidance = activeNavigationGuidance,
+                radarWarnings = radarWarnings,
+                motorizedVehicle = motorizedVehicle,
+                countryRules = countryRules,
+                metric = useMetric,
             )
-            if (routeBarEvents.isNotEmpty()) {
-                RouteBar(
-                    events = routeBarEvents,
-                    metric = useMetric,
-                    modifier = Modifier
-                        .align(Alignment.CenterEnd)
-                        .navigationBarsPadding()
-                        .padding(end = 96.dp),
-                )
-            }
         }
 
         if (zoneSelecting) {
-            val plan = remember(zoneRadiusKm, userLocation?.latitude, userLocation?.longitude) {
-                OfflinePlanner.plan(
-                    centerLat = mapCenter?.latitude ?: userLocation?.latitude ?: 0.0,
-                    centerLon = mapCenter?.longitude ?: userLocation?.longitude ?: 0.0,
-                    radiusKm = zoneRadiusKm,
-                )
-            }
-            Column(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 14.dp)
-                    .padding(bottom = 10.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                ZoneSelectionCard(
-                    radiusKm = zoneRadiusKm,
-                    plan = plan,
-                    freeSpaceBytes = freeSpaceBytes,
-                    onRadiusSelected = selectZoneRadius,
-                    onCancel = cancelZoneSelection,
-                    onDownload = confirmZoneDownload,
-                )
-            }
+            MapZoneSelectionHost(
+                mapCenter = mapCenter,
+                userLocation = userLocation,
+                radiusKm = zoneRadiusKm,
+                freeSpaceBytes = freeSpaceBytes,
+                onRadiusSelected = selectZoneRadius,
+                onCancel = cancelZoneSelection,
+                onDownload = confirmZoneDownload,
+            )
         } else if (downloadState is OfflineDownloadUiState.Running ||
             downloadState is OfflineDownloadUiState.WaitingForWifi ||
             downloadState is OfflineDownloadUiState.Failed
@@ -2917,7 +2903,7 @@ fun NvGpsApp(
                 OfflinePanel(
                     zones = offlineZones,
                     forceOffline = forceOffline,
-                    offlineActive = offlineActive,
+                    offlineActive = offlineActive && !navigationOnline,
                     isOnline = isOnline,
                     notice = offlineNotice,
                     noticeIsWarning = offlineNoticeIsWarning,
@@ -3301,37 +3287,33 @@ fun NvGpsApp(
             ErrorOverlay(onRetry = retry)
         }
 
-        val tachometerVisible = showTachometer && mapReady && mapError == null && !hudMode &&
-            !searchOpen && !panelOverlayActive && !zoneSelecting && !placePickerOpen && !previewActive
-        if (tachometerVisible) {
-            val currentSpeedKmh = ((userLocation?.speed ?: 0f).coerceAtLeast(0f)) * 3.6f
-            val marginPercent = AppSettings.overspeedMarginPercent(overspeedMargin)
-            if (isNavigating) {
-                NavigationSpeedCapsule(
-                    speedKmh = currentSpeedKmh,
-                    speedLimitKmh = guidance?.speedLimitKmh,
-                    metric = useMetric,
-                    overspeedAlert = overspeedAlert,
-                    overspeedMarginPercent = marginPercent,
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .navigationBarsPadding()
-                        .padding(bottom = 62.dp),
-                )
+        MapTachometerHost(
+            visible = showTachometer && mapReady && mapError == null && !hudMode &&
+                !searchOpen && !panelOverlayActive && !zoneSelecting && !placePickerOpen && !previewActive,
+            isNavigating = isNavigating,
+            speedKmh = ((userLocation?.speed ?: 0f).coerceAtLeast(0f)) * 3.6f,
+            speedLimitKmh = if (isNavigating) {
+                guidance?.speedLimitKmh
+            } else if (cruiseActive) {
+                cruiseGuidance?.speedLimitKmh
             } else {
-                TachometerOverlay(
-                    speedKmh = currentSpeedKmh,
-                    speedLimitKmh = if (cruiseActive) cruiseGuidance?.speedLimitKmh else guidance?.speedLimitKmh,
-                    metric = useMetric,
-                    overspeedAlert = overspeedAlert,
-                    overspeedMarginPercent = marginPercent,
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .navigationBarsPadding()
-                        .padding(start = 16.dp, bottom = 16.dp),
-                )
-            }
-        }
+                guidance?.speedLimitKmh
+            },
+            metric = useMetric,
+            overspeedAlert = overspeedAlert,
+            overspeedMargin = overspeedMargin,
+            modifier = if (isNavigating) {
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 62.dp)
+            } else {
+                Modifier
+                    .align(Alignment.BottomStart)
+                    .navigationBarsPadding()
+                    .padding(start = 16.dp, bottom = 16.dp)
+            },
+        )
 
         if (hudMode && isNavigating) {
             HudOverlay(
@@ -3420,6 +3402,107 @@ private fun offlineRouteRequest(
         zones = zones,
         preferred = preferred,
     ) ?: throw java.io.IOException(noRouteMessage)
+}
+
+@Composable
+private fun BoxScope.MapRouteBarHost(
+    route: RouteResult,
+    guidance: NavigationGuidance,
+    radarWarnings: Boolean,
+    motorizedVehicle: Boolean,
+    countryRules: CountryRules?,
+    metric: Boolean,
+) {
+    val navRadarMode = when {
+        !radarWarnings || !motorizedVehicle -> RadarAlertMode.OFF
+        else -> countryRules?.radarAlertMode ?: RadarAlertMode.FULL
+    }
+    val routeBarEvents = buildRouteBarEvents(
+        route = route,
+        progressMeters = route.distanceMeters - guidance.remainingDistanceMeters,
+        radarMode = navRadarMode,
+    )
+    if (routeBarEvents.isNotEmpty()) {
+        RouteBar(
+            events = routeBarEvents,
+            metric = metric,
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .navigationBarsPadding()
+                .padding(end = 96.dp),
+        )
+    }
+}
+
+@Composable
+private fun BoxScope.MapZoneSelectionHost(
+    mapCenter: LatLng?,
+    userLocation: UserLocation?,
+    radiusKm: Double,
+    freeSpaceBytes: Long,
+    onRadiusSelected: (Double) -> Unit,
+    onCancel: () -> Unit,
+    onDownload: () -> Unit,
+) {
+    val plan = remember(radiusKm, userLocation?.latitude, userLocation?.longitude) {
+        OfflinePlanner.plan(
+            centerLat = mapCenter?.latitude ?: userLocation?.latitude ?: 0.0,
+            centerLon = mapCenter?.longitude ?: userLocation?.longitude ?: 0.0,
+            radiusKm = radiusKm,
+        )
+    }
+    Column(
+        modifier = Modifier
+            .align(Alignment.BottomCenter)
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 14.dp)
+            .padding(bottom = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        ZoneSelectionCard(
+            radiusKm = radiusKm,
+            plan = plan,
+            freeSpaceBytes = freeSpaceBytes,
+            onRadiusSelected = onRadiusSelected,
+            onCancel = onCancel,
+            onDownload = onDownload,
+        )
+    }
+}
+
+@Composable
+private fun MapTachometerHost(
+    visible: Boolean,
+    isNavigating: Boolean,
+    speedKmh: Float,
+    speedLimitKmh: Int?,
+    metric: Boolean,
+    overspeedAlert: Boolean,
+    overspeedMargin: String,
+    modifier: Modifier = Modifier,
+) {
+    if (!visible) return
+    val marginPercent = AppSettings.overspeedMarginPercent(overspeedMargin)
+    if (isNavigating) {
+        NavigationSpeedCapsule(
+            speedKmh = speedKmh,
+            speedLimitKmh = speedLimitKmh,
+            metric = metric,
+            overspeedAlert = overspeedAlert,
+            overspeedMarginPercent = marginPercent,
+            modifier = modifier,
+        )
+    } else {
+        TachometerOverlay(
+            speedKmh = speedKmh,
+            speedLimitKmh = speedLimitKmh,
+            metric = metric,
+            overspeedAlert = overspeedAlert,
+            overspeedMarginPercent = marginPercent,
+            modifier = modifier,
+        )
+    }
 }
 
 private data class SpeedLimitReport(
@@ -4083,6 +4166,14 @@ private fun MapWebView(
                             true
                         }.getOrDefault(true)
                     }
+
+                    override fun onRenderProcessGone(
+                        view: WebView,
+                        detail: RenderProcessGoneDetail,
+                    ): Boolean {
+                        onMapErrorState.value("El proceso del mapa se detuvo.")
+                        return true
+                    }
                 }
                 webChromeClient = object : WebChromeClient() {
                     override fun onConsoleMessage(consoleMessage: ConsoleMessage): Boolean {
@@ -4479,7 +4570,7 @@ private fun NavigationGuidance.withWarningPolicy(
     laneGuide = laneGuide.takeIf { laneAllowed },
 )
 
-/** Puntos de giro reales de la ruta, con la dirección de salida para dibujarlos en el mapa. */
+/** Puntos de giro reales de la ruta, con la dirección y el tipo para dibujarlos en el mapa. */
 private fun buildTurnMarkers(route: RouteResult): JSONArray {
     val markers = JSONArray()
     val sampler = RouteSampler.create(route.geometry) ?: return markers
@@ -4501,7 +4592,8 @@ private fun buildTurnMarkers(route: RouteResult): JSONArray {
             JSONObject()
                 .put("lat", point.latitude)
                 .put("lon", point.longitude)
-                .put("bearing", outgoing),
+                .put("bearing", outgoing)
+                .put("type", step.type),
         )
         lastTurnDistance = distance
         if (markers.length() >= 40) break
@@ -4546,9 +4638,6 @@ private class RouteSampler(geometry: List<LatLng>) {
             if (geometry.size < 2) null else RouteSampler(geometry)
     }
 }
-
-private fun escapeJsString(value: String): String =
-    value.replace("\\", "\\\\").replace("'", "\\'")
 
 private fun sampleRoutePoints(points: List<LatLng>, maxPoints: Int): List<LatLng> {
     if (points.size <= maxPoints || maxPoints < 2) return points

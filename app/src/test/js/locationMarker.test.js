@@ -12,7 +12,11 @@ function setupDom() {
         lineTo() {},
         closePath() {},
         fill() {},
+        stroke() {},
         fillStyle: '',
+        strokeStyle: '',
+        lineWidth: 0,
+        lineJoin: '',
         getImageData() {
             return { width: 16, height: 16, data: new Uint8Array(16 * 16 * 4) };
         },

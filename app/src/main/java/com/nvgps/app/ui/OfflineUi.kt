@@ -204,6 +204,73 @@ fun OfflineOutsideNotice(
     }
 }
 
+@Composable
+fun OfflineMissingNotice(
+    onOpenOffline: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(0.dp),
+        color = OfflineUiWarningSurface,
+        shadowElevation = 10.dp,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(0.dp))
+                        .background(OfflineUiWarningSoft),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_warning),
+                        contentDescription = null,
+                        tint = OfflineUiWarning,
+                        modifier = Modifier.size(21.dp),
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    text = stringResource(R.string.offline_no_network_subtitle),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = OfflineUiWarningText,
+                    lineHeight = 17.sp,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            Spacer(Modifier.height(9.dp))
+            Button(
+                onClick = onOpenOffline,
+                shape = RoundedCornerShape(0.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = OfflineUiWarningSoft,
+                    contentColor = OfflineUiWarningText,
+                ),
+                elevation = null,
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(40.dp)
+                    .pressSink(),
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_offline),
+                    contentDescription = null,
+                    modifier = Modifier.size(17.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = stringResource(R.string.offline_title),
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 13.sp,
+                )
+            }
+        }
+    }
+}
+
 private fun formatOfflineDistance(distanceKm: Double): String {
     return if (distanceKm >= 10.0) {
         String.format(Locale.US, "%.0f", distanceKm) + " km"

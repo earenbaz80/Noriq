@@ -126,7 +126,7 @@ body.nv-walker3d .nv-user-marker--hiking {
 
 .nv-user-marker--scooter {
     width: 36px;
-    height: 30.4px;
+    height: 30.38px;
 }
 
 .nv-user-marker--person {
@@ -136,12 +136,12 @@ body.nv-walker3d .nv-user-marker--hiking {
 
 .nv-user-marker--hiking {
     width: 32px;
-    height: 40.4px;
+    height: 40.35px;
 }
 
 .nv-user-marker--transit {
     width: 44px;
-    height: 38.7px;
+    height: 38.72px;
 }
 
 .nv-user-marker__icon {
@@ -300,16 +300,19 @@ body.nv-night .nv-world-label {
 
 .nv-turn-marker {
     position: relative;
-    width: 36px;
-    height: 36px;
+    width: 58px;
+    height: 63px;
     pointer-events: none;
 }
 
 .nv-turn-marker__pulse {
     position: absolute;
-    inset: 0;
-    border-radius: 50%;
-    border: 2.5px solid rgba(232, 85, 62, 0.85);
+    left: 4px;
+    top: -4px;
+    width: 60px;
+    height: 56px;
+    border-radius: 17px;
+    border: 2.5px solid rgba(18, 140, 240, 0.72);
     opacity: 0;
 }
 
@@ -320,20 +323,36 @@ body.nv-night .nv-world-label {
 
 .nv-turn-marker__badge {
     position: absolute;
-    inset: 4px;
+    left: 10px;
+    top: 0;
+    width: 48px;
+    height: 48px;
     display: flex;
     align-items: center;
     justify-content: center;
-    border-radius: 50%;
-    border: 2px solid #ffffff;
-    background: #e8553e;
-    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+    border-radius: 13px 13px 13px 6px;
+    background: #128cf0;
+    filter: drop-shadow(0 3px 5px rgba(0, 0, 0, 0.32));
+}
+
+/* Cola de la burbuja hacia el punto exacto del giro. */
+.nv-turn-marker__badge::after {
+    content: '';
+    position: absolute;
+    left: -10px;
+    bottom: -15px;
+    width: 36px;
+    height: 15px;
+    background: #128cf0;
+    clip-path: polygon(28% 0, 100% 0, 0 100%);
 }
 
 .nv-turn-marker__badge svg {
+    position: relative;
     display: block;
-    width: 18px;
-    height: 18px;
+    width: 46px;
+    height: 46px;
+    overflow: visible;
 }
 
 @keyframes nv-turn-pulse {
