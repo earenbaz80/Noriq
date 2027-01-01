@@ -281,6 +281,9 @@ object OsmRoadRepository {
             crossings = response.crossings.filter { crossing ->
                 inside(crossing.latitude, crossing.longitude)
             },
+            trafficSigns = response.trafficSigns.filter { sign ->
+                inside(sign.latitude, sign.longitude)
+            },
         )
     }
 

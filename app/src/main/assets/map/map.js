@@ -85,6 +85,14 @@
     var ROUTE_NAV_LOOKAHEAD_METERS = 950;
     var NAV_ZOOM = 18;
     var NAV_ZOOM_OTHER_PROFILES = 17.2;
+    // Autozoom: aleja a más velocidad y acerca al acercarse a una maniobra.
+    var AUTOZOOM_ZOOM_SLOW = 17.6;
+    var AUTOZOOM_ZOOM_FAST = 15.6;
+    var AUTOZOOM_SLOW_KMH = 30;
+    var AUTOZOOM_FAST_KMH = 110;
+    var AUTOZOOM_MANEUVER_METERS = 150;
+    var AUTOZOOM_MANEUVER_BOOST = 0.6;
+    var AUTOZOOM_MAX_ZOOM = 18.2;
     var NAV_PITCH = 57;
     var NAV_ROAD_WIDTH_FACTOR = 1.8;
     var NAV_ROAD_LAYER_RE = /^(road|bridge|tunnel)_(minor|secondary_tertiary|trunk_primary|motorway|link|motorway_link|service_track|street)(_casing)?$/;
@@ -208,6 +216,11 @@
     var showTrafficSignalsEnabled = true;
     var showRoadEventsEnabled = true;
     var roadEventsData = [];
+    var autozoomEnabled = true;
+    var navContext = { speedKmh: 0, distanceToManeuverMeters: null, hasContext: false };
+    var showTrafficSignsEnabled = true;
+    var trafficSignsData = [];
+    var trafficSignMarkers = [];
     var routeExtras = { cameras: [], speedLimits: [], signals: [] };
     var mapExtras = { cameras: [], speedLimits: [], signals: [], crossings: [] };
     var radarMarkers = [];
@@ -636,6 +649,70 @@
     // perfiles conserva el zoom de navegación anterior.
     function navigationZoom() {
         return activeVehicleProfile === 'car' ? NAV_ZOOM : NAV_ZOOM_OTHER_PROFILES;
+    }
+
+    // Zoom puro del autozoom: desactivado devuelve el zoom base fijo.
+    function autozoomZoom(baseZoom, speedKmh, distanceToManeuverMeters, enabled) {
+        var fallback = Number.isFinite(Number(baseZoom)) ? Number(baseZoom) : NAV_ZOOM;
+        if (!enabled) return fallback;
+        var speed = Number(speedKmh);
+        if (!Number.isFinite(speed) || speed < 0) speed = 0;
+        var zoom;
+        if (speed <= AUTOZOOM_SLOW_KMH) {
+            zoom = AUTOZOOM_ZOOM_SLOW;
+        } else if (speed >= AUTOZOOM_FAST_KMH) {
+            zoom = AUTOZOOM_ZOOM_FAST;
+        } else {
+            zoom = AUTOZOOM_ZOOM_SLOW +
+                (AUTOZOOM_ZOOM_FAST - AUTOZOOM_ZOOM_SLOW) *
+                    ((speed - AUTOZOOM_SLOW_KMH) / (AUTOZOOM_FAST_KMH - AUTOZOOM_SLOW_KMH));
+        }
+        var distance = distanceToManeuverMeters === null || distanceToManeuverMeters === undefined
+            ? NaN
+            : Number(distanceToManeuverMeters);
+        if (Number.isFinite(distance) && distance >= 0 && distance <= AUTOZOOM_MANEUVER_METERS) {
+            zoom += AUTOZOOM_MANEUVER_BOOST;
+        }
+        return Math.min(AUTOZOOM_MAX_ZOOM, zoom);
+    }
+
+    function hasNavContext() {
+        return !!(navContext && navContext.hasContext);
+    }
+
+    // Zoom de seguimiento: con autozoom activo y contexto de navegación usa el
+    // zoom calculado; si no, conserva el zoom fijo de navegación.
+    function cameraNavigationZoom() {
+        var base = navigationZoom();
+        if (!autozoomEnabled || !hasNavContext()) {
+            return Math.max(map.getZoom(), base);
+        }
+        return autozoomZoom(base, navContext.speedKmh, navContext.distanceToManeuverMeters, true);
+    }
+
+    function startNavigationZoom() {
+        var base = navigationZoom();
+        if (!autozoomEnabled || !hasNavContext()) return base;
+        return autozoomZoom(base, navContext.speedKmh, navContext.distanceToManeuverMeters, true);
+    }
+
+    function setAutozoom(enabled) {
+        autozoomEnabled = !!enabled;
+        if (navigationMode && follow && lastLocation && map && isReady) {
+            followCamera(false);
+        }
+    }
+
+    function setNavigationContext(speedKmh, distanceToManeuverMeters) {
+        var speed = Number(speedKmh);
+        var distance = distanceToManeuverMeters === null || distanceToManeuverMeters === undefined
+            ? NaN
+            : Number(distanceToManeuverMeters);
+        navContext = {
+            speedKmh: Number.isFinite(speed) ? Math.max(0, speed) : 0,
+            distanceToManeuverMeters: Number.isFinite(distance) ? distance : null,
+            hasContext: true
+        };
     }
 
     function setNavigationModeState(enabled) {
@@ -1264,7 +1341,7 @@
                 map.jumpTo({
                     center: [lng, lat],
                     bearing: bearing,
-                    zoom: Math.max(map.getZoom(), navigationZoom()),
+                    zoom: cameraNavigationZoom(),
                     pitch: is3D ? NAV_PITCH : PITCH_2D,
                     padding: {
                         top: NAV_PADDING_TOP,
@@ -1340,7 +1417,7 @@
         if (navigationMode) {
             options = {
                 center: [lastLocation.longitude, lastLocation.latitude],
-                zoom: Math.max(map.getZoom(), navigationZoom()),
+                zoom: cameraNavigationZoom(),
                 bearing: currentBearing(),
                 pitch: is3D ? NAV_PITCH : PITCH_2D,
                 duration: animate ? 700 : 0,
@@ -2519,7 +2596,7 @@
             : map.getCenter();
         var options = {
             center: center,
-            zoom: navigationZoom(),
+            zoom: startNavigationZoom(),
             pitch: is3D ? NAV_PITCH : PITCH_2D,
             duration: 800,
             essential: true,
@@ -2538,6 +2615,7 @@
 
     function stopNavigation() {
         setNavigationModeState(false);
+        navContext = { speedKmh: 0, distanceToManeuverMeters: null, hasContext: false };
         navigationBearing = null;
         follow = true;
         stopSmoothFollow();
@@ -4275,6 +4353,66 @@
         renderRoadEvents();
     }
 
+    var TRAFFIC_SIGN_ICONS = {
+        stop:
+            '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">' +
+            '<polygon points="7.2,1.6 16.8,1.6 22.4,7.2 22.4,16.8 16.8,22.4 7.2,22.4 1.6,16.8 1.6,7.2" fill="#dc2626" stroke="#ffffff" stroke-width="1.4"/>' +
+            '<text x="12" y="14.6" text-anchor="middle" font-family="Arial, sans-serif" font-size="6.2" font-weight="700" fill="#ffffff">STOP</text>' +
+            '</svg>',
+        give_way:
+            '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">' +
+            '<polygon points="2,4 22,4 12,21" fill="#ffffff" stroke="#dc2626" stroke-width="3" stroke-linejoin="round"/>' +
+            '</svg>'
+    };
+
+    function renderTrafficSigns() {
+        if (!map || !isReady) return;
+        clearDomMarkers(trafficSignMarkers);
+        if (!showTrafficSignsEnabled || !Array.isArray(trafficSignsData)) return;
+        var limit = Math.min(trafficSignsData.length, 200);
+        for (var i = 0; i < limit; i++) {
+            var item = trafficSignsData[i];
+            if (!item || !isValidCoordinate(item.lat) || !isValidCoordinate(item.lon)) continue;
+            var kind = item.kind === 'give_way' ? 'give_way' : 'stop';
+            var element = document.createElement('div');
+            element.className = 'nv-traffic-sign-marker nv-traffic-sign-marker--' + kind;
+            element.innerHTML = TRAFFIC_SIGN_ICONS[kind];
+            element.setAttribute('aria-label', kind === 'give_way' ? 'Ceda el paso' : 'STOP');
+            var marker = new maplibregl.Marker({
+                element: element,
+                anchor: 'center'
+            })
+                .setLngLat([item.lon, item.lat])
+                .addTo(map);
+            trafficSignMarkers.push(marker);
+        }
+    }
+
+    function setTrafficSigns(signsArg) {
+        var list = signsArg;
+        if (typeof list === 'string') {
+            try {
+                list = JSON.parse(list);
+            } catch (error) {
+                list = [];
+            }
+        }
+        trafficSignsData = Array.isArray(list)
+            ? list
+                .filter(function (item) {
+                    return item && isValidCoordinate(item.lat) && isValidCoordinate(item.lon) &&
+                        (item.kind === 'stop' || item.kind === 'give_way');
+                })
+                .slice(0, 200)
+            : [];
+        renderTrafficSigns();
+    }
+
+    function setTrafficSignsVisible(enabled) {
+        showTrafficSignsEnabled = !!enabled;
+        renderTrafficSigns();
+    }
+
     function setCruiseMarkers(camerasArg) {
         var list = camerasArg;
         if (typeof list === 'string') {
@@ -4453,6 +4591,7 @@
         applyBuildingVisibility();
         renderRouteExtras();
         renderRoadEvents();
+        renderTrafficSigns();
         var styleLayers = (map.getStyle() && map.getStyle().layers) || [];
         for (var si = 0; si < styleLayers.length; si++) {
             var styleLayer = styleLayers[si];
@@ -4493,6 +4632,11 @@
         setMapExtras: setMapExtras,
         setRoadEvents: setRoadEvents,
         setRoadEventsVisible: setRoadEventsVisible,
+        setTrafficSigns: setTrafficSigns,
+        setTrafficSignsVisible: setTrafficSignsVisible,
+        setAutozoom: setAutozoom,
+        setNavigationContext: setNavigationContext,
+        autozoomZoom: autozoomZoom,
         setCruiseMarkers: setCruiseMarkers,
         followUser: followUser,
         resetNorth: resetNorth,

@@ -71,6 +71,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -118,6 +119,7 @@ import com.nvgps.app.navigation.CruiseSession
 import com.nvgps.app.navigation.GpxCodec
 import com.nvgps.app.navigation.GpxTrack
 import com.nvgps.app.navigation.LatLng
+import com.nvgps.app.navigation.LiveAlternative
 import com.nvgps.app.navigation.ModeEstimate
 import com.nvgps.app.navigation.ModeEstimateRequest
 import com.nvgps.app.navigation.NavigationApi
@@ -129,10 +131,15 @@ import com.nvgps.app.navigation.OsmNotesApi
 import com.nvgps.app.navigation.OsmRoadData
 import com.nvgps.app.navigation.OsmRoadEvent
 import com.nvgps.app.navigation.OsmRoadEvents
+import com.nvgps.app.navigation.OsmPlacesAlongRoute
 import com.nvgps.app.navigation.OsmRoadRepository
 import com.nvgps.app.navigation.OsmRoadResponse
+import com.nvgps.app.navigation.RouteElevationApi
+import com.nvgps.app.navigation.RouteElevationProfile
+import com.nvgps.app.navigation.RoutePlace
 import com.nvgps.app.navigation.OsmWay
 import com.nvgps.app.navigation.SpeedCamera
+import com.nvgps.app.navigation.TrafficSign
 import com.nvgps.app.navigation.TrafficSignal
 import com.nvgps.app.navigation.TransitApi
 import com.nvgps.app.navigation.TransitItinerary
@@ -152,6 +159,8 @@ import com.nvgps.app.navigation.VoiceGuidance
 import com.nvgps.app.navigation.VoiceTemplates
 import com.nvgps.app.navigation.VoicePhase
 import com.nvgps.app.navigation.bearingDegrees
+import com.nvgps.app.navigation.bestLiveAlternative
+import com.nvgps.app.navigation.labelPrimaryVariant
 import com.nvgps.app.navigation.routePointAtDistance
 import com.nvgps.app.navigation.routeVariantsFor
 import com.nvgps.app.navigation.selectTransitItineraries
@@ -230,6 +239,9 @@ fun NvGpsApp(
     openSearchRequest: Int = 0,
     language: String = AppSettings.LANGUAGE_SPANISH,
     onLanguageChange: (String) -> Unit = {},
+    pipActive: Boolean = false,
+    onEnterPip: (() -> Unit)? = null,
+    onPipAllowedChange: ((Boolean) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val resources = LocalResources.current
@@ -269,6 +281,10 @@ fun NvGpsApp(
     var avoidUnpaved by remember { mutableStateOf(settingsStore.avoidUnpaved) }
     var avoidTunnels by remember { mutableStateOf(settingsStore.avoidTunnels) }
     var routeType by remember { mutableStateOf(settingsStore.routeType) }
+    var autozoomEnabled by remember { mutableStateOf(settingsStore.autozoomEnabled) }
+    var liveAlternativesEnabled by remember { mutableStateOf(settingsStore.liveAlternativesEnabled) }
+    var showPlacesOnRoute by remember { mutableStateOf(settingsStore.showPlacesOnRoute) }
+    var signColorByCountry by remember { mutableStateOf(settingsStore.signColorByCountry) }
     var vehicleProfile by remember { mutableStateOf(settingsStore.vehicleProfile) }
     var timeFormat24h by remember { mutableStateOf(settingsStore.timeFormat24h) }
     var unitsMode by remember { mutableStateOf(settingsStore.unitsMode) }
@@ -383,6 +399,12 @@ fun NvGpsApp(
     var navigationSimulation by remember { mutableStateOf(false) }
     var overspeedSpoken by remember(navigationSession) { mutableStateOf(false) }
     var guidance by remember { mutableStateOf<NavigationGuidance?>(null) }
+    var liveAlternative by remember { mutableStateOf<LiveAlternative?>(null) }
+    var elevationProfile by remember { mutableStateOf<RouteElevationProfile?>(null) }
+    var elevationLoading by remember { mutableStateOf(false) }
+    var placesOnRoute by remember { mutableStateOf<List<RoutePlace>>(emptyList()) }
+    var placesLoading by remember { mutableStateOf(false) }
+    var routeExtrasKey by remember { mutableStateOf<String?>(null) }
     var isRerouting by remember { mutableStateOf(false) }
     var rerouteMessage by remember { mutableStateOf<String?>(null) }
     var lastRerouteAt by remember { mutableLongStateOf(0L) }
@@ -421,7 +443,8 @@ fun NvGpsApp(
             else -> listOf("N", "E", "S", "O")
         }
     }
-    val useMetric = AppSettings.useMetric(unitsMode, countryRules?.metric)
+    val activeCountry = if (cruiseActive) cruiseCountry else countryRules
+    val useMetric = AppSettings.useMetric(unitsMode, activeCountry?.metric)
     val previewActive = destination != null && !isNavigating
     val offlineOverlayActive = offlinePanelOpen || zoneSelecting || placePickerOpen ||
         downloadState is OfflineDownloadUiState.WaitingForWifi ||
@@ -902,6 +925,7 @@ fun NvGpsApp(
             routeVariants = emptyList()
             selectedVariantIndex = -1
             selectedRouteVariant = null
+            liveAlternative = null
         }
         if (profile == VehicleProfile.TRANSIT) {
             if (!isOnline) {
@@ -970,10 +994,15 @@ fun NvGpsApp(
                 RouteVariantKind.SHORTEST -> true
                 RouteVariantKind.FASTEST,
                 RouteVariantKind.ECONOMICAL,
+                RouteVariantKind.SCENIC,
                 RouteVariantKind.ALTERNATIVE,
                 -> false
                 null -> routeType == AppSettings.ROUTE_SHORTEST
             },
+            economical = activeVariantKind == RouteVariantKind.ECONOMICAL ||
+                (activeVariantKind == null && routeType == AppSettings.ROUTE_ECONOMICAL),
+            scenic = activeVariantKind == RouteVariantKind.SCENIC ||
+                (activeVariantKind == null && routeType == AppSettings.ROUTE_SCENIC),
             profile = profile,
             alternates = if (isReroute) 0 else 3,
         )
@@ -1051,7 +1080,20 @@ fun NvGpsApp(
                         routeLoading = false
                         routeError = null
                         destination = target
-                        val variants = routeVariantsFor(computed, profileRoute, profile)
+                        val modeKind = when {
+                            activeVariantKind == RouteVariantKind.ECONOMICAL ||
+                                (activeVariantKind == null && routeType == AppSettings.ROUTE_ECONOMICAL) ->
+                                RouteVariantKind.ECONOMICAL
+                            activeVariantKind == RouteVariantKind.SCENIC ||
+                                (activeVariantKind == null && routeType == AppSettings.ROUTE_SCENIC) ->
+                                RouteVariantKind.SCENIC
+                            else -> null
+                        }
+                        val variants = labelPrimaryVariant(
+                            routeVariantsFor(computed, profileRoute, profile),
+                            profileRoute,
+                            modeKind,
+                        )
                         routeVariants = variants
                         val primaryIndex = variants.indexOfFirst { it.route === profileRoute }
                         val preferredIndex = if (activeVariantKind != null) {
@@ -1462,6 +1504,7 @@ fun NvGpsApp(
         tripStats = TripStats()
         lastStatsPosition = null
         hudMode = false
+        liveAlternative = null
         navigationSession = NavigationSession(activeRoute)
         navCountryAnchor = null
         if (mapReady && mapError == null) {
@@ -1524,12 +1567,37 @@ fun NvGpsApp(
         countryRules = null
         osmLimitsState = OsmLimitsState.AVAILABLE
         hudMode = false
+        liveAlternative = null
         tripStats = TripStats()
         lastStatsPosition = null
         voice.stop()
         if (mapReady && mapError == null) {
             webView?.evaluateJavascript(
                 "window.NvGps && window.NvGps.stopNavigation(); window.NvGps && window.NvGps.clearRoute();",
+                null,
+            )
+        }
+    }
+
+    fun acceptLiveAlternative() {
+        val alternative = liveAlternative ?: return
+        val target = destination ?: return
+        val profile = VehicleProfile.fromKey(vehicleProfile)
+        val altRoute = alternative.route.forVehicleProfile(profile)
+        liveAlternative = null
+        routeRequestId += 1
+        isRerouting = false
+        rerouteMessage = null
+        lastRerouteAt = SystemClock.elapsedRealtime()
+        route = altRoute
+        routeVariants = emptyList()
+        selectedVariantIndex = -1
+        selectedRouteVariant = RouteVariantKind.ALTERNATIVE
+        guidance = null
+        navigationSession = NavigationSession(route = altRoute, openingMessage = "Ruta alternativa.")
+        if (mapReady && mapError == null) {
+            webView?.evaluateJavascript(
+                "window.NvGps && window.NvGps.showRoute(${buildRouteJson(altRoute, target, useMetric)}, true);",
                 null,
             )
         }
@@ -2217,7 +2285,130 @@ fun NvGpsApp(
         }
     }
 
-    LaunchedEffect(userLocation, mapReady, webView, navigationSession, activeProfile, cruiseActive, cruiseCountry, countryRules) {
+    LaunchedEffect(isNavigating) {
+    onPipAllowedChange?.invoke(isNavigating)
+}
+
+LaunchedEffect(autozoomEnabled, mapReady, webView) {
+    if (mapReady && mapError == null) {
+        webView?.evaluateJavascript(
+            "window.NvGps && window.NvGps.setAutozoom($autozoomEnabled);",
+            null,
+        )
+    }
+}
+
+LaunchedEffect(mapOsmFeatures, mapReady, mapError, webView) {
+    if (!mapReady || mapError != null) return@LaunchedEffect
+    val signs = buildTrafficSignsJson(mapOsmFeatures?.trafficSigns.orEmpty())
+    webView?.evaluateJavascript(
+        "window.NvGps && window.NvGps.setTrafficSigns($signs);",
+        null,
+    )
+}
+
+val routeExtrasKeyValue = route?.let { current ->
+    "${current.geometry.size}:${current.distanceMeters}:${current.geometry.firstOrNull()?.latitude}:${current.geometry.firstOrNull()?.longitude}"
+}
+LaunchedEffect(routeExtrasKeyValue) {
+    val current = route
+    if (current == null || current.geometry.size < 2 || activeProfile == VehicleProfile.TRANSIT) {
+        elevationProfile = null
+        elevationLoading = false
+        return@LaunchedEffect
+    }
+    val key = routeExtrasKeyValue
+    routeExtrasKey = key
+    elevationLoading = true
+    elevationProfile = null
+    RouteElevationApi.fetch(current) { profile ->
+        if (routeExtrasKey == key) {
+            elevationProfile = profile
+            elevationLoading = false
+        }
+    }
+}
+LaunchedEffect(routeExtrasKeyValue, showPlacesOnRoute, isOnline, useOfflineMap, poiCategories) {
+    val current = route
+    if (current == null || current.geometry.size < 2 || !showPlacesOnRoute ||
+        !isOnline || useOfflineMap || activeProfile == VehicleProfile.TRANSIT
+    ) {
+        placesOnRoute = emptyList()
+        placesLoading = false
+        return@LaunchedEffect
+    }
+    val key = routeExtrasKeyValue
+    routeExtrasKey = key
+    placesLoading = true
+    placesOnRoute = emptyList()
+    OsmPlacesAlongRoute.fetch(current, poiCategories) { places ->
+        if (routeExtrasKey == key) {
+            placesOnRoute = places
+            placesLoading = false
+        }
+    }
+}
+
+LaunchedEffect(
+    isNavigating,
+    liveAlternativesEnabled,
+    isOnline,
+    useOfflineMap,
+    motorizedVehicle,
+    destination?.latitude,
+    destination?.longitude,
+    vehicleProfile,
+) {
+    liveAlternative = null
+    if (!isNavigating || !liveAlternativesEnabled || !isOnline || useOfflineMap ||
+        !motorizedVehicle
+    ) {
+        return@LaunchedEffect
+    }
+    val target = destination ?: return@LaunchedEffect
+    val profile = activeProfile
+    while (true) {
+        delay(90_000L)
+        val session = navigationSession ?: break
+        val location = userLocation ?: continue
+        val currentGuidance = guidance ?: continue
+        val currentRoute = route ?: continue
+        if (currentGuidance.arrived || isRerouting) continue
+        if (currentGuidance.remainingDistanceMeters <= 300.0) break
+        var finished = false
+        var active = true
+        NavigationApi.route(
+            fromLatitude = location.latitude,
+            fromLongitude = location.longitude,
+            toLatitude = target.latitude,
+            toLongitude = target.longitude,
+            options = RouteOptions(profile = profile, alternates = 2),
+        ) { result ->
+            finished = true
+            if (!active || navigationSession !== session) return@route
+            val response = result.getOrNull() ?: return@route
+            val primary = currentRoute.copy(
+                steps = emptyList(),
+                durationSeconds = currentGuidance.remainingDurationSeconds,
+                distanceMeters = currentGuidance.remainingDistanceMeters,
+                speedCameras = emptyList(),
+                speedLimitSigns = emptyList(),
+                trafficSignals = emptyList(),
+                averageSpeedZones = emptyList(),
+            )
+            val best = bestLiveAlternative(primary, listOf(response.route) + response.alternates)
+            if (best != null && navigationSession === session) liveAlternative = best
+        }
+        var waited = 0
+        while (!finished && waited < 150) {
+            delay(100L)
+            waited += 1
+        }
+        active = false
+    }
+}
+
+LaunchedEffect(userLocation, mapReady, webView, navigationSession, activeProfile, cruiseActive, cruiseCountry, countryRules) {
         val location = userLocation
         if (!mapReady || location == null) return@LaunchedEffect
         val session = navigationSession
@@ -2283,8 +2474,11 @@ fun NvGpsApp(
             offRoute = update.guidance.offRoute,
             active = isNavigating,
         )
+        val navContextScript = "window.NvGps && window.NvGps.setNavigationContext(" +
+            "${((location.speed.coerceAtLeast(0f)) * 3.6f)}," +
+            "${if (update.guidance.arrived) -1.0 else update.guidance.distanceToManeuverMeters});"
         webView?.evaluateJavascript(
-            locationScript(location, update.guidance.routeBearing),
+            locationScript(location, update.guidance.routeBearing) + navContextScript,
             null,
         )
         if (update.guidance.offRoute && !update.guidance.arrived && autoReroute) {
@@ -2575,6 +2769,12 @@ fun NvGpsApp(
     BackHandler(enabled = offlinePanelOpen && !zoneSelecting && !placePickerOpen) { closeOfflinePanel() }
     BackHandler(enabled = hudMode && isNavigating) { hudMode = false }
 
+    CompositionLocalProvider(
+        LocalSpeedSignStyle provides SpeedSignStyle(
+            countryCode = activeCountry?.code,
+            byCountry = signColorByCountry,
+        ),
+    ) {
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -2610,7 +2810,7 @@ fun NvGpsApp(
             )
         }
 
-        val showTopHeader = isNavigating || (!previewActive && !panelOverlayActive)
+        val showTopHeader = !pipActive && (isNavigating || (!previewActive && !panelOverlayActive))
         if (showTopHeader || offlineOutside != null || offlineMissingMap) {
             Column(
                 modifier = Modifier
@@ -2627,7 +2827,7 @@ fun NvGpsApp(
                     )
                     .padding(top = if (isNavigating || cruiseActive) 6.dp else 10.dp),
             ) {
-                if (isNavigating) {
+                if (isNavigating && !pipActive) {
                     NavigationHud(
                         guidance = guidance,
                         destinationName = destinationName,
@@ -2652,6 +2852,8 @@ fun NvGpsApp(
                         } else {
                             null
                         },
+                        liveAlternative = liveAlternative,
+                        onAcceptLiveAlternative = { acceptLiveAlternative() },
                     )
                 } else if (showTopHeader) {
                     if (cruiseActive) {
@@ -2755,7 +2957,7 @@ fun NvGpsApp(
             }
         }
 
-        if (isNavigating && !hudMode && mapReady && mapError == null) {
+        if (isNavigating && !hudMode && !pipActive && mapReady && mapError == null) {
             NavigationSidebar(
                 guidance = guidance,
                 destinationName = destinationName,
@@ -2771,7 +2973,7 @@ fun NvGpsApp(
 
         val activeNavigationRoute = route
         val activeNavigationGuidance = guidance
-        if (isNavigating && routeBarEnabled && !hudMode && mapReady && mapError == null &&
+        if (isNavigating && routeBarEnabled && !hudMode && !pipActive && mapReady && mapError == null &&
             activeNavigationRoute != null && activeNavigationGuidance != null
         ) {
             MapRouteBarHost(
@@ -2781,6 +2983,81 @@ fun NvGpsApp(
                 motorizedVehicle = motorizedVehicle,
                 countryRules = countryRules,
                 metric = useMetric,
+            )
+        }
+
+        if (!hudMode && !pipActive && !previewActive && (isNavigating || cruiseActive)) {
+            val street = if (isNavigating) guidance?.currentStreet else cruiseGuidance?.currentStreet
+            val altitudeText = userLocation?.altitude?.takeIf { it != 0.0 }?.let { altitude ->
+                stringResource(R.string.nav_elevation_only, "${altitude.roundToInt()} m")
+            }
+            val statusText = when {
+                !street.isNullOrBlank() && altitudeText != null ->
+                    stringResource(R.string.nav_current_street, street, altitudeText)
+                !street.isNullOrBlank() -> street
+                else -> altitudeText
+            }
+            val navGuidance = guidance
+            val navProgress = (route?.distanceMeters ?: 0.0) -
+                (navGuidance?.remainingDistanceMeters ?: 0.0)
+            val nextPlace = if (isNavigating && navGuidance != null && !navGuidance.arrived) {
+                placesOnRoute.firstOrNull { place ->
+                    place.routeProgressMeters > navProgress + 15.0 &&
+                        place.routeProgressMeters - navProgress <= 3000.0
+                }
+            } else {
+                null
+            }
+            val nextPlaceText = nextPlace?.let { place ->
+                stringResource(
+                    R.string.nav_next_place,
+                    place.name,
+                    formatDistanceMeters(place.routeProgressMeters - navProgress),
+                )
+            }
+            if (statusText != null || nextPlaceText != null) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(bottom = 122.dp, start = 14.dp, end = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (statusText != null) MapStatusPill(text = statusText)
+                    if (nextPlaceText != null) MapStatusPill(text = nextPlaceText)
+                }
+            }
+        }
+
+        val junctionGuidance = guidance
+        if (isNavigating && !hudMode && !pipActive && !previewActive && junctionGuidance != null &&
+            !junctionGuidance.arrived &&
+            junctionGuidance.distanceToManeuverMeters in 0.0..90.0 &&
+            (junctionGuidance.laneGuide != null ||
+                junctionGuidance.maneuverType !in listOf(0, 4, 5, 6))
+        ) {
+            JunctionViewOverlay(
+                laneGuide = junctionGuidance.laneGuide,
+                maneuverType = junctionGuidance.maneuverType,
+                streetName = junctionGuidance.currentStreet,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 176.dp, start = 14.dp, end = 14.dp),
+            )
+        }
+
+        if (pipActive && isNavigating) {
+            val pipText = guidance?.let { current ->
+                "${formatDistanceMeters(current.distanceToManeuverMeters)} · ${current.instruction}"
+            } ?: stringResource(R.string.nav_preparing)
+            MapStatusPill(
+                text = pipText,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(6.dp),
             )
         }
 
@@ -3140,6 +3417,26 @@ fun NvGpsApp(
                         routeType = AppSettings.normalizeRouteType(mode)
                         settingsStore.routeType = routeType
                     },
+                    autozoomEnabled = autozoomEnabled,
+                    onAutozoomEnabledChange = { enabled ->
+                        autozoomEnabled = enabled
+                        settingsStore.autozoomEnabled = enabled
+                    },
+                    liveAlternativesEnabled = liveAlternativesEnabled,
+                    onLiveAlternativesEnabledChange = { enabled ->
+                        liveAlternativesEnabled = enabled
+                        settingsStore.liveAlternativesEnabled = enabled
+                    },
+                    showPlacesOnRoute = showPlacesOnRoute,
+                    onShowPlacesOnRouteChange = { enabled ->
+                        showPlacesOnRoute = enabled
+                        settingsStore.showPlacesOnRoute = enabled
+                    },
+                    signColorByCountry = signColorByCountry,
+                    onSignColorByCountryChange = { enabled ->
+                        signColorByCountry = enabled
+                        settingsStore.signColorByCountry = enabled
+                    },
                     offline = !isOnline,
                     unitsMode = unitsMode,
                     onUnitsModeChange = { mode ->
@@ -3223,6 +3520,10 @@ fun NvGpsApp(
                             openTransitStop(stop.stopId, stop.name, stop.latitude, stop.longitude)
                         },
                         arrivalEpochMillis = selectedTransit?.endEpochMillis,
+                        elevationProfile = elevationProfile,
+                        elevationLoading = elevationLoading,
+                        places = placesOnRoute,
+                        placesLoading = placesLoading,
                         onExportGpx = {
                             pendingGpxExport = GpxCodec.exportGpx(currentRoute, destinationName)
                             gpxExportLauncher.launch(suggestedGpxFileName(destinationName))
@@ -3230,7 +3531,7 @@ fun NvGpsApp(
                     )
                 }
             }
-        } else {
+        } else if (!pipActive) {
             MapControlsOverlay(
                 isNavigating = isNavigating,
                 dashcamRecording = dashcamRecording,
@@ -3247,6 +3548,7 @@ fun NvGpsApp(
                 onResetNorth = resetNorth,
                 onFinishNavigation = { finishNavigation() },
                 onEnterHud = { hudMode = true },
+                onEnterPip = onEnterPip,
                 onRecenter = recenter,
                 onZoomIn = {
                     webView?.evaluateJavascript(
@@ -3279,7 +3581,7 @@ fun NvGpsApp(
         }
 
         MapTachometerHost(
-            visible = showTachometer && mapReady && mapError == null && !hudMode &&
+            visible = showTachometer && mapReady && mapError == null && !hudMode && !pipActive &&
                 !searchOpen && !panelOverlayActive && !zoneSelecting && !placePickerOpen && !previewActive,
             isNavigating = isNavigating,
             speedKmh = ((userLocation?.speed ?: 0f).coerceAtLeast(0f)) * 3.6f,
@@ -3370,6 +3672,7 @@ fun NvGpsApp(
                 },
             )
         }
+    }
     }
 }
 
@@ -3833,6 +4136,7 @@ private fun BoxScope.MapControlsOverlay(
     onResetNorth: () -> Unit,
     onFinishNavigation: () -> Unit,
     onEnterHud: () -> Unit,
+    onEnterPip: (() -> Unit)? = null,
     onRecenter: () -> Unit,
     onZoomIn: () -> Unit,
     onZoomOut: () -> Unit,
@@ -3899,6 +4203,19 @@ private fun BoxScope.MapControlsOverlay(
                         fontWeight = FontWeight.Bold,
                         fontSize = 10.5.sp,
                     )
+                }
+                if (onEnterPip != null) {
+                    NavigationRoundButton(
+                        onClick = onEnterPip,
+                        description = stringResource(R.string.cd_nav_pip),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.nav_pip),
+                            color = RetroInk,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 10.5.sp,
+                        )
+                    }
                 }
                 NavigationRoundButton(
                     onClick = onRecenter,
@@ -4420,7 +4737,8 @@ private fun signalsJson(signals: List<TrafficSignal>): JSONArray {
 }
 
 private fun OsmRoadResponse.hasMapFeatures(): Boolean =
-    ways.isNotEmpty() || cameras.isNotEmpty() || signals.isNotEmpty() || crossings.isNotEmpty()
+    ways.isNotEmpty() || cameras.isNotEmpty() || signals.isNotEmpty() ||
+        crossings.isNotEmpty() || trafficSigns.isNotEmpty()
 
 @Composable
 private fun MapLayerSyncEffects(
@@ -4605,6 +4923,20 @@ private fun buildRoadEventsJson(
         )
     }
     return result.toString()
+}
+
+private fun buildTrafficSignsJson(signs: List<TrafficSign>): JSONArray {
+    val result = JSONArray()
+    signs.take(200).forEach { sign ->
+        result.put(
+            JSONObject()
+                .put("id", sign.id)
+                .put("lat", sign.latitude)
+                .put("lon", sign.longitude)
+                .put("kind", sign.kind.key),
+        )
+    }
+    return result
 }
 
 private fun buildMapExtrasJson(

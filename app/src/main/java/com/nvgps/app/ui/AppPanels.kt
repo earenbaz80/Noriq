@@ -753,6 +753,14 @@ fun SettingsPanel(
     onVehicleProfileChange: (String) -> Unit,
     routeType: String,
     onRouteTypeChange: (String) -> Unit,
+    autozoomEnabled: Boolean,
+    onAutozoomEnabledChange: (Boolean) -> Unit,
+    liveAlternativesEnabled: Boolean,
+    onLiveAlternativesEnabledChange: (Boolean) -> Unit,
+    showPlacesOnRoute: Boolean,
+    onShowPlacesOnRouteChange: (Boolean) -> Unit,
+    signColorByCountry: Boolean,
+    onSignColorByCountryChange: (Boolean) -> Unit,
     offline: Boolean = false,
     unitsMode: String,
     onUnitsModeChange: (String) -> Unit,
@@ -844,6 +852,18 @@ fun SettingsPanel(
                         checked = showTachometer,
                         onCheckedChange = onShowTachometerChange,
                     ),
+                    SwitchOption(
+                        title = stringResource(R.string.settings_autozoom_title),
+                        body = stringResource(R.string.settings_autozoom_body),
+                        checked = autozoomEnabled,
+                        onCheckedChange = onAutozoomEnabledChange,
+                    ),
+                    SwitchOption(
+                        title = stringResource(R.string.settings_live_alternatives_title),
+                        body = stringResource(R.string.settings_live_alternatives_body),
+                        checked = liveAlternativesEnabled,
+                        onCheckedChange = onLiveAlternativesEnabledChange,
+                    ),
                 ),
                 columns = if (wide) 2 else 1,
             )
@@ -881,10 +901,31 @@ fun SettingsPanel(
                 options = listOf(
                     AppSettings.ROUTE_FASTEST to stringResource(R.string.route_type_fastest),
                     AppSettings.ROUTE_SHORTEST to stringResource(R.string.route_type_shortest),
+                    AppSettings.ROUTE_ECONOMICAL to stringResource(R.string.route_type_economical),
+                    AppSettings.ROUTE_SCENIC to stringResource(R.string.route_type_scenic),
                 ),
                 selectedValue = AppSettings.normalizeRouteType(routeType),
                 onSelect = onRouteTypeChange,
+                columns = if (wide) 4 else 2,
             )
+            val normalizedRouteType = AppSettings.normalizeRouteType(routeType)
+            if (normalizedRouteType == AppSettings.ROUTE_ECONOMICAL) {
+                Text(
+                    text = stringResource(R.string.route_type_economical_note),
+                    color = RetroMuted,
+                    fontSize = 11.5.sp,
+                    lineHeight = 15.sp,
+                    modifier = Modifier.padding(bottom = 6.dp),
+                )
+            } else if (normalizedRouteType == AppSettings.ROUTE_SCENIC) {
+                Text(
+                    text = stringResource(R.string.route_type_scenic_note),
+                    color = RetroMuted,
+                    fontSize = 11.5.sp,
+                    lineHeight = 15.sp,
+                    modifier = Modifier.padding(bottom = 6.dp),
+                )
+            }
             if (offline) {
                 Text(
                     text = stringResource(R.string.settings_route_type_offline),
@@ -920,6 +961,12 @@ fun SettingsPanel(
                         title = stringResource(R.string.settings_avoid_tunnels_title),
                         checked = avoidTunnels,
                         onCheckedChange = onAvoidTunnelsChange,
+                    ),
+                    SwitchOption(
+                        title = stringResource(R.string.settings_places_route_title),
+                        body = stringResource(R.string.settings_places_route_body),
+                        checked = showPlacesOnRoute,
+                        onCheckedChange = onShowPlacesOnRouteChange,
                     ),
                 ),
                 columns = if (wide) 3 else 2,
@@ -1065,6 +1112,12 @@ fun SettingsPanel(
                     body = stringResource(R.string.settings_map_events_body),
                     checked = showRoadEvents,
                     onCheckedChange = onShowRoadEventsChange,
+                ),
+                SwitchOption(
+                    title = stringResource(R.string.settings_sign_color_title),
+                    body = stringResource(R.string.settings_sign_color_body),
+                    checked = signColorByCountry,
+                    onCheckedChange = onSignColorByCountryChange,
                 ),
             )
             SettingSwitchGrid(

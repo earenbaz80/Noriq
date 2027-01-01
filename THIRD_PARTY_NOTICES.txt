@@ -25,6 +25,11 @@ Rutas
   Licencia MIT.
   https://github.com/abrensch/brouter
 
+Clima y elevación
+- Open-Meteo (clima y perfil de elevación de la ruta), API pública gratuita.
+  https://open-meteo.com/ · https://open-meteo.com/en/docs/elevation-api
+  Sin clave de API; uso moderado.
+
 Teselas y relieve
 - OpenFreeMap y OpenMapTiles (estilo Liberty).
   https://openfreemap.org/ · https://www.openmaptiles.org/

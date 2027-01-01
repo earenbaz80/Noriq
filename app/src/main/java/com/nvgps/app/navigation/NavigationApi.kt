@@ -27,6 +27,10 @@ data class RouteOptions(
     val avoidUnpaved: Boolean = false,
     val avoidTunnels: Boolean = false,
     val shortest: Boolean = false,
+    /** Ruta económica: sin peajes, menos autopistas y velocidad más moderada. */
+    val economical: Boolean = false,
+    /** Ruta escénica: evita autopistas y penaliza peajes. */
+    val scenic: Boolean = false,
     val profile: VehicleProfile = VehicleProfile.CAR,
     val alternates: Int = 0,
 )
@@ -552,8 +556,16 @@ internal fun buildRouteRequestBody(
     val costingOptions = LinkedHashMap<String, Any?>()
     // Las opciones de evitación solo aplican a perfiles motorizados.
     if (options.profile.motorized) {
-        if (options.avoidTolls) costingOptions["use_tolls"] = 0.0
-        if (options.avoidHighways) costingOptions["use_highways"] = 0.0
+        if (options.avoidTolls || options.economical) costingOptions["use_tolls"] = 0.0
+        if (options.scenic && !options.avoidTolls && !options.economical) {
+            costingOptions["use_tolls"] = 0.2
+        }
+        if (options.avoidHighways || options.scenic) {
+            costingOptions["use_highways"] = 0.0
+        } else if (options.economical) {
+            costingOptions["use_highways"] = 0.4
+        }
+        if (options.economical) costingOptions["top_speed"] = 100
         if (options.avoidFerries) costingOptions["use_ferry"] = 0.0
         if (options.avoidUnpaved) costingOptions["use_tracks"] = 0.0
         if (options.avoidTunnels) costingOptions["tunnel_penalty"] = 3600
@@ -606,6 +618,26 @@ internal fun routeVariantsFor(
         profileRoute,
         response.alternates.map { it.forVehicleProfile(profile) },
     )
+}
+
+/**
+ * Marca la variante de la ruta principal con el tipo elegido en Ajustes > Ruta
+ * (económica o escénica) y recorta a «alternativa» las demás de ese mismo tipo.
+ */
+internal fun labelPrimaryVariant(
+    variants: List<RouteVariant>,
+    primaryRoute: RouteResult,
+    kind: RouteVariantKind?,
+): List<RouteVariant> {
+    if (kind == null) return variants
+    if (variants.none { it.route === primaryRoute }) return variants
+    return variants.map { variant ->
+        when {
+            variant.route === primaryRoute -> variant.copy(kind = kind)
+            variant.kind == kind -> variant.copy(kind = RouteVariantKind.ALTERNATIVE)
+            else -> variant
+        }
+    }
 }
 
 /**

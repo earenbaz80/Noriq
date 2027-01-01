@@ -22,11 +22,13 @@ class CruiseSessionTest {
         nodes: List<LatLng>,
         forward: Int? = null,
         backward: Int? = null,
+        name: String? = null,
     ): OsmWay {
         val tags = HashMap<String, String>()
         tags["highway"] = "primary"
         forward?.let { tags["maxspeed:forward"] = it.toString() }
         backward?.let { tags["maxspeed:backward"] = it.toString() }
+        name?.let { tags["name"] = it }
         return OsmWay(id = id, tags = tags, nodes = nodes)
     }
 
@@ -452,6 +454,108 @@ class CruiseSessionTest {
             "Sales de la zona de peligro.",
             outside.announcements.single { it.phase == VoicePhase.DANGER_ZONE }.text,
         )
+    }
+
+    @Test
+    fun reportsCurrentStreetFromMatchedWay() {
+        val session = CruiseSession(templates)
+        session.updateData(
+            OsmRoadResponse(
+                ways = listOf(way(1L, listOf(north(0.0), north(120.0)), 50, 50, name = "Calle Mayor")),
+            ),
+        )
+        val update = session.update(
+            latitude = origin.latitude,
+            longitude = origin.longitude,
+            speedMetersPerSecond = 10f,
+            bearingDegrees = 0f,
+            radarAlertsAllowed = true,
+            announceSpeedLimit = true,
+        )
+        assertEquals("Calle Mayor", update.guidance.currentStreet)
+    }
+
+    @Test
+    fun reportsNextHighwayExitAheadWithinCorridor() {
+        val session = CruiseSession(templates)
+        session.updateData(
+            OsmRoadResponse(
+                ways = listOf(way(1L, listOf(north(0.0), north(1500.0)), 100, 100)),
+                junctions = listOf(
+                    OsmJunction(
+                        id = 1L,
+                        latitude = north(300.0).latitude,
+                        longitude = origin.longitude,
+                        ref = "12",
+                        name = "Salida Norte",
+                    ),
+                    // Detrás: no cuenta.
+                    OsmJunction(
+                        id = 2L,
+                        latitude = north(-200.0).latitude,
+                        longitude = origin.longitude,
+                        ref = "10",
+                        name = "Salida Sur",
+                    ),
+                    // Lejos: más de 2500 m.
+                    OsmJunction(
+                        id = 3L,
+                        latitude = north(3000.0).latitude,
+                        longitude = origin.longitude,
+                        ref = "15",
+                        name = "Salida Lejana",
+                    ),
+                    // Fuera del corredor lateral.
+                    OsmJunction(
+                        id = 4L,
+                        latitude = north(150.0).latitude,
+                        longitude = east(300.0).longitude,
+                        ref = "11",
+                        name = "Salida Lateral",
+                    ),
+                ),
+            ),
+        )
+        val northbound = session.update(
+            latitude = origin.latitude,
+            longitude = origin.longitude,
+            speedMetersPerSecond = 25f,
+            bearingDegrees = 0f,
+            radarAlertsAllowed = true,
+            announceSpeedLimit = false,
+        )
+        assertEquals("12", northbound.guidance.nextExitRef)
+        assertEquals("Salida Norte", northbound.guidance.nextExitName)
+        assertEquals(300.0, northbound.guidance.nextExitDistanceMeters!!, 5.0)
+    }
+
+    @Test
+    fun doesNotReportExitWithoutHeading() {
+        val session = CruiseSession(templates)
+        session.updateData(
+            OsmRoadResponse(
+                ways = listOf(way(1L, listOf(north(0.0), north(1000.0)), 100, 100)),
+                junctions = listOf(
+                    OsmJunction(
+                        id = 1L,
+                        latitude = north(300.0).latitude,
+                        longitude = origin.longitude,
+                        ref = "12",
+                        name = null,
+                    ),
+                ),
+            ),
+        )
+        val stopped = session.update(
+            latitude = origin.latitude,
+            longitude = origin.longitude,
+            speedMetersPerSecond = 0f,
+            bearingDegrees = null,
+            radarAlertsAllowed = true,
+            announceSpeedLimit = false,
+        )
+        assertNull(stopped.guidance.nextExitRef)
+        assertNull(stopped.guidance.nextExitDistanceMeters)
     }
 
     @Test

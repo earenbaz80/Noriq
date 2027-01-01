@@ -50,6 +50,8 @@ data class NavigationGuidance(
     val averageZoneDistanceMeters: Double? = null,
     val averageZoneSpeedLimitKmh: Int? = null,
     val averageZoneActive: Boolean = false,
+    /** Nombre de la calle por la que se circula ahora mismo. */
+    val currentStreet: String? = null,
 )
 
 data class NavigationUpdate(
@@ -542,6 +544,12 @@ class NavigationSession(
             ((zone.routeStartMeters ?: 0.0) - progressMeters).coerceAtLeast(0.0)
         }
         val activeSign = if (arrived) null else activeSpeedLimitSign()
+        val currentStep = steps.getOrNull((upcomingIndex - 1).coerceAtLeast(0))
+        val currentStreet = if (arrived) {
+            null
+        } else {
+            currentStep?.streetName?.trim()?.takeIf { it.isNotEmpty() }
+        }
         return NavigationGuidance(
             instruction = step?.instruction?.trim()?.takeIf { it.isNotEmpty() } ?: "Sigue la ruta.",
             maneuverType = step?.type ?: 0,
@@ -567,6 +575,7 @@ class NavigationSession(
             averageZoneDistanceMeters = zoneDistance,
             averageZoneSpeedLimitKmh = activeZone?.speedLimitKmh ?: upcomingZone?.speedLimitKmh,
             averageZoneActive = activeZone != null,
+            currentStreet = currentStreet,
         )
     }
 

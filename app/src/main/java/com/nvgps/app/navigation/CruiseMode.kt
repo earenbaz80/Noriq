@@ -30,6 +30,12 @@ data class CruiseGuidance(
     val averageZoneActive: Boolean = false,
     val nearbyCameras: List<SpeedCamera> = emptyList(),
     val hasData: Boolean = false,
+    /** Nombre de la vía OSM más cercana usada para el límite. */
+    val currentStreet: String? = null,
+    /** Próxima salida de autopista por delante (`highway=motorway_junction`). */
+    val nextExitRef: String? = null,
+    val nextExitName: String? = null,
+    val nextExitDistanceMeters: Double? = null,
 )
 
 data class CruiseUpdate(
@@ -54,6 +60,7 @@ class CruiseSession(
         val maxLat: Double,
         val minLon: Double,
         val maxLon: Double,
+        val name: String? = null,
     )
 
     private data class CruiseZone(
@@ -75,9 +82,21 @@ class CruiseSession(
         val speedLimitKmh: Int?,
     )
 
+    private data class RoadMatch(
+        val limitKmh: Int,
+        val streetName: String?,
+    )
+
+    private data class ExitApproach(
+        val ref: String?,
+        val name: String?,
+        val distanceMeters: Double,
+    )
+
     private var ways: List<CruiseWay> = emptyList()
     private var cameras: List<SpeedCamera> = emptyList()
     private var zones: List<CruiseZone> = emptyList()
+    private var junctions: List<OsmJunction> = emptyList()
     private val alertedCameras = HashSet<Long>()
     private val alertedDangerZones = HashSet<Long>()
     private var insideDangerZoneId: Long? = null
@@ -92,6 +111,7 @@ class CruiseSession(
         ways = emptyList()
         cameras = emptyList()
         zones = emptyList()
+        junctions = emptyList()
         alertedCameras.clear()
         alertedDangerZones.clear()
         insideDangerZoneId = null
@@ -106,6 +126,7 @@ class CruiseSession(
             ways = emptyList()
             cameras = emptyList()
             zones = emptyList()
+            junctions = emptyList()
             insideAverageZoneId = null
             return
         }
@@ -139,10 +160,19 @@ class CruiseSession(
                     maxLat = maxLat,
                     minLon = minLon,
                     maxLon = maxLon,
+                    name = tags["name"]?.trim()?.takeIf { it.isNotEmpty() },
                 ),
             )
         }
         ways = newWays
+        junctions = response.junctions
+            .asSequence()
+            .filter { junction ->
+                junction.latitude.isFinite() && junction.longitude.isFinite() &&
+                    junction.latitude in -90.0..90.0 && junction.longitude in -180.0..180.0
+            }
+            .distinctBy { it.id }
+            .toList()
 
         val newZones = ArrayList<CruiseZone>(response.averageSpeedZones.size)
         for (zone in response.averageSpeedZones) {
@@ -210,9 +240,11 @@ class CruiseSession(
         val heading = validBearing ?: lastHeading
 
         val announcements = ArrayList<NavigationAnnouncement>()
-        val roadLimit = matchSpeedLimit(latitude, longitude, heading)
+        val road = matchRoad(latitude, longitude, heading)
+        val roadLimit = road?.limitKmh
         val activeZone = matchAverageZone(latitude, longitude, heading)
         val effectiveLimit = activeZone?.speedLimitKmh ?: roadLimit
+        val nextExit = nextHighwayExit(latitude, longitude, heading)
 
         var zoneEntryAnnounced = false
         if (radarAlertsAllowed) {
@@ -357,16 +389,20 @@ class CruiseSession(
                 averageZoneActive = radarAlertsAllowed && activeZone != null,
                 nearbyCameras = nearbyCameras,
                 hasData = hasData,
+                currentStreet = road?.streetName,
+                nextExitRef = nextExit?.ref,
+                nextExitName = nextExit?.name,
+                nextExitDistanceMeters = nextExit?.distanceMeters,
             ),
             announcements = announcements,
         )
     }
 
-    private fun matchSpeedLimit(
+    private fun matchRoad(
         latitude: Double,
         longitude: Double,
         heading: Float?,
-    ): Int? {
+    ): RoadMatch? {
         if (ways.isEmpty()) return null
         val cosLat = cos(Math.toRadians(latitude)).coerceAtLeast(0.1)
         val latTol = CRUISE_BBOX_TOLERANCE_DEGREES
@@ -374,7 +410,7 @@ class CruiseSession(
         val px = longitude * 111_320.0 * cosLat
         val py = latitude * 110_540.0
         var bestDistance = CRUISE_MATCH_METERS
-        var bestLimit: Int? = null
+        var best: RoadMatch? = null
         for (way in ways) {
             if (latitude < way.minLat - latTol || latitude > way.maxLat + latTol) continue
             if (longitude < way.minLon - lonTol || longitude > way.maxLon + lonTol) continue
@@ -391,10 +427,38 @@ class CruiseSession(
                     way.forwardLimitKmh ?: way.backwardLimitKmh
                 } ?: continue
                 bestDistance = distance
-                bestLimit = limit
+                best = RoadMatch(limitKmh = limit, streetName = way.name)
             }
         }
-        return bestLimit
+        return best
+    }
+
+    /** Próxima salida de autopista por delante dentro del rumbo de marcha. */
+    private fun nextHighwayExit(
+        latitude: Double,
+        longitude: Double,
+        heading: Float?,
+    ): ExitApproach? {
+        if (heading == null || junctions.isEmpty()) return null
+        val origin = LatLng(latitude, longitude)
+        var best: ExitApproach? = null
+        for (junction in junctions) {
+            val ref = junction.ref?.trim()?.takeIf { it.isNotEmpty() }
+            val name = junction.name?.trim()?.takeIf { it.isNotEmpty() }
+            if (ref == null && name == null) continue
+            val target = LatLng(junction.latitude, junction.longitude)
+            val distance = haversineMeters(origin, target)
+            if (distance < EXIT_MIN_DISTANCE_METERS || distance > EXIT_MAX_DISTANCE_METERS) continue
+            val delta = Math.toRadians(shortestAngle(bearingDegrees(origin, target) - heading))
+            val forward = distance * cos(delta)
+            val lateral = abs(distance * sin(delta))
+            if (forward < EXIT_MIN_DISTANCE_METERS || forward > EXIT_MAX_DISTANCE_METERS) continue
+            if (lateral > EXIT_MAX_LATERAL_METERS) continue
+            if (best == null || distance < best.distanceMeters) {
+                best = ExitApproach(ref = ref, name = name, distanceMeters = distance)
+            }
+        }
+        return best
     }
 
     private fun matchAverageZone(
@@ -530,5 +594,8 @@ class CruiseSession(
 
     private companion object {
         const val MAX_NEARBY_CAMERAS = 40
+        const val EXIT_MIN_DISTANCE_METERS = 25.0
+        const val EXIT_MAX_DISTANCE_METERS = 2500.0
+        const val EXIT_MAX_LATERAL_METERS = 120.0
     }
 }
